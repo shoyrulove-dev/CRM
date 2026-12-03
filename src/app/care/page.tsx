@@ -49,6 +49,7 @@ export default async function CarePage({
     cleanup?: string;
     cleanupOwner?: string;
     cleanupSegment?: string;
+    cleanupPage?: string;
   }>;
 }) {
   const params = await searchParams,
@@ -70,6 +71,10 @@ export default async function CarePage({
   const canPreviewCleanup = user.role === "super_admin" && !user.mustChangePassword;
   const cleanup = canPreviewCleanup && params.cleanup === "1"
     ? await previewCareCleanup({ owner: params.cleanupOwner, segment: params.cleanupSegment }) : null;
+  const cleanupSize = 25;
+  const cleanupPage = Math.min(Math.max(1, Math.ceil((cleanup?.changes.length ?? 0) / cleanupSize)),
+    Math.max(1, Math.floor(Number(params.cleanupPage) || 1)));
+  const cleanupLabels = { archive: "Đề xuất lưu trữ", reschedule: "Đề xuất dời hạn", review: "Cần rà lại" };
   return (
     <>
       <div className="page-heading compact">
@@ -108,6 +113,16 @@ export default async function CarePage({
             <tr><th scope="row">Đề xuất lưu trữ · quá hạn trên 30 ngày và không thấy đơn trong 180 ngày</th><td>{cleanup.counts.archive}</td></tr>
             <tr><th scope="row">Cần rà lại · thiếu hồ sơ khách</th><td>{cleanup.counts.review}</td></tr>
           </tbody></table></div>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Lịch</th><th>Khách</th><th>Hẹn ngày</th><th>Phụ trách</th><th>Đề xuất</th></tr></thead>
+            <tbody>{cleanup.changes.slice((cleanupPage - 1) * cleanupSize, cleanupPage * cleanupSize).map(row =>
+              <tr key={row.id}><td><Link href={`/care?task=${encodeURIComponent(row.id)}`}>{row.purpose || row.id}</Link></td>
+                <td>{row.customer}</td><td>{row.day}</td><td>{row.owner}</td><td>{cleanupLabels[row.action]}</td></tr>)}
+              {!cleanup.changes.length && <tr><td colSpan={5}>Không có lịch cần thay đổi hoặc rà lại theo bộ lọc.</td></tr>}
+            </tbody>
+          </table></div>
+          <Pagination page={cleanupPage} size={cleanupSize} total={cleanup.changes.length} pathname="/care"
+            params={{ cleanup: "1", cleanupOwner: params.cleanupOwner, cleanupSegment: params.cleanupSegment }} pageKey="cleanupPage" anchor="#cleanup-preview" />
           <div className="panel-head"><p>Số liệu xem trước đến {cleanup.today}. Các lịch hiện tại chưa thay đổi.</p></div>
         </>}
       </section>}
