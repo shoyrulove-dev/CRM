@@ -22,13 +22,15 @@ import { OrderReportReconciliation } from "@/components/order-report-reconciliat
 import { MarketplaceOrderImport } from "@/components/marketplace-order-import";
 import { canSeeAll } from "@/lib/session";
 import { loadPurchaseHistory } from "@/lib/purchase-history";
+import { classifyPurchases, type PurchaseClass } from "@/lib/customer-report-metrics";
+import { reportDay } from "@/lib/report-filters";
 
 export const dynamic = "force-dynamic";
 const inRange = reportInRange;
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; owner?: string; channel?: string; orders?: string; page?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; owner?: string; channel?: string; orders?: string; page?: string; detail?: string; detailPage?: string; idle?: string }>;
 }) {
   const params = await searchParams, user = await getCurrentUser();
   if (!hasPermission(user, "reports")) redirect("/");
@@ -36,7 +38,7 @@ export default async function ReportsPage({
   if (!period) return <section className="panel"><h1>Khoảng ngày không hợp lệ</h1><p>Chọn ngày hợp lệ, từ ngày không sau đến ngày.</p></section>;
   const { from, to, previousFrom, previousTo } = period;
   const showOrders = params.orders === "1";
-  const data = await getReportData(user, { summary: true, includeOrderCodes: showOrders, sections: ["customers", "tasks", "activities", "orders"] });
+  const data = await getReportData(user, { summary: true, purchaseReport: true, includeOrderCodes: showOrders, sections: ["customers", "tasks", "activities", "orders"] });
   const sourceOrders = data.orders;
   data.orders = effectiveReportOrders(sourceOrders);
   const history = await loadPurchaseHistory(data.orders.map(order => order.customerId).filter(Boolean));
@@ -146,6 +148,66 @@ export default async function ReportsPage({
   const reportParams = { from, to, ...(params.owner ? { owner: params.owner } : {}), ...(params.channel ? { channel: params.channel } : {}) };
   const orderParams = { ...reportParams, orders: "1" };
   const orderLink = new URLSearchParams(orderParams);
+  const seenProducts = new Map<string, Set<string>>();
+  const classifications = classifyPurchases(data.orders, history).map(row => {
+    const { order } = row;
+    if (!order.customerId) return row;
+    const seen = seenProducts.get(order.customerId) ?? new Set<string>();
+    const baseline = history.get(order.customerId);
+    if (baseline && baseline.day < reportDay(order.orderDate)) {
+      for (const sku of baseline.skus) seen.add(sku.trim().toUpperCase());
+    }
+    const codes = (order.products ?? []).map(line => line.sku?.trim().toUpperCase());
+    const matched = codes.filter(sku => sku && seen.has(sku)).length;
+    const kind: PurchaseClass = row.repeat && codes.length && codes.every(Boolean) && matched === codes.length ? "old"
+      : row.kind !== "unknown" && matched > 0 && matched < codes.length ? "mixed" : row.kind;
+    for (const sku of codes) if (sku) seen.add(sku);
+    seenProducts.set(order.customerId, seen);
+    return { ...row, kind };
+  });
+  const salesDetails = classifications.filter(({ order }) => inRange(order.orderDate, from, to) &&
+    (!params.channel || order.channel === params.channel) &&
+    (!selectedEmployee || orderRevenueShares(order).some(share => share.employee === selectedEmployee)));
+  const revenueGroups: [string, string, PurchaseClass?][] = [
+    ["total", "Tổng doanh thu"],
+    ["old", "Doanh thu khách cũ mua sản phẩm cũ", "old"],
+    ["different", "Doanh thu khách cũ mua sản phẩm mới", "different"],
+    ["mixed", "Doanh thu đơn mua cả sản phẩm cũ và mới", "mixed"],
+    ["new", "Doanh thu đơn đầu tiên ghi nhận", "new"],
+    ["unknown", "Doanh thu chưa đủ dữ liệu phân loại", "unknown"],
+  ];
+  const customerNames = new Map(data.customers.map(customer => [customer.id, customer.name]));
+  const today = reportDay(new Date().toISOString());
+  const asOf = to < today ? to : today;
+  const idle = Math.max(1, Math.min(3650, Math.floor(Number(params.idle) || 30)));
+  const products = new Map<string, { customer: string; sku: string; name: string; last: string; value: number }>();
+  if (params.detail === "ltv" || params.detail === "idle") {
+    for (const { order } of classifications) {
+      if (!order.customerId || !orderMatches(order) || !inRange(order.orderDate, undefined, asOf)) continue;
+      for (const line of order.products ?? []) {
+        const sku = line.sku?.trim().toUpperCase();
+        if (!sku) continue;
+        const key = JSON.stringify([order.customerId, sku]);
+        const day = reportDay(order.orderDate);
+        const row = products.get(key) ?? { customer: order.customerId, sku, name: line.name, last: day, value: 0 };
+        if (day > row.last) row.last = day;
+        row.value += (line.unitPrice ?? 0) * (line.quantity ?? 0) - (line.discount ?? 0);
+        products.set(key, row);
+      }
+    }
+  }
+  const detailHref = (detail: string, detailPage = 1) =>
+    `/reports?${new URLSearchParams({ ...reportParams, detail, detailPage: String(detailPage), idle: String(idle) })}#overview-details`;
+  const activeGroup = revenueGroups.find(([key]) => key === params.detail);
+  const productRows = [...products.values()].map(row => ({ ...row, days: (Date.parse(asOf) - Date.parse(row.last)) / 86400000 }))
+    .filter(row => params.detail !== "idle" || row.days >= idle)
+    .sort((a, b) => params.detail === "idle" ? b.days - a.days : b.value - a.value);
+  const detailRows = activeGroup ? salesDetails.filter(row => !activeGroup[2] || row.kind === activeGroup[2])
+    .sort((a, b) => b.order.orderDate.localeCompare(a.order.orderDate))
+    .map(({ order }) => [order.code, customerNames.get(order.customerId) || order.customerId, reportDay(order.orderDate), money.format(creditedOrderRevenue(order, selectedEmployee))])
+    : productRows.map(row => [customerNames.get(row.customer) || row.customer, `${row.name} · ${row.sku}`, row.last, `${row.days} ngày`, money.format(row.value)]);
+  const maxDetailPage = Math.max(1, Math.ceil(detailRows.length / 25));
+  const detailPage = Math.min(maxDetailPage, Math.max(1, Math.floor(Number(params.detailPage) || 1)));
   const { customersWithOrders, multiBuyers, repurchaseRate, cumulativeBuyers, cumulativeRepeat } = retentionMetrics(data.orders.filter(orderMatches), from, to);
   const dueForRepurchase = activities.filter(
       (item) => item.productEndDate && inRange(item.productEndDate, from, to),
@@ -211,7 +273,7 @@ export default async function ReportsPage({
       <div className="page-heading compact">
         <div>
           <p className="eyebrow">PHÂN TÍCH HIỆU QUẢ</p>
-          <h1>Báo cáo chăm sóc khách hàng</h1>
+          <h1>Báo cáo tổng quan</h1>
           <p>
             {new Date(from).toLocaleDateString("vi-VN")} đến{" "}
             {new Date(to).toLocaleDateString("vi-VN")} · so sánh với kỳ liền
@@ -248,6 +310,39 @@ export default async function ReportsPage({
         {showOrders && <input type="hidden" name="orders" value="1" />}
         <button className="primary-button">Áp dụng</button>
       </form>
+      <section id="overview-details" className="panel list-panel">
+        <div className="panel-head"><h2>Doanh thu và mua lại</h2></div>
+        <div className="table-wrap"><table><tbody>
+          {revenueGroups.map(([key, label, kind]) => <tr key={key}><th scope="row">{label}</th>
+            <td>{money.format(salesDetails.reduce((total, row) => total + (!kind || row.kind === kind ? creditedOrderRevenue(row.order, selectedEmployee) : 0), 0))}</td>
+            <td><Link href={detailHref(key)} aria-label={`Xem chi tiết ${label}`}>Xem chi tiết</Link></td></tr>)}
+          <tr><th scope="row">Cảnh báo khách chưa mua lại theo sản phẩm</th><td>Từ {idle} ngày</td><td><Link href={detailHref("idle")}>Xem cảnh báo</Link></td></tr>
+          <tr><th scope="row">Giá trị mua lũy kế theo khách và sản phẩm (LTV)</th><td>Đến {asOf}</td><td><Link href={detailHref("ltv")}>Xem LTV</Link></td></tr>
+        </tbody></table></div>
+        {(activeGroup || params.detail === "idle" || params.detail === "ltv") && <>
+          <div className="panel-head"><div><h3>{activeGroup?.[1] || (params.detail === "idle" ? "Khách chưa mua lại theo sản phẩm" : "LTV theo khách và sản phẩm")}</h3>
+            {!activeGroup && <p>Tính đến {asOf}, theo SKU và lịch sử đơn trong CRM. LTV trừ giảm giá từng dòng sản phẩm.</p>}
+          </div><Link href={`/reports?${new URLSearchParams(reportParams)}#overview-details`}>Thu gọn</Link></div>
+          {params.detail === "idle" && <form className="panel-head" action="/reports#overview-details">
+            {Object.entries(reportParams).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+            <input type="hidden" name="detail" value="idle" />
+            <label>Số ngày chưa mua <input name="idle" type="number" min="1" max="3650" defaultValue={idle} required /></label>
+            <button className="secondary-button">Áp dụng</button>
+          </form>}
+          <div className="table-wrap"><table>
+            <thead><tr>{(activeGroup ? ["Mã đơn", "Khách hàng", "Ngày tính", "Doanh thu"] : ["Khách hàng", "Sản phẩm", "Mua gần nhất", "Chưa mua", "LTV"]).map(label => <th key={label}>{label}</th>)}</tr></thead>
+            <tbody>{detailRows.slice((detailPage - 1) * 25, detailPage * 25).map((row, index) =>
+              <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}
+              {!detailRows.length && <tr><td colSpan={activeGroup ? 4 : 5}>Không có dữ liệu phù hợp.</td></tr>}
+            </tbody>
+          </table></div>
+          {maxDetailPage > 1 && <div className="panel-head">
+            {detailPage > 1 && <Link href={detailHref(params.detail!, detailPage - 1)}>Trang trước</Link>}
+            <span>Trang {detailPage}/{maxDetailPage}</span>
+            {detailPage < maxDetailPage && <Link href={detailHref(params.detail!, detailPage + 1)}>Trang sau</Link>}
+          </div>}
+        </>}
+      </section>
       <section className="report-kpis">
         <article>
           <ContactRound />
@@ -444,14 +539,7 @@ export default async function ReportsPage({
               <tr>
                 <td>Tỷ lệ khách tái mua trong kỳ</td>
                 <td>
-                  <b>{(repurchaseRate * 100).toFixed(1)}%</b> · Mục tiêu 35% ·{" "}
-                  <span
-                    className={
-                      repurchaseRate >= 0.35 ? "green-text" : "danger-text"
-                    }
-                  >
-                    {repurchaseRate >= 0.35 ? "Đạt" : "Chưa đạt"}
-                  </span>
+                  <b>{(repurchaseRate * 100).toFixed(1)}%</b>
                 </td>
               </tr>
               <tr>

@@ -36,7 +36,7 @@ const nav = [
   { href: "/customers", label: "Khách hàng", icon: UsersRound },
   { href: "/care", label: "Lịch chăm sóc", icon: CalendarClock },
   { href: "/tickets", label: "Phiếu yêu cầu", icon: TicketCheck },
-  { href: "/reports", label: "Báo cáo", icon: ChartNoAxesCombined },
+  { href: "/reports", label: "Báo cáo tổng quan", icon: ChartNoAxesCombined },
 ];
 const navPermission = {
   "/customers": "customers",

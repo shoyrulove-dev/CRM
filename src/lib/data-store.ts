@@ -542,7 +542,7 @@ export async function getReportData(user?: SessionUser | null, options: {
       $or: [{ owner: user!.name }, { salesperson: user!.name }, { "reportAdjustment.owner": user!.name }, { "reportAdjustment.shares.employee": user!.name }],
     } : {}, { _id: 0, customerId: 1, orderDate: 1, owner: 1, salesperson: 1, channel: 1, status: 1, total: 1, shippingFee: 1, deliveryState: 1, purchaseType: 1, reportAdjustment: 1,
       ...(options.includeOrderCodes ? { id: 1, code: 1, haravanId: 1 } : {}),
-      ...(options.purchaseReport ? { id: 1, code: 1, "products.sku": 1, "products.name": 1 } : {}) }),
+      ...(options.purchaseReport ? { id: 1, code: 1, "products.sku": 1, "products.name": 1, "products.quantity": 1, "products.unitPrice": 1, "products.discount": 1 } : {}) }),
     read<ServiceTicket>(collections.tickets, sections.has("tickets"), owner, { _id: 0, id: 1, owner: 1, status: 1, createdAt: 1 }),
   ]);
   return { customers: sections.has("customers") ? customerData as unknown as Customer[] : [], tasks: taskData, activities: activityData, orders: orderData, tickets: ticketData };
