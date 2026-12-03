@@ -50,6 +50,17 @@ test('90-day cohorts include the last day of the window and distinguish immature
   assert.equal(rows.get('2026-01').mature, true);
   assert.equal(rows.get('2026-05').mature, false);
 });
+test('SKU cycle covers replenishment, bundles, returns, correction and delivery fallback', () => {
+  const { skuUsageCycle } = load('sku-usage-cycle', { './month-range': load('month-range') });
+  const first = { orderedOn: '2026-10-29', deliveredOn: '2026-11-01', quantity: 2, daysPerBox: 30 };
+  const second = { orderedOn: '2026-12-12', deliveredOn: '2026-12-15', quantity: 1, daysPerBox: 30 };
+  assert.equal(skuUsageCycle([first]).endsOn, '2026-12-31');
+  assert.equal(skuUsageCycle([second, first]).endsOn, '2027-01-30');
+  assert.equal(skuUsageCycle([{ ...first, quantity: 3 }]).endsOn, '2027-01-30');
+  assert.equal(skuUsageCycle([first, { ...second, excluded: true }]).endsOn, '2026-12-31');
+  assert.equal(skuUsageCycle([first], { reportedOn: '2026-12-24', remainingDays: 10 }).endsOn, '2027-01-03');
+  assert.equal(skuUsageCycle([{ ...first, deliveredOn: undefined }]).remindOn, '2026-12-24');
+});
 function programFixture(size = 1201) {
   const ids = Array.from({ length: size }, (_, i) => 'KH-' + i);
   const program = { id: 'p', status: 'active', nextDueAt: new Date().toISOString(), customerIds: ids, targetCount: size, cursor: 0, created: 0, skipped: 0, purpose: 'Test', channel: 'Zalo', recurrence: 'none', assignToCustomerOwner: true, occurrence: 1 };

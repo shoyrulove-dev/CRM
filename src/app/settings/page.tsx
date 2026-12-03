@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { IntegrationSettings } from "@/components/integration-settings";
 import { getCurrentUser } from "@/lib/current-user";
 import { configStatus, getIntegrationConfig } from "@/lib/integration-config";
@@ -34,6 +35,7 @@ export default async function SettingsPage() {
         <div>
           <p className="eyebrow">CẤU HÌNH HỆ THỐNG</p>
           <h1>Cài đặt kết nối</h1>
+          <Link href="/settings/sku-cycles">Chu kỳ sử dụng sản phẩm</Link>
           <p>Quản lý nơi lưu dữ liệu, Haravan và sao lưu Cloudflare R2.</p>
         </div>
       </div>
