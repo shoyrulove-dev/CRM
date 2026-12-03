@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { hasBrokenText, oneOf, validDate } from "@/lib/validation";
 import { nextCareDate } from "@/lib/care-recurrence";
+import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
 
 export async function PATCH(
   request: NextRequest,
@@ -50,6 +51,11 @@ export async function PATCH(
       { status: 400 },
     );
   const db = await getDatabase();
+  if (update.status === "done") {
+    const task = await db.collection<CareTask>(collections.careTasks).findOne({ id, ...(canSeeAll(user) ? {} : { owner: user?.name }) });
+    if (task?.customerId && isHealthHeld(task, await openHealthHolds([task.customerId])))
+      return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
+  }
   const now = new Date().toISOString();
   const result = (await db.collection(collections.careTasks).findOneAndUpdate(
     { id, ...(canSeeAll(user) ? {} : { owner: user?.name }) },

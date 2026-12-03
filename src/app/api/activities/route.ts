@@ -10,6 +10,8 @@ import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { validateCareOutcome } from "@/lib/care-outcome";
 import { reportDay } from "@/lib/report-filters";
+import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
+import type { CareTask } from "@/lib/types";
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -23,10 +25,11 @@ export async function GET(request: NextRequest) {
   const customer = await db.collection(collections.customers).findOne({ id: customerId, ...scope }, { projection: { _id: 1 } });
   if (!customer) return NextResponse.json({ error: "Khách hàng không thuộc phạm vi phụ trách." }, { status: 403 });
   const today = reportDay(new Date().toISOString());
-  const tasks = await db.collection(collections.careTasks).find({
+  const tasks = await db.collection<CareTask>(collections.careTasks).find({
     customerId, ...scope, status: { $in: ["due", "overdue"] }, dueAt: { $lt: today + "T17:00:00.000Z" },
-  }, { projection: { _id: 0, id: 1, purpose: 1, dueAt: 1 } }).sort({ dueAt: 1 }).toArray();
-  return NextResponse.json({ tasks });
+  }, { projection: { _id: 0, id: 1, purpose: 1, dueAt: 1, productSku: 1, customerId: 1 } }).sort({ dueAt: 1 }).toArray();
+  const holds = await openHealthHolds([customerId]);
+  return NextResponse.json({ tasks: tasks.filter(task => !isHealthHeld(task, holds)) });
 }
 
 export async function POST(request: NextRequest) {
@@ -72,7 +75,7 @@ export async function POST(request: NextRequest) {
   if (body.taskId !== undefined) {
     if (typeof body.taskId !== "string" || typeof body.requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.requestId))
       return NextResponse.json({ error: "Yêu cầu ghi nhận lịch không hợp lệ." }, { status: 400 });
-    const task = await db.collection(collections.careTasks).findOne({
+    const task = await db.collection<CareTask>(collections.careTasks).findOne({
       id: body.taskId,
       customerId: customer.id,
       ...(canSeeAll(user) ? {} : { owner: user!.name }),
@@ -82,6 +85,8 @@ export async function POST(request: NextRequest) {
     activityKey = new ObjectId(createHash("sha256").update(JSON.stringify([user!.id, task.id, body.requestId])).digest("hex").slice(0, 24));
     const existing = await activityCollection.findOne({ _id: activityKey }, { projection: { _id: 0 } });
     if (existing) return NextResponse.json({ data: existing });
+    if (isHealthHeld(task, await openHealthHolds([customer.id])))
+      return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
     if (body.orderId && !await db.collection(collections.orders).findOne({ id: body.orderId, customerId: customer.id }))
       return NextResponse.json({ error: "Đơn hàng không thuộc khách hàng này." }, { status: 400 });
   }

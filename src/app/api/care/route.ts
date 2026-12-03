@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
 import { collections, listCareTasks } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { getCurrentUser } from "@/lib/current-user";
@@ -110,6 +111,8 @@ export async function POST(request: NextRequest) {
     source: "manual",
     createdAt: new Date().toISOString(),
   };
+  if (isHealthHeld(document, await openHealthHolds([customer.id])))
+    return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
   await db.collection(collections.careTasks).insertOne(document);
   await writeAudit(user, "create", "care_task", document.id, null, document);
   return NextResponse.json({ data: document }, { status: 201 });

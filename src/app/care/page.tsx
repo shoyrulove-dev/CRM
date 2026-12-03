@@ -17,6 +17,7 @@ import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CareProgramManager } from "@/components/care-program-manager";
 import { recurrenceOptions } from "@/lib/care-recurrence";
 import { previewCareCleanup } from "@/lib/care-cleanup-preview";
+import { healthHoldMessage, isHealthHeld, openHealthHolds, repurchaseSku } from "@/lib/health-care-hold";
 import "../care-import.css";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +60,7 @@ export default async function CarePage({
       listProductCatalog(),
     ]);
   const displayedTasks = careData.tasks;
+  const holds = await openHealthHolds([...new Set(displayedTasks.flatMap(task => task.customerId && repurchaseSku(task) ? [task.customerId] : []))]);
   const taskActivities = await getCareTaskActivities(displayedTasks.map(task => task.id), user);
   const employees = allUsers
     .filter((item) => item.active)
@@ -196,7 +198,7 @@ export default async function CarePage({
                       <p key={activity.id}><strong>{careDate(activity.occurredAt).date} · {activity.result}</strong>{activity.note && ` · ${activity.note}`}</p>)}
                     <div className="page-actions">
                       {hasPermission(user, "customers") && <Link className="secondary-button" href={`/customers/${encodeURIComponent(item.customerId)}?tab=care`}>Xem hồ sơ</Link>}
-                      <CreateActivityButton customerId={item.customerId} orders={[]} task={item} employees={formEmployees.map(employee => employee.name)} />
+                      {!isHealthHeld(item, holds) && <CreateActivityButton customerId={item.customerId} orders={[]} task={item} employees={formEmployees.map(employee => employee.name)} />}
                       <CreateCareButton
                         customerId={item.customerId}
                         customers={[{ id: item.customerId, name: item.customer, phone: item.phone, owner: item.owner }]}
@@ -220,7 +222,8 @@ export default async function CarePage({
                   <span className="person">
                     {item.owner}
                   </span>
-                  <CareTaskActions task={item} employees={formEmployees} activityEmployees={formEmployees.map(employee => employee.name)} />
+                  {item.status !== "done" && isHealthHeld(item, holds) ? <span>{healthHoldMessage}</span>
+                    : <CareTaskActions task={item} employees={formEmployees} activityEmployees={formEmployees.map(employee => employee.name)} />}
                 </div>
               </div>
             </article>
