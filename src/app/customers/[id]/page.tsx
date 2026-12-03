@@ -32,6 +32,7 @@ import { OrderReportReconciliation } from "@/components/order-report-reconciliat
 import { customerSkuPreview, stockReportsCollection, type StockReport } from "@/lib/customer-sku-preview";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { reportDay } from "@/lib/report-filters";
+import { customerTimeline } from "@/lib/customer-timeline";
 
 async function recordRemainingStock(id: string, form: FormData) {
   "use server";
@@ -59,7 +60,7 @@ export default async function CustomerProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; page?: string; cycles?: string; stock?: string }>;
+  searchParams: Promise<{ tab?: string; page?: string; cycles?: string; stock?: string; timeline?: string }>;
 }) {
   const { id } = await params,
     query = await searchParams,
@@ -72,6 +73,9 @@ export default async function CustomerProfilePage({
   const { customer, activities, orders, tickets, tasks } = profile;
   const orderOptions = "orderOptions" in profile ? profile.orderOptions! : orders;
   if (!customer) notFound();
+  const timeline = query.timeline === "1" ? await customerTimeline(id, {
+    orders: true, care: hasPermission(user, "care"), tickets: hasPermission(user, "tickets"), assignments: canSeeAll(user),
+  }) : null;
   const skuPreview = selected === "orders" && query.cycles === "1" ? await customerSkuPreview(customer.id) : null;
   const employees = allUsers
     .filter((item) => item.active)
@@ -174,6 +178,16 @@ export default async function CustomerProfilePage({
           </Link>
         ))}
       </nav>
+      <section id="customer-timeline" className="panel list-panel">
+        <div className="panel-head"><h2>Dòng thời gian khách hàng</h2>
+          {timeline === null && <Link className="secondary-button" href={`?tab=${selected}&timeline=1#customer-timeline`}>Xem hoạt động gần đây</Link>}
+        </div>
+        {timeline !== null && <div className="table-wrap"><table>
+          <thead><tr><th>Ngày</th><th>Hoạt động</th><th>Chi tiết</th></tr></thead>
+          <tbody>{timeline.map(row => <tr key={row.key}><td>{formatDateTime(row.date)}</td><td>{row.title}</td><td>{row.detail || "—"}</td></tr>)}
+            {!timeline.length && <tr><td colSpan={3}>Chưa có hoạt động.</td></tr>}
+          </tbody></table></div>}
+      </section>
       {selected === "orders" && <section id="sku-preview" className="panel list-panel">
         <div className="panel-head"><h2>Dự kiến dùng hết theo sản phẩm</h2>
           {skuPreview === null && <Link className="secondary-button" href={`?tab=orders&cycles=1#sku-preview`}>Xem dự kiến</Link>}
