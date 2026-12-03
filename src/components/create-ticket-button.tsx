@@ -1,4 +1,5 @@
 "use client";
+import { healthTicketFields } from "@/lib/health-ticket";
 import { Plus, TicketPlus } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -46,6 +47,7 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
     const response = await fetch("/api/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
       customerId: selected?.id, title: form.get("title"), description: form.get("description"), priority: form.get("priority"), owner: form.get("owner"), resolution: form.get("resolution"), orderCode: order,
       returnProductSku: returned?.sku || "", returnProductName: returned?.name || "", returnQuantity: form.get("returnQuantity"), exchangeProductSku: exchanged?.sku || "", exchangeProductName: exchanged?.name || "", exchangeQuantity: form.get("exchangeQuantity"),
+      ...(form.get("health.related") === "on" ? { health: { ...Object.fromEntries(healthTicketFields.map(([field]) => [field, String(form.get(`health.${field}`) || "")])), medicalVisit: form.get("health.visit") === "yes" } } : {}),
     }) });
     const json = await response.json(); if (!response.ok) { setError(response.status === 401 ? "Phiên đăng nhập đã hết hạn. Nội dung đã được giữ lại; hãy đăng nhập rồi mở lại biểu mẫu." : json.error || "Không thể tạo phiếu"); setLoading(false); return; }
     sessionStorage.removeItem(draftKey);
@@ -58,7 +60,7 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
   return <><button className={compact ? "order-action" : "primary-button"} onClick={() => setOpen(true)}>{compact ? <TicketPlus size={14} /> : <Plus size={18} />}Tạo phiếu yêu cầu</button>
     {open && <Modal title={orderCode ? `Tạo phiếu từ đơn ${orderCode}` : "Tạo phiếu yêu cầu"} description="Theo dõi phản ánh, đổi trả hoặc yêu cầu phối hợp." onClose={() => setOpen(false)}><form ref={formRef} className="entity-form" onSubmit={submit} onChange={(event) => {
       const form = event.currentTarget;
-      const values = Object.fromEntries(new FormData(form).entries());
+      const values = Object.fromEntries([...new FormData(form).entries()].filter(([key]) => !key.startsWith("health.")));
       sessionStorage.setItem(draftKey, JSON.stringify({ ...values, orderCode: order }));
     }}><div className="form-grid">
       <div className="full">
@@ -70,6 +72,16 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
       <label className="full">Đơn hàng<select value={order} onChange={(e) => setOrder(e.target.value)} disabled={Boolean(orderCode) || orderData.loading}><option value="">{orderData.loading ? "Đang tải đơn của khách..." : "Không gắn đơn hàng"}</option>{available.map((item) => <option key={item.id} value={item.code}>{item.code} · {item.orderDate}</option>)}</select></label>
       <label className="full">Nội dung<input name="title" required defaultValue={orderCode ? `Yêu cầu liên quan đơn ${orderCode}` : ""} placeholder="Tóm tắt yêu cầu" /></label>
       <label className="full">Mô tả<textarea name="description" rows={3} /></label>
+      <details className="full">
+        <summary>Thông tin liên quan sức khỏe</summary>
+        <label className="check-label"><input name="health.related" type="checkbox" /> Phiếu liên quan sức khỏe</label>
+        <div className="form-grid">
+          {healthTicketFields.map(([field, label]) => <label key={field}>{label}
+            <input name={`health.${field}`} type={field === "startedOn" ? "date" : "text"} maxLength={field === "sku" || field === "lot" ? 120 : 1000} />
+          </label>)}
+          <label>Đã đi khám hoặc nhập viện<select name="health.visit"><option value="no">Không</option><option value="yes">Có</option></select></label>
+        </div>
+      </details>
       <label>Ưu tiên<select name="priority"><option>Bình thường</option><option>Cao</option><option>Khẩn cấp</option></select></label><label>Phụ trách<select key={customer} name="owner" defaultValue={customers.find((item) => item.id === customer)?.owner || employees[0]?.name || ""}>{employees.map((item) => <option key={item.id}>{item.name}</option>)}</select></label>
       <label className="full">Hướng xử lý<select name="resolution" defaultValue="Điều chỉnh cách dùng"><option>Thu hàng - Hoàn tiền</option><option>Đổi hàng</option><option>Điều chỉnh cách dùng</option><option>Khác</option></select></label>
       <label>Sản phẩm thu/đổi<select name="returnProductSku" disabled={!current}><option value="">Không chọn</option>{current?.products.map((item, i) => <option key={`${item.sku}-${i}`} value={item.sku}>{item.name}</option>)}</select></label><label>Số lượng<input name="returnQuantity" type="number" min="1" defaultValue="1" /></label>

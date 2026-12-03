@@ -3,6 +3,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./modal";
 import type { ServiceTicket } from "@/lib/types";
+import { healthTicketFields } from "@/lib/health-ticket";
 
 const resolutions = ["Thu hàng - Hoàn tiền", "Đổi hàng", "Điều chỉnh cách dùng", "Khác"];
 
@@ -27,6 +28,10 @@ export function TicketDetailButton({ ticket, phone }: { ticket: ServiceTicket; p
       <div><dt>Sản phẩm đổi sang</dt><dd>{ticket.exchangeProductName ? `${ticket.exchangeProductName} · SL ${ticket.exchangeQuantity || 1}` : "Không có"}</dd></div>
       <div><dt>Mô tả</dt><dd>{ticket.description || "Không có ghi chú"}</dd></div><div><dt>Ngày tạo</dt><dd>{new Date(ticket.createdAt).toLocaleString("vi-VN")}</dd></div>
     </dl>
+    {ticket.health && <section className="ticket-history"><h3>Thông tin liên quan sức khỏe</h3><dl className="detail-list">
+      {healthTicketFields.map(([field, label]) => <div key={field}><dt>{label}</dt><dd>{ticket.health?.[field] || "Chưa ghi nhận"}</dd></div>)}
+      <div><dt>Đã đi khám hoặc nhập viện</dt><dd>{ticket.health.medicalVisit ? "Có" : "Không"}</dd></div>
+    </dl></section>}
     {!locked && <form className="entity-form" onSubmit={saveResolution}><label>Hướng xử lý<select name="resolution" defaultValue={ticket.resolution || ""} required><option value="" disabled>Chọn hướng xử lý</option>{resolutions.map((item) => <option key={item}>{item}</option>)}</select></label><button className="secondary-button" disabled={loading}>Lưu hướng xử lý</button></form>}
     <section className="ticket-history"><h3>Lịch sử cập nhật</h3>{ticket.updates?.length ? ticket.updates.map((item) => <article key={item.id}><b>{item.author}</b><time>{new Date(item.createdAt).toLocaleString("vi-VN")}</time><p>{item.content}</p></article>) : <p>Chưa có nội dung cập nhật.</p>}</section>
     {!locked && <form className="entity-form" onSubmit={addNote}><label>Nội dung cập nhật<textarea name="note" maxLength={1000} required placeholder="Ghi lại kết quả trao đổi hoặc việc đã xử lý..." /></label><button className="primary-button" disabled={loading}>Thêm cập nhật</button></form>}

@@ -6,6 +6,8 @@ import { canSeeAll, hasPermission } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
 import { randomUUID } from "node:crypto";
 import { cleanText, hasBrokenText, oneOf } from "@/lib/validation";
+import { healthTicketFields, type HealthTicket } from "@/lib/health-ticket";
+import { validDay } from "@/lib/month-range";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -39,6 +41,19 @@ export async function POST(request: NextRequest) {
     );
   if (hasBrokenText([body.title, body.description, body.owner, body.resolution]))
     return NextResponse.json({ error: "Nội dung có ký tự bị lỗi. Vui lòng nhập lại bằng tiếng Việt." }, { status: 400 });
+  let health: HealthTicket | undefined;
+  if (body.health != null) {
+    if (typeof body.health !== "object" || typeof body.health.medicalVisit !== "boolean" ||
+      healthTicketFields.some(([field]) => typeof body.health[field] !== "string") ||
+      hasBrokenText(healthTicketFields.map(([field]) => body.health[field]))) {
+      return NextResponse.json({ error: "Thông tin liên quan sức khỏe chưa hợp lệ." }, { status: 400 });
+    }
+    const fields = Object.fromEntries(healthTicketFields.map(([key]) => [key, cleanText(body.health[key], key === "sku" || key === "lot" ? 120 : 1000)]));
+    if (!fields.sku || !fields.symptoms || (fields.startedOn && !validDay(fields.startedOn))) {
+      return NextResponse.json({ error: "Nhập mã SKU và triệu chứng. Kiểm tra ngày bắt đầu dùng nếu đã nhập." }, { status: 400 });
+    }
+    health = { ...fields, sku: fields.sku.toUpperCase(), medicalVisit: body.health.medicalVisit } as HealthTicket;
+  }
   if (body.priority && !oneOf(body.priority, ["Bình thường", "Cao", "Khẩn cấp"] as const))
     return NextResponse.json({ error: "Mức ưu tiên không hợp lệ." }, { status: 400 });
   if (body.resolution && !oneOf(body.resolution, ["Thu hàng - Hoàn tiền", "Đổi hàng", "Điều chỉnh cách dùng", "Khác"] as const))
@@ -74,6 +89,7 @@ export async function POST(request: NextRequest) {
     customer: customer.name,
     title: cleanText(body.title, 200),
     description: cleanText(body.description, 5000),
+    ...(health ? { health } : {}),
     priority: body.priority || "Bình thường",
     status: "Mới",
     owner,

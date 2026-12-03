@@ -41,7 +41,7 @@ export default async function ReportsPage({
   const { from, to, previousFrom, previousTo } = period;
   const showOrders = params.orders === "1";
   const [data, channelMap] = await Promise.all([
-    getReportData(user, { summary: true, purchaseReport: true, includeOrderCodes: showOrders, sections: ["customers", "tasks", "activities", "orders"] }),
+    getReportData(user, { summary: true, purchaseReport: true, includeOrderCodes: showOrders, sections: ["customers", "tasks", "activities", "orders", ...(hasPermission(user, "tickets") ? ["tickets" as const] : [])] }),
     loadSalesChannels(),
   ]);
   const sourceOrders = data.orders;
@@ -82,6 +82,15 @@ export default async function ReportsPage({
       inRange(item.orderDate, previousFrom, previousTo) && orderMatches(item),
     );
   const tasks = data.tasks.filter((item) => inRange(item.dueAt, from, to) && employeeMatches(item.owner));
+  const healthCases = data.tickets.filter(ticket => ticket.health && inRange(ticket.createdAt, from, to) && employeeMatches(ticket.owner));
+  const healthGroups = new Map<string, { sku: string; lot: string; month: string; count: number }>();
+  for (const ticket of healthCases) {
+    const sku = ticket.health!.sku, lot = ticket.health!.lot || "Chưa rõ", month = reportDay(ticket.createdAt).slice(0, 7);
+    const key = JSON.stringify([sku, lot, month]);
+    const row = healthGroups.get(key) ?? { sku, lot, month, count: 0 };
+    row.count++;
+    healthGroups.set(key, row);
+  }
   const rows = employees.filter(employeeMatches).map((name) => {
     const care = activities.filter((item) => item.employee === name),
       contacted = care.filter(
@@ -107,7 +116,7 @@ export default async function ReportsPage({
       closeRate: care.length ? (buy + appointments) / care.length : 0,
       reminders: reminders.length,
       timely: reminders.filter((item) => item.repurchaseTimely).length,
-      adverse: care.filter((item) => item.adverseReaction).length,
+      adverse: healthCases.filter(ticket => ticket.owner === name).length,
       satisfaction: satisfaction.length
         ? satisfaction.reduce((a, b) => a + b, 0) / satisfaction.length
         : 0,
@@ -387,7 +396,7 @@ export default async function ReportsPage({
           <div>
             <span>Phản ứng bất thường</span>
             <strong>
-              {activities.filter((item) => item.adverseReaction).length}
+              {healthCases.length}
             </strong>
           </div>
         </article>
@@ -637,6 +646,14 @@ export default async function ReportsPage({
           })}
         </div>
       </section>
+      {hasPermission(user, "tickets") && <details className="panel list-panel">
+        <summary className="panel-head">Phản ứng sức khỏe theo SKU và số lô · {healthCases.length} phiếu</summary>
+        <div className="table-wrap"><table><thead><tr><th>Tháng</th><th>SKU</th><th>Số lô</th><th>Số phiếu</th></tr></thead>
+          <tbody>{[...healthGroups.entries()].sort(([, a], [, b]) => b.month.localeCompare(a.month) || a.sku.localeCompare(b.sku))
+            .map(([key, row]) => <tr key={key}><td>{row.month}</td><td>{row.sku}</td><td>{row.lot}</td><td>{row.count}</td></tr>)}
+            {!healthCases.length && <tr><td colSpan={4}>Chưa có phiếu liên quan sức khỏe trong kỳ.</td></tr>}
+          </tbody></table></div>
+      </details>}
       <section className="panel list-panel">
         <div className="panel-head"><h2>Đơn mua và doanh số theo kênh</h2>
           {canSeeAll(user) && !user?.mustChangePassword && <Link href="/reports/channels">

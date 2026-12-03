@@ -103,6 +103,7 @@ export interface CareActivity {
 }
 
 export interface ServiceTicket {
+  health?: import("./health-ticket").HealthTicket;
   id: string;
   customerId: string;
   customer: string;
