@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { collections, ensureIndexes, reconcileCustomers } from "./data-store";
+import { collections, customerPhoneKey, ensureIndexes, reconcileCustomers } from "./data-store";
 import { getIntegrationConfig } from "./integration-config";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { haravanSyncState, HARAVAN_MAPPING_VERSION } from "./haravan-sync-state";
@@ -366,6 +366,10 @@ async function syncHaravanDataUnlocked() {
         haravanId: String(order.id),
         code: order.name || `#${order.order_number || order.id}`,
         customerId: mapped.id,
+        ...(order.shipping_address !== undefined || order.billing_address !== undefined ? {
+          recipientPhoneKeys: [...new Set([order.shipping_address?.phone, order.billing_address?.phone]
+            .map(phone => customerPhoneKey(phone || "")).filter(Boolean))],
+        } : {}),
         orderDate: order.created_at ? reportDay(order.created_at) : "",
         channel: order.source_name || "Haravan",
         location: "Haravan",

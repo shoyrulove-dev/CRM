@@ -12,6 +12,20 @@ import type { SessionUser } from "./session";
 import { monthStart, monthEnd, monthBounds, dayBounds } from "./month-range";
 import { escapeSearch } from "./query-utils";
 
+export function customerPhoneKey(value: string) {
+  if (!/^[+\d\s().-]+$/.test(value)) return "";
+  const digits = value.replace(/\D/g, "");
+  return /^(?:0|84|0084)?\d{9}$/.test(digits) ? digits.slice(-9) : "";
+}
+
+async function orderPhoneCustomerMatches(value: string) {
+  const key = customerPhoneKey(value);
+  if (!key) return [];
+  const db = await getDatabase();
+  const ids = await db.collection(collections.orders).distinct("customerId", { recipientPhoneKeys: key });
+  return ids.length ? [{ id: { $in: ids } }] : [];
+}
+
 function customerPhoneSearch(value: string) {
   const digits = value.replace(/\D/g, "");
   const local = digits.replace(/^(?:84|0)(?=\d{9}$)/, "");
@@ -65,6 +79,7 @@ export async function ensureIndexes() {
       .collection(collections.customers)
       .createIndex({ id: 1 }, { unique: true }),
     db.collection(collections.customers).createIndex({ phone: 1 }),
+    db.collection(collections.orders).createIndex({ recipientPhoneKeys: 1 }),
     db
       .collection(collections.customers)
       .createIndex({ haravanId: 1 }, { unique: true, sparse: true }),
@@ -189,6 +204,7 @@ export async function listCustomers(
       $or: [
         { name: { $regex: escapeSearch(search), $options: "i" } },
         ...customerPhoneSearch(search),
+        ...await orderPhoneCustomerMatches(search),
         { id: { $regex: escapeSearch(search), $options: "i" } },
       ],
     });
@@ -265,6 +281,7 @@ export async function getCustomersPage(
     filter.$or = [
       { name: { $regex: escapeSearch(input.search), $options: "i" } },
       ...customerPhoneSearch(input.search),
+      ...await orderPhoneCustomerMatches(input.search),
       { id: { $regex: escapeSearch(input.search), $options: "i" } },
     ];
   const db = await getDatabase();
