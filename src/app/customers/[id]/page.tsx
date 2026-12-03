@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
   CalendarPlus,
@@ -11,7 +11,7 @@ import {
   ShoppingBag,
   UserRound,
 } from "lucide-react";
-import { getCustomerProfile, listProductCatalog } from "@/lib/data-store";
+import { collections, getCustomerProfile, listProductCatalog } from "@/lib/data-store";
 import { money } from "@/lib/demo-data";
 import { CreateActivityButton } from "@/components/create-activity-button";
 import { CreateTicketButton } from "@/components/create-ticket-button";
@@ -29,7 +29,28 @@ import { Pagination, pageNumber } from "@/components/pagination";
 import { CustomerLoyalty } from "@/components/customer-loyalty";
 import { RefreshLoyaltyButton } from "@/components/refresh-loyalty-button";
 import { OrderReportReconciliation } from "@/components/order-report-reconciliation";
-import { customerSkuPreview } from "@/lib/customer-sku-preview";
+import { customerSkuPreview, stockReportsCollection, type StockReport } from "@/lib/customer-sku-preview";
+import { getDatabase, hasDatabase } from "@/lib/mongodb";
+import { reportDay } from "@/lib/report-filters";
+
+async function recordRemainingStock(id: string, form: FormData) {
+  "use server";
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !hasPermission(user, "customers") || !hasPermission(user, "care") || !hasDatabase()) notFound();
+  const db = await getDatabase();
+  const customer = await db.collection(collections.customers).findOne({ id, ...(canSeeAll(user) ? {} : { owner: user.name }) });
+  if (!customer) notFound();
+  const sku = form.get("sku");
+  const value = form.get("remainingDays");
+  const url = `/customers/${encodeURIComponent(id)}?tab=orders&cycles=1`;
+  if (typeof sku !== "string" || typeof value !== "string" || !/^\d{1,4}$/.test(value) || Number(value) > 3650 ||
+      !(await customerSkuPreview(id)).some(row => row.sku === sku)) redirect(`${url}&stock=invalid#sku-preview`);
+  const recordedAt = new Date();
+  await db.collection<StockReport>(stockReportsCollection).insertOne({
+    customerId: id, sku, reportedOn: reportDay(recordedAt.toISOString()), remainingDays: Number(value), recordedAt, employee: user.name,
+  });
+  redirect(`${url}&stock=saved#sku-preview`);
+}
 
 export const dynamic = "force-dynamic";
 type Tab = "orders" | "reminders" | "care" | "tickets";
@@ -38,7 +59,7 @@ export default async function CustomerProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; page?: string; cycles?: string }>;
+  searchParams: Promise<{ tab?: string; page?: string; cycles?: string; stock?: string }>;
 }) {
   const { id } = await params,
     query = await searchParams,
@@ -158,12 +179,20 @@ export default async function CustomerProfilePage({
           {skuPreview === null && <Link className="secondary-button" href={`?tab=orders&cycles=1#sku-preview`}>Xem dự kiến</Link>}
         </div>
         {skuPreview !== null && <>
+          {query.stock === "saved" && <p role="status">Đã lưu số ngày khách báo còn dùng.</p>}
+          {query.stock === "invalid" && <p role="alert">Chọn sản phẩm đã mua và nhập số ngày còn dùng từ 0 đến 3.650.</p>}
           <p className="panel-head">Bản xem trước dùng ngày đặt cộng 3 ngày làm mốc giao. Ngày nhắc dự kiến trước ngày dùng hết 7 ngày.</p>
           <div className="table-wrap"><table>
-            <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th></tr></thead>
+            <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th><th>Khách báo còn dùng</th></tr></thead>
             <tbody>{skuPreview.map(row => <tr key={row.sku}><td>{row.name}</td><td>{row.sku}</td><td>{row.count}</td>
-              <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}</td><td>{row.cycle?.remindOn ?? "—"}</td></tr>)}
-              {!skuPreview.length && <tr><td colSpan={6}>Chưa tìm thấy sản phẩm có SKU trong lịch sử mua.</td></tr>}
+              <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}</td><td>{row.cycle?.remindOn ?? "—"}</td>
+              <td>{row.stockReport && <p>{row.stockReport.remainingDays} ngày · {row.stockReport.reportedOn} · {row.stockReport.employee}</p>}
+                {hasPermission(user, "care") && !user?.mustChangePassword && <form action={recordRemainingStock.bind(null, id)}>
+                  <input type="hidden" name="sku" value={row.sku} />
+                  <label>Số ngày <input aria-label={`Số ngày còn dùng của ${row.sku}`} name="remainingDays" type="number" min="0" max="3650" required /></label>
+                  <button className="secondary-button">Lưu</button>
+                </form>}</td></tr>)}
+              {!skuPreview.length && <tr><td colSpan={7}>Chưa tìm thấy sản phẩm có SKU trong lịch sử mua.</td></tr>}
             </tbody>
           </table></div>
         </>}
