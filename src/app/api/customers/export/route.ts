@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { completedCareCustomerIds, listCustomers } from "@/lib/data-store";
+import { customerCareStates, listCustomers } from "@/lib/data-store";
 import { getCurrentUser } from "@/lib/current-user";
 import { createExcelFile, excelResponse, vietnamDateStamp } from "@/lib/excel";
 import { hasPermission } from "@/lib/session";
@@ -29,12 +29,12 @@ export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const { from, to, invalid } = customerDateRange(p.get("from") || undefined, p.get("to") || undefined, p.get("date") || undefined);
   if (invalid) return new Response("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.", { status: 400 });
-  const [all, completed] = await Promise.all([listCustomers(p.get("q") || undefined, user), completedCareCustomerIds()]);
+  const [all, states] = await Promise.all([listCustomers(p.get("q") || undefined, user), customerCareStates()]);
   const status = p.get("status");
   const customers = all.filter(
     (item) =>
       (!p.get("owner") || item.owner === p.get("owner")) &&
-      (!status || (status === "done" ? completed.has(item.id) : !completed.has(item.id) && item.status === status)) &&
+      (!status || (states.get(item.id)?.status ?? "none") === (status === "done" ? "none" : status)) &&
       (!from || item.lastOrder >= from) &&
       (!to || item.lastOrder <= to),
   );
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
     "Khách hàng",
     selected.map((key) => columns[key]),
     customers.map((item) => selected.map((key) =>
-      key === "owner" ? item.haravanEmployee || item.owner : key === "nextCare" && completed.has(item.id) ? "" : item[key] ?? "",
+      key === "owner" ? item.haravanEmployee || item.owner : key === "nextCare" ? states.get(item.id)?.nextCare ?? "" : item[key] ?? "",
     )),
   );
   return excelResponse(file, `danh-sach-khach-hang-${vietnamDateStamp()}.xlsx`);

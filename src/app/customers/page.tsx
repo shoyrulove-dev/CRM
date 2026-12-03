@@ -128,7 +128,8 @@ export default async function CustomersPage({
             <option value="">Mọi trạng thái</option>
             <option value="due">Cần chăm sóc</option>
             <option value="overdue">Quá hạn</option>
-            <option value="done">Đã hoàn thành</option>
+            <option value="tracking">Đang theo dõi</option>
+            <option value="none">Không có lịch</option>
           </select>
           <button className="secondary-button">Lọc</button>
           <MonthShortcuts resetPath="/customers" />
@@ -169,8 +170,8 @@ export default async function CustomersPage({
               {result.overdueCount}
             </b>
           </Link>
-          <Link className={`chip ${params.status === "done" ? "active" : ""}`} href={query({ status: "done", page: 1 })}>
-            Đã hoàn thành <b>{result.doneCount}</b>
+          <Link className={`chip ${params.status === "none" || params.status === "done" ? "active" : ""}`} href={query({ status: "none", page: 1 })}>
+            Không có lịch <b>{result.noneCount}</b>
           </Link>
         </div>
         <div className="table-wrap customer-table">
@@ -247,10 +248,10 @@ export default async function CustomersPage({
                   </td>
                   <td>
                     <strong>
-                      {formatDate(item.careCompleted ? "" : item.nextCare)}
+                      {formatDate(item.nextCare)}
                     </strong>
-                    {item.careCompleted ? <StatusPill status="done" />
-                      : item.status !== "done" && <StatusPill status={item.status} />}
+                    {item.careStatus === "overdue" || item.careStatus === "due" ? <StatusPill status={item.careStatus} />
+                      : <small>{item.careStatus === "tracking" ? "Đang theo dõi" : "Không có lịch"}</small>}
                   </td>
                   <td>
                     <Link
