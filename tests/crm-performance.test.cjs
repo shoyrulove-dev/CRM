@@ -41,7 +41,7 @@ test('reports use Vietnam day boundaries and reject invalid/reversed periods', (
   assert.equal(reports.reportPeriod('2026-02-31', '2026-03-01'), null);
   assert.equal(reports.reportPeriod('2026-11-20', '2026-11-01'), null);
   assert.deepEqual(plain(reports.reportPeriod(undefined, undefined, new Date('2026-11-18T18:00:00Z'))), {
-    from: '2026-11-01', to: '2026-11-19', previousFrom: '2026-10-13', previousTo: '2026-10-31',
+    from: '2026-10-21', to: '2026-11-19', previousFrom: '2026-09-21', previousTo: '2026-10-20',
   });
 });
 test('incremental checkpoint resumes same filter instead of changing dataset at page 11', () => {

@@ -8,6 +8,26 @@ import { hasBrokenText } from "@/lib/validation";
 import { createEntityId } from "@/lib/entity-id";
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
+import { validateCareOutcome } from "@/lib/care-outcome";
+import { reportDay } from "@/lib/report-filters";
+
+export async function GET(request: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !hasPermission(user, "care")) {
+    return NextResponse.json({ error: "Bạn không có quyền xem lịch chăm sóc." }, { status: 403 });
+  }
+  const customerId = request.nextUrl.searchParams.get("customerId");
+  if (!customerId || !hasDatabase()) return NextResponse.json({ tasks: [] });
+  const db = await getDatabase();
+  const scope = canSeeAll(user) ? {} : { owner: user.name };
+  const customer = await db.collection(collections.customers).findOne({ id: customerId, ...scope }, { projection: { _id: 1 } });
+  if (!customer) return NextResponse.json({ error: "Khách hàng không thuộc phạm vi phụ trách." }, { status: 403 });
+  const today = reportDay(new Date().toISOString());
+  const tasks = await db.collection(collections.careTasks).find({
+    customerId, ...scope, status: { $in: ["due", "overdue"] }, dueAt: { $lt: today + "T17:00:00.000Z" },
+  }, { projection: { _id: 0, id: 1, purpose: 1, dueAt: 1 } }).sort({ dueAt: 1 }).toArray();
+  return NextResponse.json({ tasks });
+}
 
 export async function POST(request: NextRequest) {
   if (!hasDatabase())
@@ -29,6 +49,8 @@ export async function POST(request: NextRequest) {
       { error: "Vui lòng nhập đủ thông tin bắt buộc." },
       { status: 400 },
     );
+  const outcomeError = validateCareOutcome(body.result, body.noPurchaseReason, body.note);
+  if (outcomeError) return NextResponse.json({ error: outcomeError }, { status: 400 });
   const db = await getDatabase();
   const user = await getCurrentUser();
   if (!hasPermission(user, "care"))

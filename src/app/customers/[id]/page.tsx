@@ -313,7 +313,7 @@ export default async function CustomerProfilePage({
                         <div>
                           <strong>
                             Lần {activity.careAttempt || "—"} ·{" "}
-                            {activity.purpose}
+                            {activity.purpose}{!activity.taskId && " · Chăm ngoài lịch"}
                           </strong>
                           <span>
                             {new Date(activity.occurredAt).toLocaleString(

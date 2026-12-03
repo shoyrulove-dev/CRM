@@ -6,6 +6,7 @@ import { Modal } from "./modal";
 import type { SalesOrder } from "@/lib/types";
 import { healthGoals } from "@/lib/customer-options";
 import { useCustomerOrders, type FormOrder } from "./use-customer-orders";
+import { noPurchaseReasons, validateCareOutcome } from "@/lib/care-outcome";
 
 export function CreateActivityButton({
   customerId,
@@ -25,27 +26,49 @@ export function CreateActivityButton({
     [loading, setLoading] = useState(false);
   const router = useRouter();
   const [saved, setSaved] = useState(false);
+  const [result, setResult] = useState("Chưa mua");
+  const [reason, setReason] = useState("");
   const requestId = useRef("");
+  const [taskOptions, setTaskOptions] = useState<{ id: string; purpose: string; dueAt: string }[]>([]);
+  const [taskLookup, setTaskLookup] = useState(false);
+  const pendingCompletion = useRef("");
   const orderData = useCustomerOrders(orders, customerId, "care", Boolean(task && open));
   const availableOrders = orderData.orders as (FormOrder & { channel?: string })[];
-  function openForm() {
-    requestId.current = task ? crypto.randomUUID() : "";
+  async function openForm() {
+    requestId.current = crypto.randomUUID();
+    pendingCompletion.current = "";
+    setTaskOptions([]);
     setSaved(false);
+    setResult("Chưa mua");
+    setReason("");
     setError("");
     setOpen(true);
+    if (task) return;
+    setTaskLookup(true);
+    try {
+      const response = await fetch(`/api/activities?customerId=${encodeURIComponent(customerId)}`);
+      if (!response.ok) throw new Error();
+      setTaskOptions((await response.json()).tasks);
+    } catch {
+      setError("Chưa tải được nhiệm vụ. Bạn có thể lưu nhật ký chăm ngoài lịch.");
+    } finally { setTaskLookup(false); }
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading || (!saved && (orderData.loading || orderData.error))) return;
-    const complete = saved || (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "complete";
+    if (loading || (!saved && (orderData.loading || orderData.error || taskLookup))) return;
+    const form = new FormData(event.currentTarget);
+    const outcomeError = saved ? "" : validateCareOutcome(form.get("result"), form.get("noPurchaseReason"), form.get("note"));
+    if (outcomeError) { setError(outcomeError); return; }
+    const completionId = saved ? pendingCompletion.current : task
+      ? (form.get("completeTask") === "on" ? task.id : "") : String(form.get("selectedTask") || "");
+    const linkedTaskId = task?.id || completionId;
     setLoading(true);
     setError("");
-    const form = new FormData(event.currentTarget);
     const order = availableOrders.find((item) => item.id === form.get("orderId"));
     const body = {
       customerId,
       ...Object.fromEntries(form.entries()),
-      ...(task ? { taskId: task.id, requestId: requestId.current } : {}),
+      ...(linkedTaskId ? { taskId: linkedTaskId, requestId: requestId.current } : {}),
       purchaseChannel: order?.channel || form.get("purchaseChannel"),
       adverseReaction: form.get("adverseReaction") === "on",
     };
@@ -61,10 +84,13 @@ export function CreateActivityButton({
         setError(json.error || "Không thể lưu nhật ký");
         return;
       }
-      if (complete) setSaved(true);
+      if (completionId) {
+        pendingCompletion.current = completionId;
+        setSaved(true);
+      }
     }
-    if (complete && task) {
-      const response = await fetch(`/api/care/${encodeURIComponent(task.id)}`, {
+    if (completionId) {
+      const response = await fetch(`/api/care/${encodeURIComponent(completionId)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ status: "done" }),
@@ -137,28 +163,18 @@ export function CreateActivityButton({
               </label>
               <label>
                 Kết quả
-                <select name="result">
-                  <option>Đang dùng - hài lòng</option>
-                  <option>Đang dùng - chưa thấy hiệu quả</option>
-                  <option>Mua lại - cùng sản phẩm</option>
-                  <option>Mua lại - khác sản phẩm</option>
+                <select name="result" value={result} onChange={event => setResult(event.target.value)}>
+                  <option>Mua lại</option>
                   <option>Hẹn mua</option>
-                  <option>Ngưng dùng</option>
-                  <option>Chưa xác định</option>
+                  <option>Chưa mua</option>
+                  <option>Không liên lạc được</option>
                 </select>
               </label>
               <label>
                 Lý do chưa mua
-                <select name="noPurchaseReason">
+                <select name="noPurchaseReason" value={reason} required={result === "Chưa mua"} onChange={event => setReason(event.target.value)}>
                   <option value="">Không áp dụng</option>
-                  <option>Chưa dùng hết</option>
-                  <option>Giá cao</option>
-                  <option>Chưa thấy hiệu quả</option>
-                  <option>Sợ lừa đảo</option>
-                  <option>Mua qua đại lý / nơi khác</option>
-                  <option>Người dùng tạm ngưng</option>
-                  <option>Phản ứng không mong muốn</option>
-                  <option>Khác</option>
+                  {noPurchaseReasons.map(item => <option key={item}>{item}</option>)}
                 </select>
               </label>
               <label>
@@ -180,12 +196,23 @@ export function CreateActivityButton({
               </label>
               <label className="full">
                 Ghi chú
-                <textarea name="note" rows={3} />
+                <textarea name="note" rows={3} required={reason === "Khác"} />
               </label>
               <label className="check-label full">
                 <input name="adverseReaction" type="checkbox" /> Có phản ứng bất
                 thường cần chú ý
               </label>
+              {!inline && task && task.status !== "done" && <label className="check-label full">
+                <input type="checkbox" name="completeTask" defaultChecked /> Hoàn thành nhiệm vụ {task.purpose}
+              </label>}
+              {!task && taskOptions.length > 0 && <label className="full">
+                Hoàn thành nhiệm vụ
+                <select name="selectedTask" defaultValue={taskOptions[0].id}>
+                  <option value="">Chăm ngoài lịch</option>
+                  {taskOptions.map(item => <option key={item.id} value={item.id}>{item.purpose} · {item.dueAt.slice(0, 10)}</option>)}
+                </select>
+              </label>}
+              {!task && !taskOptions.length && <p>{taskLookup ? "Đang tải nhiệm vụ…" : "Chăm ngoài lịch"}</p>}
             </div>}
             {!saved && orderData.error && <p className="form-error">{orderData.error} <button type="button" className="secondary-button" onClick={orderData.retry}>Tải lại đơn</button></p>}
             {error && <p className="form-error">{error}</p>}
@@ -198,12 +225,10 @@ export function CreateActivityButton({
               >
                 Hủy
               </button>
-              {!saved && <button className="primary-button" disabled={loading || orderData.loading || !!orderData.error}>
+              {!saved && <button className="primary-button" disabled={loading || taskLookup || orderData.loading || !!orderData.error}>
                 {loading ? "Đang lưu..." : "Lưu nhật ký"}
               </button>}
-              {!inline && task && task.status !== "done" && <button className="secondary-button" value="complete" disabled={loading || (!saved && (orderData.loading || !!orderData.error))}>
-                {saved ? "Thử hoàn thành lại" : "Lưu và hoàn thành lịch"}
-              </button>}
+              {saved && <button className="primary-button" disabled={loading}>Thử hoàn thành lại</button>}
             </footer>
     </form>
   );

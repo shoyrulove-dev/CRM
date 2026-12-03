@@ -12,7 +12,8 @@ import { getCurrentUser } from "@/lib/current-user";
 import { hasPermission } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { ReportExportButton } from "@/components/report-export-button";
-import { reportPeriod, reportInRange } from "@/lib/report-filters";
+import { reportPeriod, reportInRange, reportQuickPeriods } from "@/lib/report-filters";
+import { noPurchaseReasons } from "@/lib/care-outcome";
 import { retentionMetrics } from "@/lib/retention-metrics";
 import Link from "next/link";
 import { careCoverage } from "@/lib/care-coverage";
@@ -208,7 +209,11 @@ export default async function ReportsPage({
     : productRows.map(row => [customerNames.get(row.customer) || row.customer, `${row.name} · ${row.sku}`, row.last, `${row.days} ngày`, money.format(row.value)]);
   const maxDetailPage = Math.max(1, Math.ceil(detailRows.length / 25));
   const detailPage = Math.min(maxDetailPage, Math.max(1, Math.floor(Number(params.detailPage) || 1)));
-  const { customersWithOrders, multiBuyers, repurchaseRate, cumulativeBuyers, cumulativeRepeat } = retentionMetrics(data.orders.filter(orderMatches), from, to);
+  const { customersWithOrders, multiBuyers, cumulativeBuyers, cumulativeRepeat } = retentionMetrics(data.orders.filter(orderMatches), from, to);
+  const previousBuyers = new Set(data.orders.filter(order => order.status === "Mua hàng" && reportDay(order.orderDate) < from)
+    .map(order => order.customerId).filter(Boolean));
+  const currentBuyers = new Set(purchasedOrders.map(order => order.customerId).filter(Boolean));
+  const returningBuyers = [...currentBuyers].filter(id => previousBuyers.has(id) || (history.get(id)?.day || from) < from).length;
   const dueForRepurchase = activities.filter(
       (item) => item.productEndDate && inRange(item.productEndDate, from, to),
     ).length,
@@ -240,16 +245,6 @@ export default async function ReportsPage({
       };
     },
   );
-  const reasons = [
-    "Chưa dùng hết",
-    "Giá cao",
-    "Chưa thấy hiệu quả",
-    "Sợ lừa đảo",
-    "Mua qua đại lý / nơi khác",
-    "Người dùng tạm ngưng",
-    "Phản ứng không mong muốn",
-    "Khác",
-  ];
   const metric = (
     label: string,
     current: number,
@@ -309,6 +304,8 @@ export default async function ReportsPage({
           {orderChannels.map(channel => <option key={channel}>{channel}</option>)}</select></label>
         {showOrders && <input type="hidden" name="orders" value="1" />}
         <button className="primary-button">Áp dụng</button>
+        {reportQuickPeriods().map(period => <Link key={period.label} className="secondary-button"
+          href={`/reports?${new URLSearchParams({ ...reportParams, from: period.from, to: period.to })}`}>{period.label}</Link>)}
       </form>
       <section id="overview-details" className="panel list-panel">
         <div className="panel-head"><h2>Doanh thu và mua lại</h2></div>
@@ -537,9 +534,9 @@ export default async function ReportsPage({
                 </td>
               </tr>
               <tr>
-                <td>Tỷ lệ khách tái mua trong kỳ</td>
+                <td>Tỷ lệ khách cũ quay lại trong kỳ</td>
                 <td>
-                  <b>{(repurchaseRate * 100).toFixed(1)}%</b>
+                  <b>{currentBuyers.size ? `${(100 * returningBuyers / currentBuyers.size).toFixed(1)}%` : "—"}</b>
                 </td>
               </tr>
               <tr>
@@ -602,7 +599,7 @@ export default async function ReportsPage({
           </div>
         </div>
         <div className="reason-bars">
-          {reasons.map((reason) => {
+          {noPurchaseReasons.map((reason) => {
             const count = activities.filter(
               (item) => item.noPurchaseReason === reason,
             ).length;
@@ -612,7 +609,7 @@ export default async function ReportsPage({
                 <div>
                   <i
                     style={{
-                      width: `${activities.length ? Math.max(3, (count / activities.length) * 100) : 3}%`,
+                      width: `${activities.length ? (count / activities.length) * 100 : 0}%`,
                     }}
                   />
                 </div>
