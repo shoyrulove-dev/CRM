@@ -1,18 +1,39 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/current-user";
-import { listProductCatalog } from "@/lib/data-store";
+import { collections, listProductCatalog } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
 
-import { skuCycleCollection, type SkuCycleConfig as SkuCycle } from "@/lib/sku-usage-cycle";
+import { skuCareDefaults, skuCareSettingsId, skuCycleCollection, type SkuCycleConfig as SkuCycle } from "@/lib/sku-usage-cycle";
 const categories = ["Liệu trình dài hạn", "Dùng theo đợt", "Mỹ phẩm"];
+const channels = ["Zalo", "Gọi điện", "Facebook", "SMS", "Trực tiếp"];
 
 async function requireAdmin() {
   const user = await getCurrentUser();
   if (!user || user.mustChangePassword || !canSeeAll(user) || !hasPermission(user, "settings")) redirect("/");
   return user;
+}
+
+async function saveSteps(form: FormData) {
+  "use server";
+  const user = await requireAdmin();
+  if (!hasDatabase()) redirect("/settings/sku-cycles?steps=error#care-steps");
+  const steps = skuCareDefaults.map(({ step }) => ({
+    step,
+    offset: Number(String(form.get(`${step}.offset`) ?? "").trim() || NaN),
+    channel: String(form.get(`${step}.channel`) ?? ""),
+    purpose: String(form.get(`${step}.purpose`) ?? "").trim(),
+  }));
+  if (steps.some(row => !Number.isInteger(row.offset) || Math.abs(row.offset) > 365 ||
+      (row.step === "B3" ? row.offset > 0 : row.offset < 0) ||
+      !channels.includes(row.channel) || !row.purpose || row.purpose.length > 200))
+    redirect("/settings/sku-cycles?steps=error#care-steps");
+  const collection = (await getDatabase()).collection(collections.settings);
+  const previous = await collection.findOneAndUpdate({ id: skuCareSettingsId }, { $set: { steps } }, { upsert: true, returnDocument: "before" });
+  await writeAudit(user, "update", skuCareSettingsId, skuCareSettingsId, previous?.steps, steps);
+  redirect("/settings/sku-cycles?steps=saved#care-steps");
 }
 
 async function save(form: FormData) {
@@ -44,7 +65,7 @@ async function save(form: FormData) {
   redirect(`/settings/sku-cycles?${new URLSearchParams({ sku, saved: "1" })}`);
 }
 
-export default async function SkuCycles({ searchParams }: { searchParams: Promise<{ sku?: string; saved?: string; error?: string }> }) {
+export default async function SkuCycles({ searchParams }: { searchParams: Promise<{ sku?: string; saved?: string; error?: string; steps?: string }> }) {
   await requireAdmin();
   const [products, params] = await Promise.all([listProductCatalog(), searchParams]);
   const configured = hasDatabase() ? await (await getDatabase()).collection<SkuCycle>(skuCycleCollection).find().toArray() : [];
@@ -53,8 +74,25 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
   const sku = params.sku && catalog.has(params.sku) ? params.sku : "";
   const current = sku ? rows.get(sku) : undefined;
   const missing = [...catalog.keys()].filter(code => !rows.has(code)).length;
+  const settings = hasDatabase() ? await (await getDatabase()).collection(collections.settings).findOne({ id: skuCareSettingsId }) : null;
+  const steps: typeof skuCareDefaults = settings?.steps ?? skuCareDefaults;
   return <>
     <div className="page-heading"><h1>Chu kỳ sử dụng sản phẩm</h1><Link href="/settings">Về cài đặt</Link></div>
+    <details className="panel list-panel" id="care-steps" open={params.steps ? true : undefined}>
+      <summary className="panel-head">Kịch bản chăm sóc B1–B5</summary>
+      <form action={saveSteps} className="entity-form">
+        <p>B1–B2 tính từ ngày giao dự kiến. B3–B5 tính từ ngày dự kiến dùng hết. Số âm là số ngày nhắc trước.</p>
+        {steps.map(row => <fieldset key={row.step}><legend>{row.step}</legend>
+          <label>Số ngày<input name={`${row.step}.offset`} type="number" min={row.step === "B3" ? -365 : 0}
+            max={row.step === "B3" ? 0 : 365} defaultValue={row.offset} required /></label>
+          <label>Kênh<select name={`${row.step}.channel`} defaultValue={row.channel}>{channels.map(channel => <option key={channel}>{channel}</option>)}</select></label>
+          <label>Nội dung<input name={`${row.step}.purpose`} defaultValue={row.purpose} maxLength={200} required /></label>
+        </fieldset>)}
+        {params.steps === "saved" && <p role="status">Đã lưu kịch bản xem trước.</p>}
+        {params.steps === "error" && <p role="alert">Kiểm tra số ngày, kênh và nội dung từng bước.</p>}
+        <div><button className="primary-button">Lưu kịch bản</button></div>
+      </form>
+    </details>
     <section className="panel list-panel">
       <div className="panel-head"><p>{missing}/{catalog.size} SKU trong danh mục chưa cấu hình chu kỳ.</p></div>
       {sku && <form className="entity-form panel-head" action={save} key={sku}>

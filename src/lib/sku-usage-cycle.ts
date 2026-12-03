@@ -24,17 +24,20 @@ export type SkuCycleConfig = {
 
 export const skuCycleCollection = "sku_usage_cycles";
 
-export function previewSkuCare(input: { lastOrder: string; endsOn: string; firstPurchase: boolean; longTerm: boolean }) {
+export const skuCareDefaults = [
+  { step: "B1", offset: 3, channel: "Zalo", purpose: "Hướng dẫn dùng, hỏi phản ứng ban đầu" },
+  { step: "B2", offset: 14, channel: "Gọi điện", purpose: "Khảo sát hiệu quả" },
+  { step: "B3", offset: -7, channel: "Zalo", purpose: "Nhắc tái mua" },
+  { step: "B4", offset: 3, channel: "Gọi điện", purpose: "Hỏi lý do nếu chưa mua" },
+  { step: "B5", offset: 30, channel: "Zalo", purpose: "Tái kích hoạt nếu vẫn chưa mua" },
+];
+export const skuCareSettingsId = "sku_care_steps";
+
+export function previewSkuCare(input: { lastOrder: string; endsOn: string; firstPurchase: boolean; longTerm: boolean }, steps = skuCareDefaults) {
   const delivery = addDays(input.lastOrder, 3);
   const businessDay = (day: string) => new Date(day).getUTCDay() === 0 ? addDays(day, -1) : day;
-  const steps = [
-    ...(input.firstPurchase ? [{ step: "B1", day: addDays(delivery, 3), channel: "Zalo", purpose: "Hướng dẫn dùng, hỏi phản ứng ban đầu" }] : []),
-    ...(input.longTerm ? [{ step: "B2", day: addDays(delivery, 14), channel: "Gọi điện", purpose: "Khảo sát hiệu quả" }] : []),
-    { step: "B3", day: addDays(input.endsOn, -7), channel: "Zalo", purpose: "Nhắc tái mua" },
-    { step: "B4", day: addDays(input.endsOn, 3), channel: "Gọi điện", purpose: "Hỏi lý do nếu chưa mua" },
-    { step: "B5", day: addDays(input.endsOn, 30), channel: "Zalo", purpose: "Tái kích hoạt nếu vẫn chưa mua" },
-  ];
-  return steps.map(step => ({ ...step, day: businessDay(step.day) }));
+  return steps.filter(step => (step.step !== "B1" || input.firstPurchase) && (step.step !== "B2" || input.longTerm))
+    .map(step => ({ ...step, day: businessDay(addDays(step.step === "B1" || step.step === "B2" ? delivery : input.endsOn, step.offset)) }));
 }
 
 /** Computes one customer's cycle for one SKU. Combo lines must already be expanded. */
