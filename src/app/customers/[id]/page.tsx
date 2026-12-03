@@ -199,7 +199,12 @@ export default async function CustomerProfilePage({
           <div className="table-wrap"><table>
             <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th><th>Khách báo còn dùng</th></tr></thead>
             <tbody>{skuPreview.map(row => <tr key={row.sku}><td>{row.name}</td><td>{row.sku}</td><td>{row.count}</td>
-              <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}</td><td>{row.cycle?.remindOn ?? "—"}</td>
+              <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}</td><td>
+                {row.steps.length ? <details><summary>{row.held ? "Tạm dừng nhắc mua" : row.steps.find(step => step.step === "B3")?.day} · Xem lịch dự kiến</summary>
+                  <ul>{row.steps.map(step => <li key={step.step}>{step.step} · {step.day} · {step.channel} · {step.purpose}
+                    {row.held && ["B3", "B4", "B5"].includes(step.step) && " · Tạm dừng"}</li>)}</ul>
+                </details> : "—"}
+              </td>
               <td>{row.stockReport && <p>{row.stockReport.remainingDays} ngày · {row.stockReport.reportedOn} · {row.stockReport.employee}</p>}
                 {hasPermission(user, "care") && !user?.mustChangePassword && <form action={recordRemainingStock.bind(null, id)}>
                   <input type="hidden" name="sku" value={row.sku} />

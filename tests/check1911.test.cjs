@@ -61,6 +61,14 @@ test('SKU cycle covers replenishment, bundles, returns, correction and delivery 
   assert.equal(skuUsageCycle([first], { reportedOn: '2026-12-24', remainingDays: 10 }).endsOn, '2027-01-03');
   assert.equal(skuUsageCycle([{ ...first, deliveredOn: undefined }]).remindOn, '2026-12-24');
 });
+test('SKU care preview shows conditional steps and moves Sundays back to Saturday', () => {
+  const { previewSkuCare } = load('sku-usage-cycle', { './month-range': load('month-range') });
+  const input = { lastOrder: '2026-11-02', endsOn: '2026-11-29', firstPurchase: true, longTerm: true };
+  const steps = previewSkuCare(input);
+  assert.equal(steps.map(row => row.step).join(','), 'B1,B2,B3,B4,B5');
+  assert.equal(steps.find(row => row.step === 'B3').day, '2026-11-21');
+  assert.equal(previewSkuCare({ ...input, firstPurchase: false, longTerm: false }).map(row => row.step).join(','), 'B3,B4,B5');
+});
 function programFixture(size = 1201) {
   const ids = Array.from({ length: size }, (_, i) => 'KH-' + i);
   const program = { id: 'p', status: 'active', nextDueAt: new Date().toISOString(), customerIds: ids, targetCount: size, cursor: 0, created: 0, skipped: 0, purpose: 'Test', channel: 'Zalo', recurrence: 'none', assignToCustomerOwner: true, occurrence: 1 };

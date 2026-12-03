@@ -24,6 +24,19 @@ export type SkuCycleConfig = {
 
 export const skuCycleCollection = "sku_usage_cycles";
 
+export function previewSkuCare(input: { lastOrder: string; endsOn: string; firstPurchase: boolean; longTerm: boolean }) {
+  const delivery = addDays(input.lastOrder, 3);
+  const businessDay = (day: string) => new Date(day).getUTCDay() === 0 ? addDays(day, -1) : day;
+  const steps = [
+    ...(input.firstPurchase ? [{ step: "B1", day: addDays(delivery, 3), channel: "Zalo", purpose: "Hướng dẫn dùng, hỏi phản ứng ban đầu" }] : []),
+    ...(input.longTerm ? [{ step: "B2", day: addDays(delivery, 14), channel: "Gọi điện", purpose: "Khảo sát hiệu quả" }] : []),
+    { step: "B3", day: addDays(input.endsOn, -7), channel: "Zalo", purpose: "Nhắc tái mua" },
+    { step: "B4", day: addDays(input.endsOn, 3), channel: "Gọi điện", purpose: "Hỏi lý do nếu chưa mua" },
+    { step: "B5", day: addDays(input.endsOn, 30), channel: "Zalo", purpose: "Tái kích hoạt nếu vẫn chưa mua" },
+  ];
+  return steps.map(step => ({ ...step, day: businessDay(step.day) }));
+}
+
 /** Computes one customer's cycle for one SKU. Combo lines must already be expanded. */
 export function skuUsageCycle(purchases: Purchase[], correction?: RemainingStock) {
   const events = purchases.flatMap(purchase => {

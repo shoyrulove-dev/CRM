@@ -2,7 +2,8 @@ import "server-only";
 import { collections } from "./data-store";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { reportDay } from "./report-filters";
-import { skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
+import { previewSkuCare, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
+import { isHealthHeld, openHealthHolds } from "./health-care-hold";
 import type { SalesOrder } from "./types";
 
 export const stockReportsCollection = "customer_sku_stock_reports";
@@ -11,12 +12,13 @@ export type StockReport = { customerId: string; sku: string; reportedOn: string;
 export async function customerSkuPreview(customerId: string) {
   if (!hasDatabase()) return [];
   const db = await getDatabase();
-  const [orders, configs, reports] = await Promise.all([
+  const [orders, configs, reports, holds] = await Promise.all([
     db.collection<SalesOrder>(collections.orders).find({
       customerId, status: "Mua hàng", deliveryState: { $nin: ["returned", "not_shipped"] },
     }, { projection: { orderDate: 1, products: 1 } }).toArray(),
     db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
     db.collection<StockReport>(stockReportsCollection).find({ customerId }).sort({ recordedAt: 1, _id: 1 }).toArray(),
+    openHealthHolds([customerId]),
   ]);
   const latest = new Map(reports.map(report => [report.sku, report]));
   const configured = new Map(configs.map(config => [config._id, config]));
@@ -38,9 +40,14 @@ export async function customerSkuPreview(customerId: string) {
       }
     }
   }
-  return [...bySku].map(([sku, row]) => ({
-    sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku),
-    cycle: skuUsageCycle(row.purchases, latest.get(sku)),
-  }))
+  return [...bySku].map(([sku, row]) => {
+    const cycle = skuUsageCycle(row.purchases, latest.get(sku));
+    const held = isHealthHeld({ customerId, productSku: sku, purpose: "Nhắc tái mua" }, holds);
+    return {
+      sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held,
+      steps: cycle ? previewSkuCare({ lastOrder: row.last, endsOn: cycle.endsOn, firstPurchase: row.orders.size === 1,
+        longTerm: configured.get(sku)?.category === "Liệu trình dài hạn" }) : [],
+    };
+  })
     .sort((a, b) => b.last.localeCompare(a.last) || a.sku.localeCompare(b.sku));
 }
