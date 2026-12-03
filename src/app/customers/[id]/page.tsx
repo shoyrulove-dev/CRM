@@ -29,6 +29,7 @@ import { Pagination, pageNumber } from "@/components/pagination";
 import { CustomerLoyalty } from "@/components/customer-loyalty";
 import { RefreshLoyaltyButton } from "@/components/refresh-loyalty-button";
 import { OrderReportReconciliation } from "@/components/order-report-reconciliation";
+import { customerSkuPreview } from "@/lib/customer-sku-preview";
 
 export const dynamic = "force-dynamic";
 type Tab = "orders" | "reminders" | "care" | "tickets";
@@ -37,7 +38,7 @@ export default async function CustomerProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; page?: string }>;
+  searchParams: Promise<{ tab?: string; page?: string; cycles?: string }>;
 }) {
   const { id } = await params,
     query = await searchParams,
@@ -50,6 +51,7 @@ export default async function CustomerProfilePage({
   const { customer, activities, orders, tickets, tasks } = profile;
   const orderOptions = "orderOptions" in profile ? profile.orderOptions! : orders;
   if (!customer) notFound();
+  const skuPreview = selected === "orders" && query.cycles === "1" ? await customerSkuPreview(customer.id) : null;
   const employees = allUsers
     .filter((item) => item.active)
     .map((item) => ({ id: item.id, name: item.name }));
@@ -151,6 +153,21 @@ export default async function CustomerProfilePage({
           </Link>
         ))}
       </nav>
+      {selected === "orders" && <section id="sku-preview" className="panel list-panel">
+        <div className="panel-head"><h2>Dự kiến dùng hết theo sản phẩm</h2>
+          {skuPreview === null && <Link className="secondary-button" href={`?tab=orders&cycles=1#sku-preview`}>Xem dự kiến</Link>}
+        </div>
+        {skuPreview !== null && <>
+          <p className="panel-head">Bản xem trước dùng ngày đặt cộng 3 ngày làm mốc giao. Ngày nhắc dự kiến trước ngày dùng hết 7 ngày.</p>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th></tr></thead>
+            <tbody>{skuPreview.map(row => <tr key={row.sku}><td>{row.name}</td><td>{row.sku}</td><td>{row.count}</td>
+              <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}</td><td>{row.cycle?.remindOn ?? "—"}</td></tr>)}
+              {!skuPreview.length && <tr><td colSpan={6}>Chưa tìm thấy sản phẩm có SKU trong lịch sử mua.</td></tr>}
+            </tbody>
+          </table></div>
+        </>}
+      </section>}
       <div className="profile-tab-layout">
         <main>
           {selected === "orders" && (

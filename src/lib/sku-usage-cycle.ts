@@ -12,6 +12,17 @@ type Purchase = {
   excluded?: boolean;
 };
 type RemainingStock = { reportedOn: string; remainingDays: number };
+export type SkuCycleConfig = {
+  _id: string;
+  packUnits: number | null;
+  unitsPerDay: number | null;
+  daysPerBox: number;
+  category: string;
+  gift: boolean;
+  components: { sku: string; quantity: number }[];
+};
+
+export const skuCycleCollection = "sku_usage_cycles";
 
 /** Computes one customer's cycle for one SKU. Combo lines must already be expanded. */
 export function skuUsageCycle(purchases: Purchase[], correction?: RemainingStock) {

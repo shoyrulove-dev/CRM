@@ -6,15 +6,7 @@ import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
 
-type SkuCycle = {
-  _id: string;
-  packUnits: number | null;
-  unitsPerDay: number | null;
-  daysPerBox: number;
-  category: string;
-  gift: boolean;
-  components: { sku: string; quantity: number }[];
-};
+import { skuCycleCollection, type SkuCycleConfig as SkuCycle } from "@/lib/sku-usage-cycle";
 const categories = ["Liệu trình dài hạn", "Dùng theo đợt", "Mỹ phẩm"];
 
 async function requireAdmin() {
@@ -42,7 +34,7 @@ async function save(form: FormData) {
       [packUnits, unitsPerDay].some(value => value !== null && (!Number.isFinite(value) || value <= 0 || value > 100000)) ||
       components.length > 30 || new Set(components.map(item => item.sku)).size !== components.length ||
       components.some(item => item.sku === sku || !catalog.has(item.sku) || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 1000)) fail();
-  const collection = (await getDatabase()).collection<SkuCycle>("sku_usage_cycles");
+  const collection = (await getDatabase()).collection<SkuCycle>(skuCycleCollection);
   const configured = await collection.find({}, { projection: { components: 1 } }).toArray();
   if (configured.some(item => (components.some(line => line.sku === item._id) && item.components?.length) ||
       (components.length && item.components?.some(line => line.sku === sku)))) fail();
@@ -55,7 +47,7 @@ async function save(form: FormData) {
 export default async function SkuCycles({ searchParams }: { searchParams: Promise<{ sku?: string; saved?: string; error?: string }> }) {
   await requireAdmin();
   const [products, params] = await Promise.all([listProductCatalog(), searchParams]);
-  const configured = hasDatabase() ? await (await getDatabase()).collection<SkuCycle>("sku_usage_cycles").find().toArray() : [];
+  const configured = hasDatabase() ? await (await getDatabase()).collection<SkuCycle>(skuCycleCollection).find().toArray() : [];
   const rows = new Map(configured.map(row => [row._id, row]));
   const catalog = new Map(products.filter(item => item.sku?.trim()).map(item => [item.sku.trim().toUpperCase(), item.name]));
   const sku = params.sku && catalog.has(params.sku) ? params.sku : "";
