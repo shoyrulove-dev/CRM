@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { customerCareStates, listCustomers } from "@/lib/data-store";
+import { customerCareStates, customersWhoBoughtSku, listCustomers } from "@/lib/data-store";
 import { getCurrentUser } from "@/lib/current-user";
 import { createExcelFile, excelResponse, vietnamDateStamp } from "@/lib/excel";
 import { hasPermission } from "@/lib/session";
@@ -29,10 +29,12 @@ export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const { from, to, invalid } = customerDateRange(p.get("from") || undefined, p.get("to") || undefined, p.get("date") || undefined);
   if (invalid) return new Response("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.", { status: 400 });
-  const [all, states] = await Promise.all([listCustomers(p.get("q") || undefined, user), customerCareStates()]);
+  const [all, states, skuCustomers] = await Promise.all([listCustomers(p.get("q") || undefined, user), customerCareStates(), customersWhoBoughtSku(p.get("sku") || undefined)]);
+  const skuIds = skuCustomers && new Set(skuCustomers);
   const status = p.get("status");
   const customers = all.filter(
     (item) =>
+      (!skuIds || skuIds.has(item.id)) &&
       (!p.get("owner") || item.owner === p.get("owner")) &&
       (!status || (states.get(item.id)?.status ?? "none") === (status === "done" ? "none" : status)) &&
       (!from || item.lastOrder >= from) &&

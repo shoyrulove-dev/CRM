@@ -241,9 +241,22 @@ export async function customerCareStates() {
   return result;
 }
 
+export async function customersWhoBoughtSku(value?: string) {
+  const sku = value?.trim();
+  if (!sku) return null;
+  if (sku.length > 120) return [];
+  if (!hasDatabase()) return [...new Set(orders.filter(order => order.status === "Mua hàng" &&
+    order.products.some(line => line.sku.trim().toUpperCase() === sku.toUpperCase())).map(order => order.customerId))];
+  return (await getDatabase()).collection(collections.orders).distinct<string>("customerId", {
+    status: "Mua hàng", deliveryState: { $nin: ["returned", "not_shipped"] },
+    "products.sku": { $regex: `^\\s*${escapeSearch(sku)}\\s*$`, $options: "i" },
+  });
+}
+
 export async function getCustomersPage(
   input: {
     search?: string;
+    sku?: string;
     owner?: string;
     status?: string;
     from?: string;
@@ -256,14 +269,16 @@ export async function getCustomersPage(
 ) {
   const requestedPage = Number.isFinite(input.page) ? Math.max(1, Math.floor(input.page!)) : 1,
     size = Math.min(100, Math.max(1, input.size || 20));
-  const states = await customerCareStates();
+  const [states, skuCustomers] = await Promise.all([customerCareStates(), customersWhoBoughtSku(input.sku)]);
   const statusOf = (id: string) => states.get(id)?.status ?? "none";
   const applyState = (item: Customer) => ({ ...item, careStatus: statusOf(item.id), nextCare: states.get(item.id)?.nextCare ?? "" });
   const matchesStatus = (item: Customer, status: string) =>
     statusOf(item.id) === (status === "done" ? "none" : status);
   if (!hasDatabase()) {
+    const skuIds = skuCustomers && new Set(skuCustomers);
     const filtered = customers.filter(
       (item) =>
+        (!skuIds || skuIds.has(item.id)) &&
         (!user || ["admin", "super_admin"].includes(user.role) || item.owner === user.name) &&
         (!input.search ||
           `${item.name} ${item.phone} ${item.id}`
@@ -287,6 +302,7 @@ export async function getCustomersPage(
     };
   }
   const filter: Record<string, unknown> = {};
+  if (skuCustomers) filter.id = { $in: skuCustomers };
   if (user && !["admin", "super_admin"].includes(user.role)) filter.owner = user.name;
   else if (input.owner) filter.owner = input.owner;
   if (input.from || input.to)
@@ -307,8 +323,8 @@ export async function getCustomersPage(
   const openIds = [...states.keys()];
   const dueIds = idsFor("due");
   const overdueIds = idsFor("overdue");
-  if (input.status === "none" || input.status === "done") filter.id = { $nin: openIds };
-  else if (input.status) filter.id = { $in: idsFor(input.status) };
+  if (input.status === "none" || input.status === "done") filter.$and = [{ id: { $nin: openIds } }];
+  else if (input.status) filter.$and = [{ id: { $in: idsFor(input.status) } }];
   const [totals, counts] = await Promise.all([
     db
       .collection(collections.customers)
