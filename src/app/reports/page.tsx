@@ -14,7 +14,7 @@ import { redirect } from "next/navigation";
 import { ReportExportButton } from "@/components/report-export-button";
 import { reportPeriod, reportInRange, reportQuickPeriods } from "@/lib/report-filters";
 import { noPurchaseReasons } from "@/lib/care-outcome";
-import { retentionMetrics } from "@/lib/retention-metrics";
+import { purchaseCohorts90, retentionMetrics } from "@/lib/retention-metrics";
 import Link from "next/link";
 import { careCoverage } from "@/lib/care-coverage";
 import { Pagination } from "@/components/pagination";
@@ -180,6 +180,7 @@ export default async function ReportsPage({
   const customerNames = new Map(data.customers.map(customer => [customer.id, customer.name]));
   const today = reportDay(new Date().toISOString());
   const asOf = to < today ? to : today;
+  const cohorts = purchaseCohorts90(data.orders, history, asOf, orderMatches).slice(0, 12);
   const idle = Math.max(1, Math.min(3650, Math.floor(Number(params.idle) || 30)));
   const products = new Map<string, { customer: string; sku: string; name: string; last: string; value: number }>();
   if (params.detail === "ltv" || params.detail === "idle") {
@@ -340,6 +341,18 @@ export default async function ReportsPage({
           </div>}
         </>}
       </section>
+      <details className="panel list-panel">
+        <summary className="panel-head">Tỷ lệ khách tái mua trong 90 ngày</summary>
+        <div className="panel-head"><p>Nhóm khách theo tháng mua lần đầu ghi nhận trong CRM. Tính đến {asOf}. Bộ lọc nhân viên và kênh áp dụng theo đơn đầu tiên có trong báo cáo.</p></div>
+        <div className="table-wrap"><table>
+          <thead><tr><th>Tháng mua đầu</th><th>Khách mua đầu</th><th>Khách mua lại trong 90 ngày</th><th>Tỷ lệ</th></tr></thead>
+          <tbody>{cohorts.map(([month, row]) => <tr key={month}><td>{month}</td><td>{row.buyers}</td>
+            <td>{row.mature ? row.repeated : "—"}</td>
+            <td>{row.mature ? `${(100 * row.repeated / row.buyers).toFixed(1)}%` : "Chưa đủ 90 ngày"}</td></tr>)}
+            {!cohorts.length && <tr><td colSpan={4}>Chưa có dữ liệu phù hợp.</td></tr>}
+          </tbody>
+        </table></div>
+      </details>
       <section className="report-kpis">
         <article>
           <ContactRound />

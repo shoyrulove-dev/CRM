@@ -36,6 +36,20 @@ test('period retention never mixes lifetime customers with monthly orders', () =
   assert.equal(result.customersWithOrders, 2); assert.equal(result.multiBuyers, 1); assert.equal(result.repurchaseRate, 0.5); assert.equal(result.repurchaseRevenue, 100);
   assert.equal(result.cumulativeBuyers, 3); assert.equal(result.cumulativeRepeat, 1);
 });
+test('90-day cohorts include the last day of the window and distinguish immature months', () => {
+  const filters = load('report-filters', { './month-range': load('month-range') });
+  const { purchaseCohorts90 } = load('retention-metrics', { './report-filters': filters });
+  const order = (customerId, orderDate) => ({ customerId, orderDate, status: 'Mua hàng', purchaseType: 'Mua mới', total: 100 });
+  const rows = new Map(purchaseCohorts90([
+    order('at90', '2026-01-01'), order('at90', '2026-04-01'),
+    order('at91', '2026-01-01'), order('at91', '2026-04-02'),
+    order('new', '2026-05-01'),
+  ], new Map(), '2026-05-31'));
+  assert.equal(rows.get('2026-01').repeated, 1);
+  assert.equal(rows.get('2026-01').buyers, 2);
+  assert.equal(rows.get('2026-01').mature, true);
+  assert.equal(rows.get('2026-05').mature, false);
+});
 function programFixture(size = 1201) {
   const ids = Array.from({ length: size }, (_, i) => 'KH-' + i);
   const program = { id: 'p', status: 'active', nextDueAt: new Date().toISOString(), customerIds: ids, targetCount: size, cursor: 0, created: 0, skipped: 0, purpose: 'Test', channel: 'Zalo', recurrence: 'none', assignToCustomerOwner: true, occurrence: 1 };

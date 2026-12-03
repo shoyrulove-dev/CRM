@@ -16,6 +16,7 @@ import { MonthFilter } from "@/components/month-filter";
 import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CareProgramManager } from "@/components/care-program-manager";
 import { recurrenceOptions } from "@/lib/care-recurrence";
+import { previewCareCleanup } from "@/lib/care-cleanup-preview";
 import "../care-import.css";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,9 @@ export default async function CarePage({
     status?: string;
     task?: string;
     page?: string;
+    cleanup?: string;
+    cleanupOwner?: string;
+    cleanupSegment?: string;
   }>;
 }) {
   const params = await searchParams,
@@ -61,6 +65,9 @@ export default async function CarePage({
     .map((item) => ({ id: item.id, name: item.name }));
   const products = productCatalog.map((item) => item.name);
   const formEmployees = ["admin", "super_admin"].includes(user.role) ? employees : employees.filter(employee => employee.id === user.id);
+  const canPreviewCleanup = user.role === "super_admin" && !user.mustChangePassword;
+  const cleanup = canPreviewCleanup && params.cleanup === "1"
+    ? await previewCareCleanup({ owner: params.cleanupOwner, segment: params.cleanupSegment }) : null;
   return (
     <>
       <div className="page-heading compact">
@@ -78,6 +85,30 @@ export default async function CarePage({
           <LazyCreateButton kind="care" />
         </div>
       </div>
+      {canPreviewCleanup && <section id="cleanup-preview" className="panel list-panel">
+        <div className="panel-head"><h2>Xem trước dọn lịch quá hạn</h2>
+          {!cleanup && <Link className="secondary-button" href="/care?cleanup=1#cleanup-preview">Xem phương án</Link>}</div>
+        {cleanup && <>
+          <form className="panel-head" action="/care#cleanup-preview">
+            <input type="hidden" name="cleanup" value="1" />
+            <label>Nhân viên <select name="cleanupOwner" defaultValue={params.cleanupOwner || ""}>
+              <option value="">Tất cả</option><option>Chưa phân công</option>
+              {employees.map(employee => <option key={employee.id}>{employee.name}</option>)}
+            </select></label>
+            <label>Nhóm khách <select name="cleanupSegment" defaultValue={params.cleanupSegment || ""}>
+              <option value="">Tất cả</option>{cleanup.segments.map(segment => <option key={segment}>{segment}</option>)}
+            </select></label>
+            <button className="secondary-button">Áp dụng bộ lọc</button>
+          </form>
+          <div className="table-wrap"><table><tbody>
+            <tr><th scope="row">Giữ nguyên · quá hạn tối đa 30 ngày</th><td>{cleanup.counts.keep}</td></tr>
+            <tr><th scope="row">Đề xuất dời hạn · quá hạn trên 30 ngày và có mua trong 180 ngày</th><td>{cleanup.counts.reschedule}</td></tr>
+            <tr><th scope="row">Đề xuất lưu trữ · quá hạn trên 30 ngày và không thấy đơn trong 180 ngày</th><td>{cleanup.counts.archive}</td></tr>
+            <tr><th scope="row">Cần rà lại · thiếu hồ sơ khách</th><td>{cleanup.counts.review}</td></tr>
+          </tbody></table></div>
+          <div className="panel-head"><p>Số liệu xem trước đến {cleanup.today}. Các lịch hiện tại chưa thay đổi.</p></div>
+        </>}
+      </section>}
       <section className="calendar-summary">
         <article>
           <Clock3 />
