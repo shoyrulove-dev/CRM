@@ -8,6 +8,7 @@ import { validDay } from "@/lib/month-range";
 import { reportInRange, reportPeriod } from "@/lib/report-filters";
 import { isCustomerReportView, customerReportViews } from "@/lib/customer-report-metrics";
 import { getCustomerReport, reviewPeriods } from "@/lib/customer-report-data";
+import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -38,6 +39,7 @@ export async function GET(request: NextRequest) {
   const inRange = (value: string) => reportInRange(value, from || undefined, to || undefined);
   let name = "Chi tiết chăm sóc", headers: string[], rows: ExcelCell[][];
   if (template === "orders") {
+    const channelMap = await loadSalesChannels();
     name = "Đơn hàng Haravan";
     headers = ["Ngày tính", "Tháng", "Kênh bán", "Mã đơn hàng", "Tên khách", "Số điện thoại", "Tình trạng", "Sản phẩm", "SKU", "Số lượng", "Đơn giá", "Giảm giá dòng", "Thành tiền sản phẩm", "Tổng tiền đơn sau trừ ship", "Phụ trách CRM", "Người bán Haravan", "Phí ship"];
     const customerById = new Map(data.customers.map((item) => [item.id, item]));
@@ -47,7 +49,7 @@ export async function GET(request: NextRequest) {
       return products.map((product, index) => {
         const lineTotal = product ? product.unitPrice * product.quantity - (product.discount ?? 0) : "";
         return [
-          item.orderDate, item.orderDate.slice(0, 7), item.channel, item.code, customer?.name || "", customer?.phone || "",
+          item.orderDate, item.orderDate.slice(0, 7), salesChannelLabel(channelMap, item.channel), item.code, customer?.name || "", customer?.phone || "",
           item.status, product?.name ?? "", product?.sku ?? "", product?.quantity ?? "", product?.unitPrice ?? "",
           product?.discount ?? "", lineTotal, index === 0 ? item.total : "", item.owner, item.salesperson,
           index === 0 ? item.shippingFee ?? "" : "",

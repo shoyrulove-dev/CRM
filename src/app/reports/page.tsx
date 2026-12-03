@@ -25,6 +25,7 @@ import { canSeeAll } from "@/lib/session";
 import { loadPurchaseHistory } from "@/lib/purchase-history";
 import { classifyPurchases, type PurchaseClass } from "@/lib/customer-report-metrics";
 import { reportDay } from "@/lib/report-filters";
+import { loadSalesChannels, salesChannelKey, salesChannelLabel } from "@/lib/sales-channel-map";
 
 export const dynamic = "force-dynamic";
 const inRange = reportInRange;
@@ -39,7 +40,10 @@ export default async function ReportsPage({
   if (!period) return <section className="panel"><h1>Khoảng ngày không hợp lệ</h1><p>Chọn ngày hợp lệ, từ ngày không sau đến ngày.</p></section>;
   const { from, to, previousFrom, previousTo } = period;
   const showOrders = params.orders === "1";
-  const data = await getReportData(user, { summary: true, purchaseReport: true, includeOrderCodes: showOrders, sections: ["customers", "tasks", "activities", "orders"] });
+  const [data, channelMap] = await Promise.all([
+    getReportData(user, { summary: true, purchaseReport: true, includeOrderCodes: showOrders, sections: ["customers", "tasks", "activities", "orders"] }),
+    loadSalesChannels(),
+  ]);
   const sourceOrders = data.orders;
   data.orders = effectiveReportOrders(sourceOrders);
   const history = await loadPurchaseHistory(data.orders.map(order => order.customerId).filter(Boolean));
@@ -59,7 +63,8 @@ export default async function ReportsPage({
   ).sort((a, b) => a.localeCompare(b, "vi"));
   const selectedEmployee = !user || ["admin", "super_admin"].includes(user.role) ? params.owner : user.name;
   const employeeMatches = (value: string) => !selectedEmployee || value === selectedEmployee;
-  const orderChannels = [...new Set([...sourceOrders.map(item => item.channel), params.channel].filter((value): value is string => Boolean(value)))].sort();
+  const orderChannels = [...new Set([...data.orders.map(item => item.channel), ...sourceOrders.map(item => item.channel), params.channel].filter((value): value is string => Boolean(value)))].sort();
+  const unmappedChannels = new Set(orderChannels.filter(channel => !channelMap.has(salesChannelKey(channel))));
   const orderMatches = (item: { owner: string; channel: string }) =>
     (!selectedEmployee || item.owner === selectedEmployee) && (!params.channel || item.channel === params.channel);
   const activities = data.activities.filter(
@@ -302,7 +307,7 @@ export default async function ReportsPage({
           <input type="date" name="to" defaultValue={to} />
         </label>
         <label>Kênh đơn hàng<select name="channel" defaultValue={params.channel || ""}><option value="">Tất cả kênh</option>
-          {orderChannels.map(channel => <option key={channel}>{channel}</option>)}</select></label>
+          {orderChannels.map(channel => <option key={channel} value={channel}>{salesChannelLabel(channelMap, channel)}</option>)}</select></label>
         {showOrders && <input type="hidden" name="orders" value="1" />}
         <button className="primary-button">Áp dụng</button>
         {reportQuickPeriods().map(period => <Link key={period.label} className="secondary-button"
@@ -633,10 +638,13 @@ export default async function ReportsPage({
         </div>
       </section>
       <section className="panel list-panel">
-        <div className="panel-head"><h2>Đơn mua và doanh số theo kênh</h2></div>
+        <div className="panel-head"><h2>Đơn mua và doanh số theo kênh</h2>
+          {canSeeAll(user) && !user?.mustChangePassword && <Link href="/reports/channels">
+            Danh mục kênh bán{unmappedChannels.size ? ` · ${unmappedChannels.size} mã chưa phân loại` : ""}
+          </Link>}</div>
         <div className="table-wrap"><table><thead><tr><th>Kênh</th><th>Số đơn</th><th>Doanh số sau trừ ship</th></tr></thead>
           <tbody>{[...salesByChannel].sort(([a], [b]) => a.localeCompare(b, "vi")).map(([channel, row]) =>
-            <tr key={channel}><td><Link href={`/reports?${new URLSearchParams({ ...orderParams, channel })}#orders-in-period`}>{channel}</Link></td>
+            <tr key={channel}><td><Link href={`/reports?${new URLSearchParams({ ...orderParams, channel })}#orders-in-period`}>{salesChannelLabel(channelMap, channel)}</Link></td>
               <td>{row.count}</td><td>{money.format(row.revenue)}</td></tr>)}
             <tr><th scope="row">Tổng</th><td>{purchasedOrders.length}</td><td>{money.format([...salesByChannel.values()].reduce((sum, row) => sum + row.revenue, 0))}</td></tr>
           </tbody></table></div>
@@ -651,7 +659,7 @@ export default async function ReportsPage({
             {detailOrders.slice((orderPage - 1) * orderSize, orderPage * orderSize).map(item => {
               const effective = effectiveReportOrder(item);
               const included = !item.reportAdjustment?.excluded && reportSalesEligible(item) && orderMatches(effective) && effective.status === "Mua hàng" && inRange(effective.orderDate, from, to);
-              return <tr key={item.id}><td>{item.code}</td><td>{effective.orderDate || "—"}</td><td>{effective.channel || "Chưa rõ"}</td><td>{item.salesperson}</td><td>{effective.owner}</td><td>{money.format(effective.total)}<small> · Ship {item.shippingFee == null ? "chưa rõ" : money.format(item.shippingFee)}</small></td>
+              return <tr key={item.id}><td>{item.code}</td><td>{effective.orderDate || "—"}</td><td>{salesChannelLabel(channelMap, effective.channel)}</td><td>{item.salesperson}</td><td>{effective.owner}</td><td>{money.format(effective.total)}<small> · Ship {item.shippingFee == null ? "chưa rõ" : money.format(item.shippingFee)}</small></td>
                 <td>{included ? "Có" : orderReportBlockReason(item) || (effective.status !== "Mua hàng" ? effective.status : "Ngoài bộ lọc")}</td>
                 {canSeeAll(user) && <td>{item.haravanId && <OrderReportReconciliation id={item.id} code={item.code} date={item.orderDate} status={item.status} owner={item.owner} channel={item.channel} adjustment={item.reportAdjustment} />}</td>}
               </tr>;
