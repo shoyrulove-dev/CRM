@@ -2,7 +2,7 @@ import "server-only";
 import { effectiveReportOrders, orderRevenueShares } from "./order-report-adjustment";
 import { loadPurchaseHistory } from "./purchase-history";
 import { getReportData } from "./data-store";
-import { canSeeAll, type SessionUser } from "./session";
+import { canSeeAll, hasPermission, type SessionUser } from "./session";
 import { reportDay, reportInRange } from "./report-filters";
 import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows } from "./advanced-customer-reports";
 import { getDatabase, hasDatabase } from "./mongodb";
@@ -33,8 +33,10 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     };
   }
 
-  const { orders: sourceOrders, customers, activities } = await getReportData(user, {
-    sections: ["orders", "customers", ...(view === "sales-attribution" || view === "sales-care-summary" ? ["activities" as const] : [])], purchaseReport: true,
+  const showHealthCount = view === "sku-cycle" && hasPermission(user, "tickets");
+  const { orders: sourceOrders, customers, activities, tickets } = await getReportData(user, {
+    sections: ["orders", "customers", ...(view === "sales-attribution" || view === "sales-care-summary" ? ["activities" as const] : []),
+      ...(showHealthCount ? ["tickets" as const] : [])], purchaseReport: true,
   });
   const orders = effectiveReportOrders(sourceOrders);
   const channels = [...new Set([...orders.map(order => order.channel), channel || ""].filter(Boolean))].sort();
@@ -109,11 +111,19 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
         order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
     })() : ltv12Rows(orders, await loadPurchaseHistory(orders.map(order => order.customerId)),
       order => matches(order) && sourceMatches(order.customerId) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
+    const healthCounts = new Map<string, number>();
+    if (showHealthCount) for (const ticket of tickets) {
+      const sku = ticket.health?.sku?.trim().toUpperCase();
+      if (!sku || !inRange(ticket.createdAt) || (owner && ticket.owner !== owner) ||
+          !includesText([ticket.customerId, names.get(ticket.customerId)], customer)) continue;
+      healthCounts.set(sku, (healthCounts.get(sku) ?? 0) + 1);
+    }
     return {
       headers: view === "sku-cycle" ? ["SKU", "Sản phẩm", "Khách mua", "Doanh thu theo dòng", "Khách đủ 90 ngày", "Tái mua cùng SKU (%)",
-        "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết"]
+        "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết", ...(showHealthCount ? ["Phiếu sức khỏe trong kỳ"] : [])]
         : ["SKU đơn đầu", "Sản phẩm", "Khách đủ 12 tháng", "Khách chưa đủ 12 tháng", "Doanh thu 12 tháng", "LTV trung bình"],
-      rows: rows.filter(row => includesText(row.slice(0, 2), product)), employees, channels, sourceOptions,
+      rows: rows.filter(row => includesText(row.slice(0, 2), product))
+        .map(row => showHealthCount ? [...row, healthCounts.get(String(row[0])) ?? 0] : row), employees, channels, sourceOptions,
     };
   }
   if (view === "sales-review" || view === "sales-orders") {
