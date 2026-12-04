@@ -264,6 +264,7 @@ export async function getCustomersPage(
     search?: string;
     sku?: string;
     purchases?: string;
+    depletionCustomers?: string[] | null;
     owner?: string;
     status?: string;
     from?: string;
@@ -284,9 +285,11 @@ export async function getCustomersPage(
     statusOf(item.id) === (status === "done" ? "none" : status);
   if (!hasDatabase()) {
     const skuIds = skuCustomers && new Set(skuCustomers);
+    const depletionIds = input.depletionCustomers && new Set(input.depletionCustomers);
     const filtered = customers.filter(
       (item) =>
         (!skuIds || skuIds.has(item.id)) &&
+        (!depletionIds || depletionIds.has(item.id)) &&
         (!purchaseCount || (purchaseCount.$eq !== undefined ? item.orders === purchaseCount.$eq : item.orders >= 3)) &&
         (!user || ["admin", "super_admin"].includes(user.role) || item.owner === user.name) &&
         (!input.search ||
@@ -313,6 +316,10 @@ export async function getCustomersPage(
   const filter: Record<string, unknown> = {};
   if (purchaseCount) filter.orders = purchaseCount;
   if (skuCustomers) filter.id = { $in: skuCustomers };
+  if (input.depletionCustomers) {
+    const ids = new Set(input.depletionCustomers);
+    filter.id = { $in: skuCustomers ? skuCustomers.filter(id => ids.has(id)) : input.depletionCustomers };
+  }
   if (user && !["admin", "super_admin"].includes(user.role)) filter.owner = user.name;
   else if (input.owner) filter.owner = input.owner;
   if (input.from || input.to)

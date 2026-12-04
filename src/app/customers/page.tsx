@@ -14,6 +14,7 @@ import { customerDateRange } from "@/lib/month-range";
 import { CustomerLoyalty } from "@/components/customer-loyalty";
 import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CustomerDataImport } from "@/components/customer-data-import";
+import { customersBySkuDepletion } from "@/lib/customer-sku-preview";
 import "../care-import.css";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,7 @@ export default async function CustomersPage({
     date?: string;
     sku?: string;
     purchases?: string;
+    depletion?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -48,7 +50,8 @@ export default async function CustomersPage({
     result = await getCustomersPage(
       {
         search: params.q,
-        sku: params.sku,
+        sku: ["7", "14", "30", "past"].includes(params.depletion || "") ? undefined : params.sku,
+        depletionCustomers: await customersBySkuDepletion(params.depletion, params.sku),
         purchases: params.purchases,
         owner: params.owner,
         status: params.status,
@@ -111,6 +114,11 @@ export default async function CustomersPage({
             />
           </div>
           <input className="ghost-select" name="sku" aria-label="SKU đã mua" placeholder="SKU đã mua" maxLength={120} defaultValue={params.sku} />
+          <select className="ghost-select" name="depletion" aria-label="Ngày dự kiến dùng hết" defaultValue={params.depletion || ""}>
+            <option value="">Mọi ngày dự kiến</option>
+            <option value="7">Sắp hết trong 7 ngày</option><option value="14">Sắp hết trong 14 ngày</option>
+            <option value="30">Sắp hết trong 30 ngày</option><option value="past">Đã quá ngày dự kiến hết</option>
+          </select>
           <select className="ghost-select" name="purchases" aria-label="Số đơn đã mua" defaultValue={params.purchases || ""}>
             <option value="">Mọi số đơn mua</option>
             <option value="1">1 đơn</option><option value="2">2 đơn</option><option value="3+">3 đơn trở lên</option>
@@ -147,6 +155,7 @@ export default async function CustomersPage({
               query={{
                 q: params.q,
                 sku: params.sku,
+                depletion: params.depletion,
                 purchases: params.purchases,
                 owner: params.owner,
                 status: params.status,

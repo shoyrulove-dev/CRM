@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { createExcelFile, excelResponse, vietnamDateStamp } from "@/lib/excel";
 import { hasPermission } from "@/lib/session";
 import { customerDateRange } from "@/lib/month-range";
+import { customersBySkuDepletion } from "@/lib/customer-sku-preview";
 
 const columns = {
   id: "Mã khách",
@@ -29,7 +30,8 @@ export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const { from, to, invalid } = customerDateRange(p.get("from") || undefined, p.get("to") || undefined, p.get("date") || undefined);
   if (invalid) return new Response("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.", { status: 400 });
-  const [all, states, skuCustomers] = await Promise.all([listCustomers(p.get("q") || undefined, user), customerCareStates(), customersWhoBoughtSku(p.get("sku") || undefined)]);
+  const [all, states, skuCustomers] = await Promise.all([listCustomers(p.get("q") || undefined, user), customerCareStates(),
+    customersBySkuDepletion(p.get("depletion"), p.get("sku")).then(ids => ids ?? customersWhoBoughtSku(p.get("sku") || undefined))]);
   const skuIds = skuCustomers && new Set(skuCustomers);
   const purchaseCount = purchaseCountFilter(p.get("purchases"));
   const status = p.get("status");
