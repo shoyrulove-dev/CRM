@@ -83,6 +83,17 @@ test('advanced reports calculate SKU intervals, mature LTV and select the latest
     contact('failed', '2025-03-01T05:00:00Z', 'Không nghe máy'), contact('older', '2025-02-26')]);
   assert.equal(result[0].activity.id, 'eligible');
 });
+test('SKU reminder grouping uses the first depletion date and the earliest reminder', () => {
+  const { groupSkuReminderPreview } = load('sku-usage-cycle', { './month-range': load('month-range') });
+  const groups = groupSkuReminderPreview([
+    { sku: 'C', endsOn: '2026-12-15', remindOn: '2026-12-08' },
+    { sku: 'B', endsOn: '2026-12-08', remindOn: '2026-12-01' },
+    { sku: 'A', endsOn: '2026-12-01', remindOn: '2026-11-24' },
+  ]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].skus.join(','), 'A,B');
+  assert.equal(groups[0].day, '2026-11-24');
+});
 function programFixture(size = 1201) {
   const ids = Array.from({ length: size }, (_, i) => 'KH-' + i);
   const program = { id: 'p', status: 'active', nextDueAt: new Date().toISOString(), customerIds: ids, targetCount: size, cursor: 0, created: 0, skipped: 0, purpose: 'Test', channel: 'Zalo', recurrence: 'none', assignToCustomerOwner: true, occurrence: 1 };

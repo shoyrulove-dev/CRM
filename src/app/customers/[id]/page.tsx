@@ -33,6 +33,7 @@ import { customerSkuPreview, stockReportsCollection, type StockReport } from "@/
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { reportDay } from "@/lib/report-filters";
 import { customerTimeline } from "@/lib/customer-timeline";
+import { groupSkuReminderPreview } from "@/lib/sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 
 async function recordRemainingStock(id: string, form: FormData) {
@@ -85,6 +86,12 @@ export default async function CustomerProfilePage({
     orders: true, care: hasPermission(user, "care"), tickets: hasPermission(user, "tickets"), assignments: canSeeAll(user),
   }) : null;
   const skuPreview = selected === "orders" && query.cycles === "1" ? await customerSkuPreview(customer.id) : null;
+  const today = reportDay(new Date().toISOString());
+  const groupedReminders = groupSkuReminderPreview((skuPreview ?? []).flatMap(row => {
+    const reminder = row.steps.find(step => step.step === "B3");
+    return !row.held && row.cycle && reminder && reminder.day >= today
+      ? [{ sku: row.sku, endsOn: row.cycle.endsOn, remindOn: reminder.day }] : [];
+  })).filter(group => group.skus.length > 1);
   const employees = allUsers
     .filter((item) => item.active)
     .map((item) => ({ id: item.id, name: item.name }));
@@ -204,6 +211,11 @@ export default async function CustomerProfilePage({
           {skuPreview === null && <Link className="secondary-button" href={`?tab=orders&cycles=1#sku-preview`}>Xem dự kiến</Link>}
         </div>
         {skuPreview !== null && <>
+          {groupedReminders.length > 0 && <div className="panel-head">
+            <div><h3>Lịch nhắc mua gộp dự kiến</h3>
+              <ul>{groupedReminders.map(group => <li key={group.firstEnd}>{formatDateTime(group.day)} · {group.skus.join(", ")}</li>)}</ul>
+            </div>
+          </div>}
           {query.stock === "saved" && <p role="status">Đã lưu số ngày khách báo còn dùng.</p>}
           {query.stock === "invalid" && <p role="alert">Chọn sản phẩm đã mua và nhập số ngày còn dùng từ 0 đến 3.650.</p>}
           <p className="panel-head">Bản xem trước dùng ngày đặt cộng 3 ngày làm mốc giao. Ngày nhắc dự kiến trước ngày dùng hết 7 ngày.</p>

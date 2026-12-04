@@ -33,6 +33,20 @@ export const skuCareDefaults = [
 ];
 export const skuCareSettingsId = "sku_care_steps";
 
+export function groupSkuReminderPreview(rows: { sku: string; endsOn: string; remindOn: string }[]) {
+  const groups: { firstEnd: string; day: string; skus: string[] }[] = [];
+  for (const row of [...rows].sort((a, b) => a.endsOn.localeCompare(b.endsOn) || a.sku.localeCompare(b.sku))) {
+    const current = groups.at(-1);
+    if (current && row.endsOn <= addDays(current.firstEnd, 7)) {
+      current.skus.push(row.sku);
+      if (row.remindOn < current.day) current.day = row.remindOn;
+    } else {
+      groups.push({ firstEnd: row.endsOn, day: row.remindOn, skus: [row.sku] });
+    }
+  }
+  return groups;
+}
+
 export function previewSkuCare(input: { lastOrder: string; endsOn: string; firstPurchase: boolean; longTerm: boolean }, steps = skuCareDefaults, holidays: string[] = []) {
   const delivery = addDays(input.lastOrder, 3);
   const daysOff = new Set(holidays);
