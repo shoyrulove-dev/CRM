@@ -4,9 +4,12 @@ export const noPurchaseReasons = [
 ] as const;
 
 export function validateCareOutcome(result: unknown, reason: unknown, note: unknown) {
-  if (result === "Chưa mua" && !noPurchaseReasons.some(item => item === reason))
+  const reasons = typeof reason === "string" ? reason.split("; ").filter(Boolean) : [];
+  if (reasons.some(value => !noPurchaseReasons.some(item => item === value)))
+    return "Chọn lý do trong danh sách.";
+  if (result === "Chưa mua" && !reasons.length)
     return "Chọn lý do khách chưa mua.";
-  if (reason === "Khác" && (typeof note !== "string" || !note.trim()))
+  if (reasons.includes("Khác") && (typeof note !== "string" || !note.trim()))
     return "Ghi rõ lý do khi chọn Khác.";
   return "";
 }

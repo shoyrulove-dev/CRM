@@ -657,7 +657,7 @@ export default async function ReportsPage({
         <div className="reason-bars">
           {noPurchaseReasons.map((reason) => {
             const count = activities.filter(
-              (item) => item.noPurchaseReason === reason,
+              (item) => item.noPurchaseReason?.split("; ").includes(reason),
             ).length;
             return (
               <div key={reason}>

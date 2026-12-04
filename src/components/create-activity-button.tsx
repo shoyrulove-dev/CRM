@@ -27,7 +27,7 @@ export function CreateActivityButton({
   const router = useRouter();
   const [saved, setSaved] = useState(false);
   const [result, setResult] = useState("Chưa mua");
-  const [reason, setReason] = useState("");
+  const [otherReason, setOtherReason] = useState(false);
   const requestId = useRef("");
   const [taskOptions, setTaskOptions] = useState<{ id: string; purpose: string; dueAt: string }[]>([]);
   const [taskLookup, setTaskLookup] = useState(false);
@@ -40,7 +40,7 @@ export function CreateActivityButton({
     setTaskOptions([]);
     setSaved(false);
     setResult("Chưa mua");
-    setReason("");
+    setOtherReason(false);
     setError("");
     setOpen(true);
     if (task) return;
@@ -57,7 +57,8 @@ export function CreateActivityButton({
     event.preventDefault();
     if (loading || (!saved && (orderData.loading || orderData.error || taskLookup))) return;
     const form = new FormData(event.currentTarget);
-    const outcomeError = saved ? "" : validateCareOutcome(form.get("result"), form.get("noPurchaseReason"), form.get("note"));
+    const reasons = form.getAll("noPurchaseReason").join("; ");
+    const outcomeError = saved ? "" : validateCareOutcome(form.get("result"), reasons, form.get("note"));
     if (outcomeError) { setError(outcomeError); return; }
     const completionId = saved ? pendingCompletion.current : task
       ? (form.get("completeTask") === "on" ? task.id : "") : String(form.get("selectedTask") || "");
@@ -68,6 +69,7 @@ export function CreateActivityButton({
     const body = {
       customerId,
       ...Object.fromEntries(form.entries()),
+      noPurchaseReason: reasons,
       ...(linkedTaskId ? { taskId: linkedTaskId, requestId: requestId.current } : {}),
       purchaseChannel: order?.channel || form.get("purchaseChannel"),
       adverseReaction: form.get("adverseReaction") === "on",
@@ -170,13 +172,12 @@ export function CreateActivityButton({
                   <option>Không liên lạc được</option>
                 </select>
               </label>
-              <label>
-                Lý do chưa mua
-                <select name="noPurchaseReason" value={reason} required={result === "Chưa mua"} onChange={event => setReason(event.target.value)}>
-                  <option value="">Không áp dụng</option>
-                  {noPurchaseReasons.map(item => <option key={item}>{item}</option>)}
-                </select>
-              </label>
+              <fieldset className="full"><legend>Lý do chưa mua {result === "Chưa mua" ? "(chọn ít nhất một)" : ""}</legend>
+                {noPurchaseReasons.map(item => <label key={item} className="check-label">
+                  <input type="checkbox" name="noPurchaseReason" value={item}
+                    onChange={item === "Khác" ? event => setOtherReason(event.target.checked) : undefined} /> {item}
+                </label>)}
+              </fieldset>
               <label>
                 Hài lòng (1–5)
                 <select name="satisfaction">
@@ -196,7 +197,7 @@ export function CreateActivityButton({
               </label>
               <label className="full">
                 Ghi chú
-                <textarea name="note" rows={3} required={reason === "Khác"} />
+                <textarea name="note" rows={3} required={otherReason} />
               </label>
               <label className="check-label full">
                 <input name="adverseReaction" type="checkbox" /> Có phản ứng bất
