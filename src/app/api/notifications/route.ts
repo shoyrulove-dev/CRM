@@ -4,6 +4,7 @@ import { collections } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportDay } from "@/lib/report-filters";
+import { risingOverdueWorkload } from "@/lib/care-overdue-trend";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user || user.mustChangePassword || (!hasPermission(user, "care") && !hasPermission(user, "tickets")))
@@ -53,6 +54,12 @@ export async function GET() {
     ]);
     const recorded = new Set(employees);
     const active = new Set(activeNames);
+    const rising = await risingOverdueWorkload(day, active);
+    if (rising.length) alerts.push({
+      id: `care-review:${day}:rising-overdue`, customer: "Lịch quá hạn tăng 3 ngày làm việc liên tiếp",
+      purpose: rising.map(item => `${item.owner} (${item.trend.join(" → ")})`).join(", "),
+      dueAt: reviewAt.toISOString(), category: "Quản lý", href: "/care?status=overdue",
+    });
     const missing = due.filter(row => row._id && active.has(row._id) && !recorded.has(row._id));
     const unassigned = due.filter(row => !row._id || row._id === "Chưa phân công").reduce((sum, row) => sum + row.count, 0);
     if (missing.length) alerts.push({
