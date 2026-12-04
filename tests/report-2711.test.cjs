@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 const modules = {};
-for (const name of ["month-range", "report-filters", "order-report-adjustment", "haravan-order-values", "customer-report-metrics"]) {
+for (const name of ["month-range", "report-filters", "order-report-adjustment", "haravan-order-values", "customer-report-metrics", "order-gift-split"]) {
   const exports = {};
   const source = fs.readFileSync(`src/lib/${name}.ts`, "utf8");
   vm.runInNewContext(ts.transpileModule(source, {
@@ -13,6 +13,19 @@ for (const name of ["month-range", "report-filters", "order-report-adjustment", 
   }).outputText, { exports, require: key => modules[key] });
   modules[`./${name}`] = exports;
 }
+test("gift suggestions require confirmation and a changed line invalidates a saved split", () => {
+  const { confirmedGiftUnits, giftSplitSignature, suggestedGiftUnits } = modules["./order-gift-split"];
+  const line = { sku: "HH007", quantity: 6, unitPrice: 100, discount: 100 };
+  const order = { products: [line] };
+  assert.equal(suggestedGiftUnits(line), 1);
+  assert.equal(suggestedGiftUnits({ ...line, sku: "HH010" }), null);
+  assert.equal(suggestedGiftUnits({ ...line, discount: 0 }), null);
+  assert.equal(confirmedGiftUnits(order, 0), null);
+  order.giftSplits = { 0: { signature: giftSplitSignature(line), giftUnits: 1 } };
+  assert.equal(confirmedGiftUnits(order, 0), 1);
+  order.products[0] = { ...line, quantity: 5 };
+  assert.equal(confirmedGiftUnits(order, 0), null);
+});
 const { haravanDeliveredOn, haravanDeliveryState, haravanShippingFee } = modules["./haravan-order-values"];
 test("delivery date uses the latest confirmed shipment in Vietnam time", () => {
   const delivered = { carrier_status_code: "delivered", delivered_date: "2026-12-04T18:00:00Z" };

@@ -9,6 +9,7 @@ import { reportInRange, reportPeriod } from "@/lib/report-filters";
 import { isCustomerReportView, customerReportViews } from "@/lib/customer-report-metrics";
 import { getCustomerReport, reviewPeriods } from "@/lib/customer-report-data";
 import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
+import { confirmedGiftUnits } from "@/lib/order-gift-split";
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -43,17 +44,20 @@ export async function GET(request: NextRequest) {
     const channelMap = await loadSalesChannels();
     name = "Đơn hàng Haravan";
     headers = ["Ngày tính", "Tháng", "Kênh bán", "Mã đơn hàng", "Tên khách", "Số điện thoại", "Tình trạng", "Sản phẩm", "SKU", "Số lượng", "Đơn giá", "Giảm giá dòng", "Thành tiền sản phẩm", "Tổng tiền đơn sau trừ ship", "Phụ trách CRM", "Người bán Haravan", "Phí ship"];
+    headers.push("Số lượng bán đã xác nhận", "Số lượng tặng đã xác nhận");
     const customerById = new Map(data.customers.map((item) => [item.id, item]));
     rows = effectiveReportOrders(data.orders).filter((item) => inRange(item.orderDate) && (!owner || item.owner === owner) && (!channel || item.channel === channel)).flatMap((item) => {
       const customer = customerById.get(item.customerId);
       const products = item.products.length ? item.products : [null];
       return products.map((product, index) => {
         const lineTotal = product ? product.unitPrice * product.quantity - (product.discount ?? 0) : "";
+        const gifts = product ? confirmedGiftUnits(item, index) : null;
         return [
           item.orderDate, item.orderDate.slice(0, 7), salesChannelLabel(channelMap, item.channel), item.code, customer?.name || "", customer?.phone || "",
           item.status, product?.name ?? "", product?.sku ?? "", product?.quantity ?? "", product?.unitPrice ?? "",
           product?.discount ?? "", lineTotal, index === 0 ? item.total : "", item.owner, item.salesperson,
           index === 0 ? item.shippingFee ?? "" : "",
+          product && gifts !== null ? product.quantity - gifts : "", gifts ?? "",
         ];
       });
     });

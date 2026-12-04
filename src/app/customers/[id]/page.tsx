@@ -92,6 +92,8 @@ async function saveContactPreference(id: string, form: FormData) {
   redirect(`/customers/${encodeURIComponent(id)}?contact=saved#contact-preference`);
 }
 import { customerTimeline } from "@/lib/customer-timeline";
+import { OrderGiftSplit } from "@/components/order-gift-split";
+import { confirmedGiftUnits, giftSplitSignature, suggestedGiftUnits } from "@/lib/order-gift-split";
 import { groupSkuReminderPreview } from "@/lib/sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 
@@ -354,12 +356,15 @@ export default async function CustomerProfilePage({
                       </div>
                     </div>
                     <div className="order-products">
-                      {order.products.map((product) => (
-                        <div key={`${order.id}-${product.sku}`}>
-                          <span>
+                      {order.products.map((product, index) => (
+                        <div key={`${order.id}-${index}`}>
+                          <div>
                             <b>{product.name}</b>
                             <small>Mã sản phẩm: {product.sku}</small>
-                          </span>
+                            {order.haravanId && canSeeAll(user) && !user?.mustChangePassword && <OrderGiftSplit
+                              id={order.id} index={index} quantity={product.quantity} signature={giftSplitSignature(product)}
+                              confirmed={confirmedGiftUnits(order, index)} suggested={suggestedGiftUnits(product)} />}
+                          </div>
                           <span>
                             {product.quantity} ×{" "}
                             {money.format(product.unitPrice)}

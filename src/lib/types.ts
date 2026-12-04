@@ -172,6 +172,7 @@ export interface SalesOrder {
     discount: number;
   }>;
   promotion?: string;
+  giftSplits?: Record<string, { signature: string; giftUnits: number }>;
   gift?: string;
   total: number;
   paidByVisa?: number;
