@@ -9,6 +9,7 @@ type Task = {
   dueAt: string;
   status: string;
   category: string;
+  href?: string;
   read: boolean;
 };
 const dueText = (value: string) => {
@@ -24,7 +25,7 @@ export function NotificationBell() {
     box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
-    fetch("/api/notifications")
+    const refresh = () => fetch("/api/notifications", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((json) => {
         if (active && json?.data) {
@@ -32,6 +33,8 @@ export function NotificationBell() {
           setUnread(json.unread);
         }
       }).catch(() => { /* A notification outage must not produce an unhandled rejection. */ });
+    void refresh();
+    const timer = window.setInterval(refresh, 60_000);
     const close = (event: MouseEvent) => {
       if (box.current && !box.current.contains(event.target as Node))
         setOpen(false);
@@ -39,6 +42,7 @@ export function NotificationBell() {
     document.addEventListener("mousedown", close);
     return () => {
       active = false;
+      window.clearInterval(timer);
       document.removeEventListener("mousedown", close);
     };
   }, []);
@@ -87,7 +91,7 @@ export function NotificationBell() {
               <Link
                 className={item.read ? "read" : ""}
                 key={item.id}
-                href={`/care?task=${encodeURIComponent(item.id)}`}
+                href={item.href || `/care?task=${encodeURIComponent(item.id)}`}
                 onClick={() => read(item)}
               >
                 <i className={item.category === "Quá hạn" ? "late" : ""}>

@@ -5,7 +5,7 @@ import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { canSeeAll, hasPermission } from "@/lib/session";
 export async function GET() {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user, "care"))
+  if (!user || user.mustChangePassword || (!hasPermission(user, "care") && !hasPermission(user, "tickets")))
     return NextResponse.json(
       { error: "Không có quyền xem thông báo." },
       { status: 403 },
@@ -19,19 +19,29 @@ export async function GET() {
     dueAt: { $lte: tomorrow },
     ...(canSeeAll(user) ? {} : { owner: user.name }),
   };
-  const tasks = await db
+  const tasks = hasPermission(user, "care") ? await db
     .collection(collections.careTasks)
     .find(filter, { projection: { _id: 0, id: 1, customer: 1, purpose: 1, dueAt: 1, status: 1, source: 1 } })
     .sort({ dueAt: 1 })
     .limit(20)
-    .toArray();
+    .toArray() : [];
+  const recipient = hasPermission(user, "tickets") && await db.collection(collections.settings).findOne({
+    id: "health_alert_recipients", userIds: user.id,
+  });
+  const cases = recipient ? await db.collection(collections.tickets).find({
+    "health.sku": { $type: "string" }, ...(canSeeAll(user) ? {} : { owner: user.name }),
+  }, { projection: { _id: 0, id: 1, createdAt: 1 } }).sort({ createdAt: -1, id: -1 }).limit(20).toArray() : [];
+  const alerts = cases.map(item => ({
+    id: `health:${item.id}`, customer: item.id, purpose: "Có phiếu liên quan sức khỏe",
+    dueAt: item.createdAt, category: "Sức khỏe", href: "/tickets",
+  }));
   const reads = new Set(
     (
       await db
         .collection(collections.notificationReads)
         .find({
           userId: user.id,
-          taskId: { $in: tasks.map((item) => item.id) },
+          taskId: { $in: [...tasks.map(item => item.id), ...alerts.map(item => item.id)] },
         })
         .toArray()
     ).map((item) => item.taskId),
@@ -49,8 +59,8 @@ export async function GET() {
             : "Hôm nay",
   }));
   return NextResponse.json({
-    data,
-    unread: data.filter((item) => !item.read).length,
+    data: [...alerts.map(item => ({ ...item, read: reads.has(item.id) })), ...data],
+    unread: alerts.filter(item => !reads.has(item.id)).length + data.filter(item => !item.read).length,
   });
 }
 export async function POST(request: NextRequest) {
