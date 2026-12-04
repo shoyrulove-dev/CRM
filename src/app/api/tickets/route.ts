@@ -8,6 +8,8 @@ import { randomUUID } from "node:crypto";
 import { cleanText, hasBrokenText, oneOf } from "@/lib/validation";
 import { healthTicketFields, type HealthTicket } from "@/lib/health-ticket";
 import { validDay } from "@/lib/month-range";
+import { after } from "next/server";
+import { sendEmail } from "@/lib/email";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -113,5 +115,24 @@ export async function POST(request: NextRequest) {
   };
   await db.collection(collections.tickets).insertOne(document);
   await writeAudit(user, "create", "ticket", document.id, null, document);
+  if (health) after(async () => {
+    try {
+      const settings = await db.collection(collections.settings).findOne({ id: "health_alert_recipients" });
+      const emailUserIds = Array.isArray(settings?.emailUserIds) ? settings.emailUserIds : [];
+      if (!emailUserIds.length) return;
+      const recipients = await db.collection(collections.users).find({
+        id: { $in: emailUserIds }, role: { $in: ["admin", "super_admin"] }, active: true,
+        archivedAt: { $exists: false }, email: { $type: "string" },
+      }, { projection: { id: 1, email: 1 } }).toArray();
+      const base = (process.env.APP_URL || "https://crm.nichieiasia.com").replace(/\/$/, "");
+      const results = await Promise.allSettled(recipients.filter(item => item.email.trim()).map(item =>
+        sendEmail(item.email, "Nichiei CRM — Có phiếu sức khỏe mới",
+          `Có phiếu sức khỏe mới trong Nichiei CRM. Đăng nhập để xem phiếu ${document.id}.\n\n${base}/tickets`,
+          `crm-health/${document.id}/${item.id}`)));
+      if (results.some(result => result.status === "rejected")) console.error("Failed to send health alerts", document.id);
+    } catch {
+      console.error("Failed to process health alerts", document.id);
+    }
+  });
   return NextResponse.json({ data: document }, { status: 201 });
 }
