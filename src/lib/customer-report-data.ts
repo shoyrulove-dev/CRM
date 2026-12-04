@@ -35,9 +35,9 @@ export type CustomerReportFilters = {
   from: string; to: string; owner: string; customer: string; product: string; unit: string; channel?: string; source?: string;
 };
 
-export async function getCustomerReport(view: CustomerReportView, filters: CustomerReportFilters, user: SessionUser) {
+export async function getCustomerReport(view: CustomerReportView, filters: CustomerReportFilters, user: SessionUser | null) {
   const { from, to, customer, product, unit, channel } = filters;
-  const owner = canSeeAll(user) ? filters.owner : user.name;
+  const owner = !user || canSeeAll(user) ? filters.owner : user.name;
   const inRange = (value: string) => reportInRange(value, from, to);
   if (view === "care-days") {
     const { activities } = await getReportData(user, { summary: true, sections: ["activities"] });
