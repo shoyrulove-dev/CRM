@@ -1,4 +1,5 @@
 "use client";
+import { acquisitionSources } from "@/lib/customer-acquisition";
 import { Plus } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -58,6 +59,10 @@ export function CreateCustomerButton() {
                 Số điện thoại
                 <input name="phone" required />
               </label>
+              <label>Nguồn khách<select name="acquisitionSource" defaultValue="" required>
+                <option value="" disabled>Chọn nguồn khách</option>
+                {acquisitionSources.map(source => <option key={source}>{source}</option>)}
+              </select></label>
               <label>
                 Nhân viên phụ trách
                 <input

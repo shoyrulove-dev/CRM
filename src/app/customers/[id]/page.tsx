@@ -144,8 +144,8 @@ export default async function CustomerProfilePage({
           <CreateActivityButton customerId={customer.id} orders={orderOptions} />
         </div>
       </div>
-      <p><strong>Nguồn khách theo đơn Haravan đầu tiên ghi nhận</strong>{" · "}
-        {firstHaravanOrder ? `${acquisitionChannel} · ${firstHaravanOrder.code} · ${formatDateTime(firstHaravanOrder.orderDate)}` : "Chưa có dữ liệu"}
+      <p><strong>{customer.acquisitionSource ? "Nguồn khách đã ghi nhận" : "Nguồn khách theo đơn Haravan đầu tiên ghi nhận"}</strong>{" · "}
+        {customer.acquisitionSource || (firstHaravanOrder ? `${acquisitionChannel} · ${firstHaravanOrder.code} · ${formatDateTime(firstHaravanOrder.orderDate)}` : "Chưa có dữ liệu")}
       </p>
       <section className="profile-stats">
         <article>

@@ -28,6 +28,7 @@ export interface PermissionGroup {
 }
 
 export interface Customer {
+  acquisitionSource?: import("./customer-acquisition").AcquisitionSource;
   haravanId?: string;
   haravanSource?: import("./haravan-customer-reconciliation").HaravanCustomerSource;
   haravanCorrections?: import("./haravan-customer-reconciliation").HaravanCustomerCorrections;

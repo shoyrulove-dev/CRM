@@ -1,3 +1,4 @@
+import { acquisitionSources } from "@/lib/customer-acquisition";
 import { NextRequest, NextResponse } from "next/server";
 import { listCustomers, collections } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
@@ -71,9 +72,12 @@ export async function POST(request: NextRequest) {
       { error: "Nhân viên phụ trách không tồn tại hoặc đã bị khóa." },
       { status: 400 },
     );
+  const acquisitionSource = acquisitionSources.find(source => source === body.acquisitionSource);
+  if (!acquisitionSource) return NextResponse.json({ error: "Vui lòng chọn nguồn khách hàng." }, { status: 400 });
   const document = {
     id: createEntityId("KH"),
     name: cleanText(body.name, 120),
+    acquisitionSource,
     phone,
     owner:
       canSeeAll(user)
