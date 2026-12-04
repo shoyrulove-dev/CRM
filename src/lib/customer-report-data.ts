@@ -16,6 +16,21 @@ import {
 
 export const reviewPeriods = { day: "Ngày", month: "Tháng", quarter: "Quý", year: "Năm" } as const;
 export const attributionSettingsId = "care_attribution_window";
+export const rfmSettingsId = "customer_rfm_thresholds";
+export const rfmFields = [
+  { key: "vipPercent", label: "Top VIP (%)", min: 1, max: 100, initial: 10 },
+  { key: "newDays", label: "Khách mới trong (ngày)", min: 1, max: 365, initial: 60 },
+  { key: "loyalOrders", label: "Số đơn tối thiểu để tính Trung thành", min: 2, max: 100, initial: 3 },
+  { key: "riskDays", label: "Nguy cơ rời bỏ sau (ngày)", min: 1, max: 730, initial: 30 },
+  { key: "lostDays", label: "Đã rời bỏ khi vượt (ngày)", min: 2, max: 730, initial: 90 },
+] as const;
+
+export function validatedRfmThresholds(input: Record<string, unknown>) {
+  const valid = rfmFields.every(({ key, min, max }) => typeof input[key] === "number" &&
+    Number.isInteger(input[key]) && Number(input[key]) >= min && Number(input[key]) <= max);
+  if (!valid || Number(input.lostDays) <= Number(input.riskDays)) return null;
+  return Object.fromEntries(rfmFields.map(({ key }) => [key, Number(input[key])])) as Record<typeof rfmFields[number]["key"], number>;
+}
 export type CustomerReportFilters = {
   from: string; to: string; owner: string; customer: string; product: string; unit: string; channel?: string; source?: string;
 };
@@ -49,6 +64,9 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   const channelMatches = (order: { channel: string }) => !channel || order.channel === channel;
   const names = new Map(customers.map(item => [item.id, item.name]));
   if (view === "sales-rfm") {
+    const saved = hasDatabase() ? await (await getDatabase()).collection(collections.settings).findOne({ id: rfmSettingsId }) : null;
+    const thresholds = validatedRfmThresholds(saved?.thresholds ?? {}) ??
+      validatedRfmThresholds(Object.fromEntries(rfmFields.map(field => [field.key, field.initial])))!;
     const asOf = [reportDay(new Date().toISOString()), to].sort()[0];
     const totals = new Map<string, { last: string; count: number; revenue: number }>();
     const selected = new Set<string>();
@@ -63,7 +81,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       if (inRange(day) && channelMatches(order) && (!owner || order.owner === owner)) selected.add(order.customerId);
     }
     const ranked = [...totals.entries()].sort(([a, left], [b, right]) => right.revenue - left.revenue || a.localeCompare(b));
-    const vipThreshold = ranked[Math.ceil(ranked.length / 10) - 1]?.[1].revenue ?? Infinity;
+    const vipThreshold = ranked[Math.ceil(ranked.length * thresholds.vipPercent / 100) - 1]?.[1].revenue ?? Infinity;
     const depletion = await customerDepletionDates([...selected], asOf);
     return {
       headers: ["Mã khách", "Khách hàng", "Mua gần nhất", "Số ngày từ lần mua cuối", "Số đơn lũy kế", "Doanh thu lũy kế", "Ngày hết muộn nhất", "Nhóm đề xuất"],
@@ -74,14 +92,14 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
           const lastDepletion = (depletion.get(id) ?? []).map(item => item.endsOn).sort().at(-1);
           const daysSinceDepletion = lastDepletion ? (Date.parse(asOf) - Date.parse(lastDepletion)) / 86400000 : null;
           const group = row.revenue > 0 && row.revenue >= vipThreshold ? "VIP"
-            : row.count === 1 && days <= 60 ? "Khách mới"
+            : row.count === 1 && days <= thresholds.newDays ? "Khách mới"
             : daysSinceDepletion === null ? "Chờ đánh giá theo chu kỳ SKU"
-            : daysSinceDepletion > 90 ? "Đã rời bỏ"
-            : daysSinceDepletion >= 30 ? "Nguy cơ rời bỏ"
-            : row.count >= 3 && daysSinceDepletion <= 0 ? "Trung thành" : "Đang theo dõi";
+            : daysSinceDepletion > thresholds.lostDays ? "Đã rời bỏ"
+            : daysSinceDepletion >= thresholds.riskDays ? "Nguy cơ rời bỏ"
+            : row.count >= thresholds.loyalOrders && daysSinceDepletion <= 0 ? "Trung thành" : "Đang theo dõi";
           return [id, names.get(id) || "", row.last, days, row.count, row.revenue, lastDepletion ?? "", group];
         }),
-      employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels,
+      employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels, thresholds,
     };
   }
   const sources = new Map<string, string>();

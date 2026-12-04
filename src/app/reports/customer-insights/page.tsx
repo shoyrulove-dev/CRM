@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportPeriod } from "@/lib/report-filters";
 import { customerReportViews, isCustomerReportView } from "@/lib/customer-report-metrics";
-import { attributionSettingsId, getCustomerReport, reviewPeriods } from "@/lib/customer-report-data";
+import { attributionSettingsId, getCustomerReport, reviewPeriods, rfmFields, rfmSettingsId, validatedRfmThresholds } from "@/lib/customer-report-data";
 import { collections } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { writeAudit } from "@/lib/audit";
@@ -13,6 +13,18 @@ import { Pagination } from "@/components/pagination";
 
 export const dynamic = "force-dynamic";
 const pathname = "/reports/customer-insights";
+
+async function saveRfmThresholds(form: FormData) {
+  "use server";
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !canSeeAll(user) || !hasPermission(user, "reports") || !hasDatabase()) redirect("/");
+  const thresholds = validatedRfmThresholds(Object.fromEntries(rfmFields.map(({ key }) => [key, Number(form.get(key))])));
+  if (!thresholds) redirect(`${pathname}?view=sales-rfm&rfm=invalid`);
+  const collection = (await getDatabase()).collection(collections.settings);
+  const old = await collection.findOneAndUpdate({ id: rfmSettingsId }, { $set: { thresholds } }, { upsert: true, returnDocument: "before" });
+  await writeAudit(user, "update", "settings", rfmSettingsId, old?.thresholds, thresholds);
+  revalidatePath(pathname);
+}
 
 async function saveAttributionDays(form: FormData) {
   "use server";
@@ -28,7 +40,7 @@ async function saveAttributionDays(form: FormData) {
 }
 
 export default async function CustomerInsightsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string }>;
+  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, "reports")) redirect("/");
@@ -100,6 +112,13 @@ export default async function CustomerInsightsPage({ searchParams }: {
         <input type="number" name="days" min="1" max="90" step="1" defaultValue={report.attributionDays} required />
       </label>
       <button className="secondary-button">Lưu cấu hình chung</button>
+    </form>}
+    {manager && !user.mustChangePassword && report.thresholds && <form className="panel report-filter" action={saveRfmThresholds}>
+      {rfmFields.map(field => <label key={field.key}>{field.label}
+        <input name={field.key} type="number" min={field.min} max={field.max} step="1" defaultValue={report.thresholds?.[field.key]} required />
+      </label>)}
+      {params.rfm === "invalid" && <p role="alert">Kiểm tra các ngưỡng. Số ngày Đã rời bỏ phải lớn hơn số ngày Nguy cơ rời bỏ.</p>}
+      <button className="secondary-button">Lưu ngưỡng xem trước</button>
     </form>}
     <p className="report-formula">
       {view === "sales-rfm" ? "Chọn khách có đơn trong kỳ, rồi tính lũy kế đến ngày kết thúc. Ưu tiên nhóm VIP, sau đó đến Khách mới. Các nhóm còn lại dùng ngày dự kiến hết muộn nhất trong các SKU tính được. Bảng chỉ xem trước."
