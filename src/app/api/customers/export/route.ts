@@ -5,6 +5,7 @@ import { createExcelFile, excelResponse, vietnamDateStamp } from "@/lib/excel";
 import { hasPermission } from "@/lib/session";
 import { customerDateRange } from "@/lib/month-range";
 import { customersBySkuDepletion } from "@/lib/customer-sku-preview";
+import { customerPurchaseStats } from "@/lib/customer-purchase-stats";
 
 const columns = {
   id: "Mã khách",
@@ -16,6 +17,8 @@ const columns = {
   healthGoal: "Mục tiêu sức khỏe",
   orders: "Số đơn",
   revenue: "Doanh thu",
+  averageOrderValue: "Giá trị trung bình mỗi đơn",
+  averagePurchaseGap: "Khoảng cách trung bình giữa các đơn (ngày)",
   lastOrder: "Đơn gần nhất",
   lastCare: "Lần chăm gần nhất",
   nextCare: "Lịch chăm sóc",
@@ -50,11 +53,14 @@ export async function GET(request: NextRequest) {
   const selected = requested.length
     ? requested
     : (Object.keys(columns) as (keyof typeof columns)[]);
+  const purchaseStats = selected.some(key => key === "averageOrderValue" || key === "averagePurchaseGap")
+    ? await customerPurchaseStats(customers.map(customer => customer.id)) : null;
   const file = await createExcelFile(
     "Khách hàng",
     selected.map((key) => columns[key]),
     customers.map((item) => selected.map((key) =>
-      key === "owner" ? item.haravanEmployee || item.owner : key === "nextCare" ? states.get(item.id)?.nextCare ?? "" : item[key] ?? "",
+      key === "owner" ? item.haravanEmployee || item.owner : key === "nextCare" ? states.get(item.id)?.nextCare ?? ""
+        : key === "averageOrderValue" || key === "averagePurchaseGap" ? purchaseStats?.get(item.id)?.[key] ?? "" : item[key] ?? "",
     )),
   );
   return excelResponse(file, `danh-sach-khach-hang-${vietnamDateStamp()}.xlsx`);

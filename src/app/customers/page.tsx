@@ -15,6 +15,7 @@ import { CustomerLoyalty } from "@/components/customer-loyalty";
 import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CustomerDataImport } from "@/components/customer-data-import";
 import { customersBySkuDepletion } from "@/lib/customer-sku-preview";
+import { customerPurchaseStats } from "@/lib/customer-purchase-stats";
 import "../care-import.css";
 
 export const dynamic = "force-dynamic";
@@ -69,6 +70,7 @@ export default async function CustomersPage({
     filteredRevenue = result.totalRevenue,
     filteredOrders = result.totalOrders;
   const employees = await employeesPromise;
+  const purchaseStats = await customerPurchaseStats(customers.map(customer => customer.id));
   const query = (next: Record<string, string | number | undefined>) => {
     const result = new URLSearchParams();
     Object.entries({ ...params, ...next }).forEach(([key, value]) => {
@@ -203,6 +205,8 @@ export default async function CustomersPage({
                 <th>NHÂN VIÊN</th>
                 <th>ĐƠN HÀNG</th>
                 <th>DOANH THU</th>
+                <th>GIÁ TRỊ TB/ĐƠN</th>
+                <th>KHOẢNG CÁCH TB</th>
                 <th>ĐƠN GẦN NHẤT</th>
                 <th>LẦN CHĂM GẦN NHẤT</th>
                 <th>LỊCH TIẾP THEO</th>
@@ -250,6 +254,8 @@ export default async function CustomersPage({
                   <td>
                     <strong>{money.format(item.revenue)}</strong>
                   </td>
+                  <td>{purchaseStats.has(item.id) ? money.format(purchaseStats.get(item.id)!.averageOrderValue) : "—"}</td>
+                  <td>{purchaseStats.get(item.id)?.averagePurchaseGap != null ? `${purchaseStats.get(item.id)!.averagePurchaseGap} ngày` : "—"}</td>
                   <td>
                     {item.lastOrder
                       ? new Date(

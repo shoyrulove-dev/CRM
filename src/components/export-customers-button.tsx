@@ -13,6 +13,8 @@ const fields = [
   ["healthGoal", "Mục tiêu sức khỏe"],
   ["orders", "Số đơn"],
   ["revenue", "Doanh thu"],
+  ["averageOrderValue", "Giá trị trung bình mỗi đơn"],
+  ["averagePurchaseGap", "Khoảng cách trung bình giữa các đơn (ngày)"],
   ["lastOrder", "Đơn gần nhất"],
   ["lastCare", "Lần chăm gần nhất"],
   ["nextCare", "Lịch chăm sóc"],
