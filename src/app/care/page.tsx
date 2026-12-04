@@ -3,7 +3,9 @@ import Link from "next/link";
 import { CreateActivityButton } from "@/components/create-activity-button";
 import { CreateCareButton } from "@/components/create-care-button";
 import { StatusPill } from "@/components/status-pill";
-import { getCarePageData, getCareTaskActivities, listProductCatalog } from "@/lib/data-store";
+import { collections, getCarePageData, getCareTaskActivities, listProductCatalog } from "@/lib/data-store";
+import { getDatabase, hasDatabase } from "@/lib/mongodb";
+import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 import { LazyCreateButton } from "@/components/lazy-create-button";
 import { CareTaskActions } from "@/components/care-task-actions";
 import { getCurrentUser } from "@/lib/current-user";
@@ -44,6 +46,7 @@ export default async function CarePage({
     to?: string;
     owner?: string;
     q?: string;
+    channel?: string;
     status?: string;
     task?: string;
     page?: string;
@@ -62,6 +65,20 @@ export default async function CarePage({
       listProductCatalog(),
     ]);
   const displayedTasks = careData.tasks;
+  const db = hasDatabase() ? await getDatabase() : null;
+  const orderIds = displayedTasks.map(task => task.orderId).filter(Boolean);
+  const orderCodes = displayedTasks.map(task => task.orderCode).filter(Boolean);
+  const [channelMap, channelCodes, linkedOrders] = await Promise.all([
+    loadSalesChannels(),
+    db ? db.collection(collections.orders).distinct<string>("channel", { channel: { $type: "string", $ne: "" } }) : [],
+    db && (orderIds.length || orderCodes.length) ? db.collection(collections.orders).find({
+      $or: [{ id: { $in: orderIds } }, { code: { $in: orderCodes } }],
+    }, { projection: { id: 1, code: 1, channel: 1, customerId: 1 } }).toArray() : [],
+  ]);
+  const orderChannels = new Map(linkedOrders.flatMap(order => [
+    [JSON.stringify([order.customerId, order.id]), String(order.channel || "")] as const,
+    [JSON.stringify([order.customerId, order.code]), String(order.channel || "")] as const,
+  ]));
   const holds = await openHealthHolds([...new Set(displayedTasks.flatMap(task => task.customerId && repurchaseSku(task) ? [task.customerId] : []))]);
   const taskActivities = await getCareTaskActivities(displayedTasks.map(task => task.id), user);
   const employees = allUsers
@@ -164,6 +181,9 @@ export default async function CarePage({
       <section className="panel list-panel">
         <form className="list-toolbar" method="get">
           <input name="q" type="search" aria-label="Tìm khách trong lịch chăm sóc" placeholder="Tên khách, số điện thoại" defaultValue={params.q} />
+          <select name="channel" aria-label="Kênh mua" defaultValue={params.channel || ""}><option value="">Mọi kênh mua</option>
+            {channelCodes.sort().map(code => <option key={code} value={code}>{salesChannelLabel(channelMap, code)}</option>)}
+          </select>
           <label className="month-filter">Hoặc ngày hẹn cụ thể<input
             className="ghost-select"
             type="date"
@@ -231,6 +251,9 @@ export default async function CarePage({
                   <p>
                     {item.customer} · {item.phone}
                     {item.orderCode ? ` · Đơn ${item.orderCode}` : ""}
+                    {` · Kênh mua: ${item.orderId || item.orderCode ? salesChannelLabel(channelMap,
+                      orderChannels.get(JSON.stringify([item.customerId, item.orderId])) ||
+                      orderChannels.get(JSON.stringify([item.customerId, item.orderCode])) || "") : "Chưa gắn đơn"}`}
                     {item.productName ? ` · ${item.productName}` : ""}
                     {item.recurrence && item.recurrence !== "none"
                       ? ` · ${recurrenceOptions[item.recurrence]}`

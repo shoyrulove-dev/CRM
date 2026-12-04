@@ -30,7 +30,7 @@ export async function customerSkuPreview(customerId: string) {
     return {
       sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held,
       steps: cycle ? previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn, firstPurchase: row.orders.size === 1,
-        longTerm: configured.get(sku)?.category === "Liệu trình dài hạn" }, settings?.steps, settings?.holidays) : [],
+        longTerm: configured.get(sku)?.category === "Liệu trình dài hạn", followUpDays: configured.get(sku)?.followUpDays }, settings?.steps, settings?.holidays) : [],
     };
   }).sort((a, b) => b.last.localeCompare(a.last) || a.sku.localeCompare(b.sku));
 }

@@ -49,11 +49,15 @@ async function save(form: FormData) {
   const unitsPerDay = Number(form.get("unitsPerDay")) || null;
   const daysPerBox = Number(form.get("daysPerBox")) || (packUnits && unitsPerDay ? packUnits / unitsPerDay : 0);
   const category = String(form.get("category") || "");
+  const followUp = String(form.get("followUpDays") ?? "").trim();
+  const followUpDays = followUp ? Number(followUp) : undefined;
+  const gift = form.get("gift") === "on";
   const components = String(form.get("components") || "").split(/\r?\n/).filter(line => line.trim()).map(line => {
     const [code, count, ...extra] = line.split("=");
     return { sku: code.trim().toUpperCase(), quantity: extra.length ? NaN : Number(count) };
   });
-  if (!catalog.has(sku) || !categories.includes(category) || !(daysPerBox > 0 && daysPerBox <= 3650) ||
+  if (!catalog.has(sku) || (category && !categories.includes(category)) || !(daysPerBox > 0 && daysPerBox <= 3650 || gift && daysPerBox === 0) ||
+      (followUpDays !== undefined && (!Number.isInteger(followUpDays) || followUpDays < 0 || followUpDays > 365)) ||
       [packUnits, unitsPerDay].some(value => value !== null && (!Number.isFinite(value) || value <= 0 || value > 100000)) ||
       components.length > 30 || new Set(components.map(item => item.sku)).size !== components.length ||
       components.some(item => item.sku === sku || !catalog.has(item.sku) || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 1000)) fail();
@@ -61,9 +65,10 @@ async function save(form: FormData) {
   const configured = await collection.find({}, { projection: { components: 1 } }).toArray();
   if (configured.some(item => (components.some(line => line.sku === item._id) && item.components?.length) ||
       (components.length && item.components?.some(line => line.sku === sku)))) fail();
-  const next = { packUnits, unitsPerDay, daysPerBox, category, gift: form.get("gift") === "on", components };
-  const previous = await collection.findOneAndUpdate({ _id: sku }, { $set: next }, { upsert: true, returnDocument: "before" });
-  await writeAudit(user, "update", "sku_usage_cycle", sku, previous, next);
+  const next = { packUnits, unitsPerDay, daysPerBox, category, gift, components };
+  const previous = await collection.findOneAndUpdate({ _id: sku }, followUpDays === undefined
+    ? { $set: next, $unset: { followUpDays: "" } } : { $set: { ...next, followUpDays } }, { upsert: true, returnDocument: "before" });
+  await writeAudit(user, "update", "sku_usage_cycle", sku, previous, { ...next, followUpDays });
   redirect(`/settings/sku-cycles?${new URLSearchParams({ sku, saved: "1" })}`);
 }
 
@@ -106,9 +111,10 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
         <label>Quy cách mỗi hộp<input name="packUnits" type="number" min="0.01" step="any" defaultValue={current?.packUnits ?? ""} /></label>
         <label>Số đơn vị dùng mỗi ngày<input name="unitsPerDay" type="number" min="0.01" step="any" defaultValue={current?.unitsPerDay ?? ""} /></label>
         <label>Số ngày dùng mỗi hộp<input name="daysPerBox" type="number" min="0.01" max="3650" step="any" defaultValue={current?.daysPerBox} placeholder="Tự tính nếu để trống" /></label>
-        <label>Loại sản phẩm<select name="category" defaultValue={current?.category ?? ""} required><option value="">Chọn loại</option>
+        <label>Loại sản phẩm<select name="category" defaultValue={current?.category ?? ""}><option value="">Chưa xác nhận</option>
           {categories.map(category => <option key={category}>{category}</option>)}</select></label>
         <label><input name="gift" type="checkbox" defaultChecked={current?.gift} /> SKU quà tặng</label>
+        <label>Hỏi thăm B2 sau giao (ngày)<input name="followUpDays" type="number" min="0" max="365" defaultValue={current?.followUpDays} placeholder="Dùng số ngày chung nếu để trống" /></label>
         <label>Thành phần combo, mỗi dòng một mã và số lượng theo dạng SKU=3<textarea name="components" maxLength={3000}
           defaultValue={current?.components.map(item => `${item.sku}=${item.quantity}`).join("\n")} /></label>
         <button className="primary-button">Lưu cấu hình</button>
@@ -118,7 +124,7 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
       <div className="table-wrap"><table>
         <thead><tr><th>SKU</th><th>Sản phẩm</th><th>Số ngày mỗi hộp</th><th>Thao tác</th></tr></thead>
         <tbody>{[...catalog].sort(([a], [b]) => a.localeCompare(b)).map(([code, name]) => <tr key={code}>
-          <td>{code}</td><td>{name}</td><td>{rows.get(code)?.daysPerBox ?? "Chưa cấu hình"}</td>
+          <td>{code}</td><td>{name}</td><td>{rows.get(code)?.daysPerBox || (rows.get(code)?.gift ? "Quà tặng · không có chu kỳ" : "Chưa cấu hình")}</td>
           <td><Link href={`/settings/sku-cycles?sku=${encodeURIComponent(code)}`}>Cấu hình</Link></td>
         </tr>)}</tbody>
       </table></div>

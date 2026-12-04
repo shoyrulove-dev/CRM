@@ -487,7 +487,7 @@ export async function getCareTaskActivities(taskIds: string[], user: SessionUser
   }, { projection: { _id: 0, id: 1, taskId: 1, note: 1, result: 1, occurredAt: 1 } }).sort({ occurredAt: -1 }).toArray();
 }
 
-export async function getCarePageData(params: { date?: string; from?: string; to?: string; owner?: string; status?: string; task?: string; page?: string; q?: string }, user: SessionUser | null) {
+export async function getCarePageData(params: { date?: string; from?: string; to?: string; owner?: string; status?: string; task?: string; page?: string; q?: string; channel?: string }, user: SessionUser | null) {
   const size = 20;
   const requestedPage = Math.max(1, Math.min(1000000, Math.floor(Number(params.page) || 1)));
   const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
@@ -496,7 +496,12 @@ export async function getCarePageData(params: { date?: string; from?: string; to
   const selectedDay = dayBounds(params.date);
   const search = params.q?.trim().slice(0, 120);
   const customerIds = search && hasDatabase() ? (await listCustomers(search, user)).map(item => item.id) : [];
+  const channelOrders = params.channel && hasDatabase()
+    ? await (await getDatabase()).collection(collections.orders).find({ channel: params.channel.slice(0, 120) },
+      { projection: { id: 1, code: 1 } }).toArray() : null;
   const scope = { ...base, ...(!("owner" in base) && params.owner ? { owner: params.owner } : {}),
+    ...(channelOrders ? { $and: [{ $or: [{ orderId: { $in: channelOrders.map(order => order.id).filter(Boolean) } },
+      { orderCode: { $in: channelOrders.map(order => order.code).filter(Boolean) } }] }] } : {}),
     ...(search ? { $or: [{ customerId: { $in: customerIds } }, { customer: { $regex: escapeSearch(search), $options: "i" } },
       { phone: { $regex: escapeSearch(search), $options: "i" } }] } : {}),
     ...(params.task ? { id: params.task } : {}),
