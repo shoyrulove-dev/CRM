@@ -18,7 +18,8 @@ export default async function CustomerInsightsPage({ searchParams }: {
   const params = await searchParams;
   const manager = canSeeAll(user);
   const view = isCustomerReportView(params.view) ? params.view : "care-days";
-  const sales = view === "sales-review" || view === "sales-orders";
+  const sales = view.startsWith("sales-");
+  const legacySales = view === "sales-review" || view === "sales-orders";
   if (sales && !manager) redirect(pathname);
   const period = reportPeriod(params.from, params.to);
   if (!period) return <section className="panel report-formula"><p>Khoảng ngày không hợp lệ. Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.</p><Link href={pathname}>Chọn lại bộ lọc</Link></section>;
@@ -26,8 +27,8 @@ export default async function CustomerInsightsPage({ searchParams }: {
   const filters = {
     from, to, owner: manager ? params.owner || "" : "",
     channel: params.channel || "",
-    customer: sales || view === "care-days" ? "" : (params.customer || "").trim().slice(0, 100),
-    product: sales || view === "care-days" ? "" : (params.product || "").trim().slice(0, 100),
+    customer: legacySales || view === "care-days" ? "" : (params.customer || "").trim().slice(0, 100),
+    product: legacySales || view === "care-days" ? "" : (params.product || "").trim().slice(0, 100),
     unit: params.unit && Object.hasOwn(reviewPeriods, params.unit) ? params.unit : "month",
   };
   const report = await getCustomerReport(view, filters, user);
@@ -53,7 +54,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
       <input type="hidden" name="view" value={view} />
       <label>Từ ngày<input name="from" type="date" defaultValue={from} required /></label>
       <label>Đến ngày<input name="to" type="date" defaultValue={to} required /></label>
-      {manager && <label>{view === "care-days" ? "Nhân viên chăm sóc" : "Phụ trách CRM"}
+      {manager && <label>{view === "care-days" || view === "sales-attribution" ? "Nhân viên chăm sóc" : "Phụ trách CRM"}
         <select name="owner" defaultValue={filters.owner}>
           <option value="">Tất cả nhân viên</option>
           {report.employees.map(name => <option key={name}>{name}</option>)}
@@ -65,7 +66,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
       {view === "sales-review" && <label>Nhóm theo
         <select name="unit" defaultValue={filters.unit}>{Object.entries(reviewPeriods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
       </label>}
-      {!sales && view !== "care-days" && <>
+      {!legacySales && view !== "care-days" && <>
         <label>Khách hàng<input name="customer" placeholder="Tên hoặc mã khách" defaultValue={filters.customer} maxLength={100} /></label>
         <label>Sản phẩm<input name="product" placeholder="Tên hoặc SKU" defaultValue={filters.product} maxLength={100} /></label>
       </>}
@@ -73,7 +74,10 @@ export default async function CustomerInsightsPage({ searchParams }: {
       <a className="secondary-button" href={`/api/reports/export?${exportQuery}`}>Xuất Excel</a>
     </form>
     <p className="report-formula">
-      {sales ? "Tính theo đơn CRM và các đợt lịch sử mua đã duyệt. Tỷ lệ khách mua lần đầu tính trên khách có đơn trong kỳ. Một khách có thể mua lần đầu rồi mua lại trong cùng kỳ."
+      {view === "sku-cycle" ? "Chu kỳ thực tế là trung vị số ngày giữa hai đơn cùng SKU chia cho số hộp của đơn trước. Tỷ lệ tái mua chỉ tính nhóm đã đủ 90 ngày theo dõi. Chu kỳ lý thuyết lấy từ cấu hình SKU."
+        : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Một đơn đầu có nhiều SKU có thể thuộc nhiều nhóm."
+        : view === "sales-attribution" ? "Mỗi đơn được gắn với lượt liên lạc thành công gần nhất trong 7 ngày trước đơn. Đơn cũ chỉ có ngày sẽ xét từ ngày trước đó. Doanh thu này theo nhân viên chăm sóc."
+        : sales ? "Tính theo đơn CRM và các đợt lịch sử mua đã duyệt. Tỷ lệ khách mua lần đầu tính trên khách có đơn trong kỳ. Một khách có thể mua lần đầu rồi mua lại trong cùng kỳ."
         : view === "care-days" ? "Mỗi khách chỉ tính một lần mỗi ngày theo giờ Việt Nam. Lượt chăm sóc tính theo số nhật ký đã ghi."
           : "Mỗi đơn mua có SKU được tính một lần cho khách và sản phẩm đó. Các dòng thiếu SKU, đơn hủy và đơn trả hàng được loại khỏi báo cáo."}
     </p>

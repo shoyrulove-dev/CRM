@@ -1,0 +1,109 @@
+import { reportDay } from "./report-filters";
+import type { CareActivity, SalesOrder } from "./types";
+import type { PurchaseBaseline } from "./customer-report-metrics";
+
+const dayMs = 86400000;
+const skuKey = (value?: string) => value?.trim().toUpperCase() || "";
+const median = (values: number[]) => {
+  values.sort((a, b) => a - b);
+  const middle = Math.floor(values.length / 2);
+  return values.length ? (values[middle] + values[Math.floor((values.length - 1) / 2)]) / 2 : null;
+};
+
+export function skuCycleRows(orders: SalesOrder[], configs: Map<string, number>, include: (order: SalesOrder) => boolean, asOf: string) {
+  const skus = new Map<string, { name: string; revenue: number; buyers: Set<string>; gaps: number[]; mature: number; repeats: number }>();
+  const pairs = new Map<string, { sku: string; dates: { day: string; quantity: number; selected: boolean }[] }>();
+  for (const order of orders) {
+    if (!order.customerId || order.status !== "Mua hàng") continue;
+    const day = reportDay(order.orderDate);
+    if (!day || day > asOf) continue;
+    const selected = include(order);
+    const quantities = new Map<string, number>();
+    for (const line of order.products ?? []) {
+      const sku = skuKey(line.sku);
+      if (!sku || !(line.quantity > 0)) continue;
+      quantities.set(sku, (quantities.get(sku) ?? 0) + line.quantity);
+      const row = skus.get(sku) ?? { name: line.name || sku, revenue: 0, buyers: new Set<string>(), gaps: [], mature: 0, repeats: 0 };
+      if (selected) {
+        row.revenue += line.unitPrice * line.quantity - (line.discount ?? 0);
+        row.buyers.add(order.customerId);
+      }
+      skus.set(sku, row);
+    }
+    for (const [sku, quantity] of quantities) {
+      const key = JSON.stringify([order.customerId, sku]);
+      const pair = pairs.get(key) ?? { sku, dates: [] };
+      pair.dates.push({ day, quantity, selected });
+      pairs.set(key, pair);
+    }
+  }
+  for (const { sku, dates } of pairs.values()) {
+    dates.sort((a, b) => a.day.localeCompare(b.day));
+    const row = skus.get(sku)!;
+    const first = Date.parse(dates[0].day);
+    if (dates[0].selected && first + 90 * dayMs <= Date.parse(asOf)) {
+      row.mature++;
+      if (dates[1] && Date.parse(dates[1].day) - first <= 90 * dayMs) row.repeats++;
+    }
+    dates.slice(1).forEach((current, index) => {
+      if (current.selected) row.gaps.push((Date.parse(current.day) - Date.parse(dates[index].day)) / dayMs / dates[index].quantity);
+    });
+  }
+  const round = (value: number) => Number(value.toFixed(2));
+  return [...skus.entries()].filter(([, row]) => row.buyers.size).sort(([a], [b]) => a.localeCompare(b)).map(([sku, row]) => {
+    const actual = median(row.gaps), expected = configs.get(sku);
+    return [sku, row.name, row.buyers.size, row.revenue, row.mature, row.mature ? round(100 * row.repeats / row.mature) : "",
+      expected ?? "", actual === null ? "" : round(actual), actual !== null && expected ? round(actual / expected) : ""];
+  });
+}
+
+export function ltv12Rows(orders: SalesOrder[], history: Map<string, PurchaseBaseline>, include: (order: SalesOrder) => boolean, asOf: string) {
+  const buyers = new Map<string, SalesOrder[]>();
+  for (const order of orders) {
+    const day = reportDay(order.orderDate);
+    if (!order.customerId || order.status !== "Mua hàng" || !day || day > asOf) continue;
+    const list = buyers.get(order.customerId) ?? [];
+    list.push(order);
+    buyers.set(order.customerId, list);
+  }
+  const groups = new Map<string, { name: string; mature: number; pending: number; revenue: number }>();
+  for (const [id, list] of buyers) {
+    list.sort((a, b) => a.orderDate.localeCompare(b.orderDate) || a.code.localeCompare(b.code, undefined, { numeric: true }));
+    const first = list[0], day = reportDay(first.orderDate);
+    if (!include(first) || first.purchaseType === "Mua lại" || (history.get(id)?.day || day) < day) continue;
+    const [year, month, date] = day.split("-").map(Number);
+    const end = new Date(Date.UTC(year + 1, month - 1, Math.min(date, new Date(Date.UTC(year + 1, month, 0)).getUTCDate()))).toISOString().slice(0, 10);
+    const mature = end <= asOf;
+    const revenue = mature ? list.reduce((sum, order) => sum + (reportDay(order.orderDate) < end ? order.total : 0), 0) : 0;
+    const skus = new Map((first.products ?? []).filter(line => skuKey(line.sku) && line.quantity > 0)
+      .map(line => [skuKey(line.sku), line.name]));
+    for (const [sku, name] of skus) {
+      const row = groups.get(sku) ?? { name: name || sku, mature: 0, pending: 0, revenue: 0 };
+      if (mature) { row.mature++; row.revenue += revenue; } else row.pending++;
+      groups.set(sku, row);
+    }
+  }
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([sku, row]) =>
+    [sku, row.name, row.mature, row.pending, row.revenue, row.mature ? Math.round(row.revenue / row.mature) : "Chưa đủ dữ liệu"]);
+}
+
+export function attributeOrders(orders: SalesOrder[], activities: CareActivity[]) {
+  const byCustomer = new Map<string, CareActivity[]>();
+  for (const activity of activities) {
+    if (!activity.customerId || activity.contactStatus !== "Liên lạc được" || !reportDay(activity.occurredAt)) continue;
+    const list = byCustomer.get(activity.customerId) ?? [];
+    list.push(activity);
+    byCustomer.set(activity.customerId, list);
+  }
+  for (const list of byCustomer.values()) list.sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || b.id.localeCompare(a.id));
+  return orders.flatMap(order => {
+    if (order.status !== "Mua hàng") return [];
+    const day = reportDay(order.orderDate);
+    const timestamp = order.haravanCreatedAt && reportDay(order.haravanCreatedAt) === day ? Date.parse(order.haravanCreatedAt) : NaN;
+    const activity = byCustomer.get(order.customerId)?.find(item => {
+      const gap = (Date.parse(day) - Date.parse(reportDay(item.occurredAt))) / dayMs;
+      return Number.isFinite(timestamp) ? timestamp > Date.parse(item.occurredAt) && timestamp - Date.parse(item.occurredAt) <= 7 * dayMs : gap > 0 && gap <= 7;
+    });
+    return activity ? [{ order, activity }] : [];
+  });
+}

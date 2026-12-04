@@ -69,6 +69,19 @@ test('SKU care preview shows conditional steps and moves Sundays back to Saturda
   assert.equal(steps.find(row => row.step === 'B3').day, '2026-11-21');
   assert.equal(previewSkuCare({ ...input, firstPurchase: false, longTerm: false }).map(row => row.step).join(','), 'B3,B4,B5');
 });
+test('advanced reports calculate SKU intervals, mature LTV and select the latest eligible contact', () => {
+  const filters = load('report-filters', { './month-range': load('month-range') });
+  const { skuCycleRows, ltv12Rows, attributeOrders } = load('advanced-customer-reports', { './report-filters': filters });
+  const order = (code, orderDate, quantity) => ({ code, customerId: 'K', orderDate, status: 'Mua hàng', total: 100,
+    purchaseType: 'Mua mới', products: [{ sku: 'A', name: 'A', quantity, unitPrice: 50, discount: 0 }] });
+  const first = order('1', '2025-01-01', 2), repeat = order('2', '2025-03-02', 1), anniversary = order('3', '2026-01-01', 1);
+  assert.equal(skuCycleRows([first, repeat], new Map([['A', 30]]), () => true, '2025-05-01')[0][7], 30);
+  assert.equal(ltv12Rows([first, repeat, anniversary], new Map(), () => true, '2026-01-01')[0][5], 200);
+  const contact = (id, occurredAt, contactStatus = 'Liên lạc được') => ({ id, occurredAt, customerId: 'K', contactStatus });
+  const result = attributeOrders([repeat], [contact('same-day', '2025-03-02'), contact('eligible', '2025-03-01'),
+    contact('failed', '2025-03-01T05:00:00Z', 'Không nghe máy'), contact('older', '2025-02-26')]);
+  assert.equal(result[0].activity.id, 'eligible');
+});
 function programFixture(size = 1201) {
   const ids = Array.from({ length: size }, (_, i) => 'KH-' + i);
   const program = { id: 'p', status: 'active', nextDueAt: new Date().toISOString(), customerIds: ids, targetCount: size, cursor: 0, created: 0, skipped: 0, purpose: 'Test', channel: 'Zalo', recurrence: 'none', assignToCustomerOwner: true, occurrence: 1 };

@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   if ((from && !validDay(from)) || (to && !validDay(to)) || (from && to && from > to))
     return new Response("Khoảng ngày không hợp lệ.", { status: 400 });
   if (isCustomerReportView(template)) {
-    const sales = template === "sales-review" || template === "sales-orders";
+    const sales = template.startsWith("sales-");
     if (sales && !canSeeAll(user)) return new Response("Không có quyền xuất báo cáo đối chiếu.", { status: 403 });
     const period = reportPeriod(from || undefined, to || undefined);
     if (!period) return new Response("Khoảng ngày không hợp lệ.", { status: 400 });

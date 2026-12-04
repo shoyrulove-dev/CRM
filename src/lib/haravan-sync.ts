@@ -371,6 +371,7 @@ async function syncHaravanDataUnlocked() {
             .map(phone => customerPhoneKey(phone || "")).filter(Boolean))],
         } : {}),
         orderDate: order.created_at ? reportDay(order.created_at) : "",
+        ...(order.created_at ? { haravanCreatedAt: order.created_at } : {}),
         channel: order.source_name || "Haravan",
         location: "Haravan",
         customerSource: order.landing_site_ref || "Haravan",

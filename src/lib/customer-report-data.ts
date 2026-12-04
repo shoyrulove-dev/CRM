@@ -4,6 +4,9 @@ import { loadPurchaseHistory } from "./purchase-history";
 import { getReportData } from "./data-store";
 import { canSeeAll, type SessionUser } from "./session";
 import { reportDay, reportInRange } from "./report-filters";
+import { attributeOrders, ltv12Rows, skuCycleRows } from "./advanced-customer-reports";
+import { getDatabase, hasDatabase } from "./mongodb";
+import { skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
 import {
   classifyPurchases, countDailyCare, countProductPurchases, purchaseLabels, summarizePurchases,
   type CustomerReportView,
@@ -29,13 +32,42 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     };
   }
 
-  const { orders: sourceOrders, customers } = await getReportData(user, {
-    sections: ["orders", "customers"], purchaseReport: true,
+  const { orders: sourceOrders, customers, activities } = await getReportData(user, {
+    sections: ["orders", "customers", ...(view === "sales-attribution" ? ["activities" as const] : [])], purchaseReport: true,
   });
   const orders = effectiveReportOrders(sourceOrders);
   const channels = [...new Set([...orders.map(order => order.channel), channel || ""].filter(Boolean))].sort();
   const channelMatches = (order: { channel: string }) => !channel || order.channel === channel;
   const names = new Map(customers.map(item => [item.id, item.name]));
+  if (view === "sku-cycle" || view === "sales-ltv12" || view === "sales-attribution") {
+    const asOf = [reportDay(new Date().toISOString()), to].sort()[0];
+    const matches = (order: typeof orders[number]) => inRange(order.orderDate) && channelMatches(order) && (!owner || order.owner === owner);
+    const employees = [...new Set((view === "sales-attribution" ? activities.map(row => row.employee) : orders.map(row => row.owner)).filter(Boolean))].sort();
+    const includesText = (values: unknown[], query: string) => !query || values.join(" ").toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi"));
+    if (view === "sales-attribution") return {
+      headers: ["Ngày đơn", "Mã đơn", "Khách hàng", "Lượt chăm", "Nhân viên chăm sóc", "Kênh chăm sóc", "Doanh thu được gắn"],
+      rows: attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities)
+        .filter(({ order, activity }) => (!owner || activity.employee === owner) &&
+          includesText([order.customerId, names.get(order.customerId)], customer) &&
+          includesText((order.products ?? []).flatMap(line => [line.sku, line.name]), product))
+        .sort((a, b) => b.order.orderDate.localeCompare(a.order.orderDate))
+        .map(({ order, activity }) => [reportDay(order.orderDate), order.code, names.get(order.customerId) || order.customerId,
+          activity.occurredAt, activity.employee, activity.channel, order.total]),
+      employees, channels,
+    };
+    const rows = view === "sku-cycle" ? await (async () => {
+      const configs = hasDatabase() ? await (await getDatabase()).collection<SkuCycleConfig>(skuCycleCollection).find().toArray() : [];
+      return skuCycleRows(orders, new Map(configs.map(row => [row._id, row.daysPerBox])),
+        order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
+    })() : ltv12Rows(orders, await loadPurchaseHistory(orders.map(order => order.customerId)),
+      order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
+    return {
+      headers: view === "sku-cycle" ? ["SKU", "Sản phẩm", "Khách mua", "Doanh thu theo dòng", "Khách đủ 90 ngày", "Tái mua cùng SKU (%)",
+        "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết"]
+        : ["SKU đơn đầu", "Sản phẩm", "Khách đủ 12 tháng", "Khách chưa đủ 12 tháng", "Doanh thu 12 tháng", "LTV trung bình"],
+      rows: rows.filter(row => includesText(row.slice(0, 2), product)), employees, channels,
+    };
+  }
   if (view === "sales-review" || view === "sales-orders") {
     const classified = classifyPurchases(orders, await loadPurchaseHistory(orders.map(order => order.customerId).filter(Boolean)))
       .filter(({ order }) => channelMatches(order));

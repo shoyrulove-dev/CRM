@@ -6,6 +6,9 @@ export const customerReportViews = {
   "care-days": "Khách đã chăm theo ngày",
   "product-buyers": "Tần suất mua theo sản phẩm",
   "product-history": "Lịch sử mua theo khách",
+  "sku-cycle": "Chu kỳ mua theo SKU",
+  "sales-ltv12": "LTV 12 tháng theo SKU đầu tiên",
+  "sales-attribution": "Doanh thu gắn với lượt chăm sóc",
   "sales-review": "Đối chiếu mua lại (tạm tính)",
   "sales-orders": "Chi tiết đơn đối chiếu",
 } as const;
