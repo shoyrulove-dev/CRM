@@ -278,7 +278,7 @@ export default async function CustomerProfilePage({
           </div>}
           {query.stock === "saved" && <p role="status">Đã lưu số ngày khách báo còn dùng.</p>}
           {query.stock === "invalid" && <p role="alert">Chọn sản phẩm đã mua và nhập số ngày còn dùng từ 0 đến 3.650.</p>}
-          <p className="panel-head">Bản xem trước dùng ngày đặt cộng 3 ngày làm mốc giao. Ngày nhắc dự kiến trước ngày dùng hết 7 ngày.</p>
+          <p className="panel-head">Bản xem trước dùng ngày giao thành công từ Haravan. Nếu chưa có ngày giao, CRM dùng ngày đặt cộng 3 ngày.</p>
           <div className="table-wrap"><table>
             <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th><th>Khách báo còn dùng</th></tr></thead>
             <tbody>{skuPreview.map(row => <tr key={row.sku}><td>{row.name}</td><td>{row.sku}</td><td>{row.count}</td>

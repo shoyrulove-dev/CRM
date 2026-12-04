@@ -1,11 +1,20 @@
 import type { SalesOrder } from "./types";
+import { reportDay } from "./report-filters";
 
 export type HaravanFulfillmentState = {
   shipment_status?: string | null;
   status?: string | null;
   carrier_status_code?: string | null;
   carrier_status_name?: string | null;
+  delivered_date?: string | null;
 };
+
+export function haravanDeliveredOn(fulfillments?: HaravanFulfillmentState[]) {
+  const current = (fulfillments ?? []).filter(row => row.status !== "cancelled");
+  if (!current.length || current.some(row => haravanDeliveryState(undefined, [row]) !== "delivered" ||
+    !row.delivered_date || !Number.isFinite(Date.parse(row.delivered_date)))) return "";
+  return current.map(row => reportDay(row.delivered_date!)).sort().at(-1) ?? "";
+}
 
 export function haravanShippingFee(lines?: { price?: number | string }[] | null) {
   if (!Array.isArray(lines)) return undefined;

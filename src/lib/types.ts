@@ -156,6 +156,7 @@ export interface SalesOrder {
   customerId: string;
   orderDate: string;
   haravanCreatedAt?: string;
+  deliveredOn?: string;
   channel: string;
   location: string;
   customerSource: string;

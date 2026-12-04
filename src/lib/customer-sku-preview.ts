@@ -16,7 +16,7 @@ export async function customerSkuPreview(customerId: string) {
   const [orders, configs, reports, holds, settings] = await Promise.all([
     db.collection<SalesOrder>("orders").find({
       customerId, ...purchaseFilter,
-    }, { projection: { orderDate: 1, products: 1 } }).toArray(),
+    }, { projection: { orderDate: 1, products: 1, deliveredOn: 1 } }).toArray(),
     db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
     db.collection<StockReport>(stockReportsCollection).find({ customerId }).sort({ recordedAt: 1, _id: 1 }).toArray(),
     openHealthHolds([customerId]),
@@ -29,14 +29,14 @@ export async function customerSkuPreview(customerId: string) {
     const held = isHealthHeld({ customerId, productSku: sku, purpose: "Nhắc tái mua" }, holds);
     return {
       sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held,
-      steps: cycle ? previewSkuCare({ lastOrder: row.last, endsOn: cycle.endsOn, firstPurchase: row.orders.size === 1,
+      steps: cycle ? previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn, firstPurchase: row.orders.size === 1,
         longTerm: configured.get(sku)?.category === "Liệu trình dài hạn" }, settings?.steps, settings?.holidays) : [],
     };
   }).sort((a, b) => b.last.localeCompare(a.last) || a.sku.localeCompare(b.sku));
 }
 
 function summarizeSkuPurchases(orders: (SalesOrder & { _id: unknown })[], configured: Map<string, SkuCycleConfig>) {
-  const bySku = new Map<string, { name: string; orders: Set<string>; last: string; purchases: Parameters<typeof skuUsageCycle>[0] }>();
+  const bySku = new Map<string, { name: string; orders: Set<string>; last: string; deliveredOn?: string; purchases: Parameters<typeof skuUsageCycle>[0] }>();
   for (const order of orders) {
     const day = reportDay(order.orderDate);
     if (!day) continue;
@@ -45,11 +45,14 @@ function summarizeSkuPurchases(orders: (SalesOrder & { _id: unknown })[], config
       if (!sku || !(line.quantity > 0)) continue;
       const components = configured.get(sku)?.components;
       for (const part of components?.length ? components : [{ sku, quantity: 1 }]) {
-        const row = bySku.get(part.sku) ?? { name: part.sku === sku ? line.name : part.sku, orders: new Set<string>(), last: day, purchases: [] };
+        const row = bySku.get(part.sku) ?? { name: part.sku === sku ? line.name : part.sku, orders: new Set<string>(), last: "", purchases: [] };
         row.orders.add(String(order._id));
-        if (day > row.last) row.last = day;
+        if (day > row.last || (day === row.last && (order.deliveredOn ?? "") > (row.deliveredOn ?? ""))) {
+          row.last = day;
+          row.deliveredOn = order.deliveredOn;
+        }
         const config = configured.get(part.sku);
-        if (config) row.purchases.push({ orderedOn: day, quantity: line.quantity * part.quantity, daysPerBox: config.daysPerBox });
+        if (config) row.purchases.push({ orderedOn: day, deliveredOn: order.deliveredOn, quantity: line.quantity * part.quantity, daysPerBox: config.daysPerBox });
         bySku.set(part.sku, row);
       }
     }
@@ -80,7 +83,7 @@ async function customerDepletionDates(ids?: string[]) {
     if (dates.length) result.set(id, dates);
   };
   for await (const order of db.collection<SalesOrder>("orders").find({ ...purchaseFilter, ...scope },
-    { projection: { customerId: 1, orderDate: 1, products: 1 } }).sort({ customerId: 1 })) {
+    { projection: { customerId: 1, orderDate: 1, products: 1, deliveredOn: 1 } }).sort({ customerId: 1 })) {
     if (group.length && group[0].customerId !== order.customerId) { evaluate(); group = []; }
     group.push(order);
   }

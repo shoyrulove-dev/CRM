@@ -47,8 +47,8 @@ export function groupSkuReminderPreview(rows: { sku: string; endsOn: string; rem
   return groups;
 }
 
-export function previewSkuCare(input: { lastOrder: string; endsOn: string; firstPurchase: boolean; longTerm: boolean }, steps = skuCareDefaults, holidays: string[] = []) {
-  const delivery = addDays(input.lastOrder, 3);
+export function previewSkuCare(input: { lastOrder: string; deliveredOn?: string; endsOn: string; firstPurchase: boolean; longTerm: boolean }, steps = skuCareDefaults, holidays: string[] = []) {
+  const delivery = validDay(input.deliveredOn ?? "") || addDays(input.lastOrder, 3);
   const daysOff = new Set(holidays);
   const businessDay = (day: string) => {
     while (new Date(day).getUTCDay() === 0 || daysOff.has(day)) day = addDays(day, -1);

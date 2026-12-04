@@ -13,7 +13,12 @@ for (const name of ["month-range", "report-filters", "order-report-adjustment", 
   }).outputText, { exports, require: key => modules[key] });
   modules[`./${name}`] = exports;
 }
-const { haravanDeliveryState, haravanShippingFee } = modules["./haravan-order-values"];
+const { haravanDeliveredOn, haravanDeliveryState, haravanShippingFee } = modules["./haravan-order-values"];
+test("delivery date uses the latest confirmed shipment in Vietnam time", () => {
+  const delivered = { carrier_status_code: "delivered", delivered_date: "2026-12-04T18:00:00Z" };
+  assert.equal(haravanDeliveredOn([delivered, { ...delivered, delivered_date: "2026-12-04T02:00:00Z" }]), "2026-12-05");
+  assert.equal(haravanDeliveredOn([delivered, { carrier_status_code: "readytopick" }]), "");
+});
 const { effectiveReportOrders } = modules["./order-report-adjustment"];
 const { classifyPurchases, summarizePurchases } = modules["./customer-report-metrics"];
 const purchase = { id: "a", customerId: "c", code: "#A", orderDate: "2026-11-27", owner: "Trâm",

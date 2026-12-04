@@ -5,7 +5,7 @@ import { getIntegrationConfig } from "./integration-config";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { haravanSyncState, HARAVAN_MAPPING_VERSION } from "./haravan-sync-state";
 import { reportDay } from "./report-filters";
-import { haravanDeliveryState, haravanShippingFee, type HaravanFulfillmentState } from "./haravan-order-values";
+import { haravanDeliveredOn, haravanDeliveryState, haravanShippingFee, type HaravanFulfillmentState } from "./haravan-order-values";
 import { isManualReportChannel } from "./order-report-adjustment";
 
 type HaravanCustomer = {
@@ -388,6 +388,7 @@ async function syncHaravanDataUnlocked() {
         total: Number(order.total_price || 0),
         shippingFee: haravanShippingFee(order.shipping_lines) ?? null,
         deliveryState: haravanDeliveryState(order.fulfillment_status, order.fulfillments),
+        deliveredOn: haravanDeliveredOn(order.fulfillments),
         owner: manualAssignment?.owner || mapped.owner,
         salesperson: matchedEmployee || haravanEmployee || "Chưa xác định người bán",
         paymentMethod: order.gateway || "",
