@@ -60,7 +60,7 @@ function summarizeSkuPurchases(orders: (SalesOrder & { _id: unknown })[], config
   return [...bySku];
 }
 
-async function customerDepletionDates(ids?: string[]) {
+export async function customerDepletionDates(ids?: string[], asOf?: string) {
   const result = new Map<string, { sku: string; endsOn: string }[]>();
   if (!hasDatabase() || ids?.length === 0) return result;
   const db = await getDatabase();
@@ -69,6 +69,7 @@ async function customerDepletionDates(ids?: string[]) {
   const configured = new Map(configs.map(config => [config._id, config]));
   const stock = new Map<string, StockReport>();
   for await (const report of db.collection<StockReport>(stockReportsCollection).find(scope).sort({ recordedAt: 1, _id: 1 })) {
+    if (asOf && report.reportedOn > asOf) continue;
     stock.set(JSON.stringify([report.customerId, report.sku]), report);
   }
   if (!configs.length && !stock.size) return result;
@@ -82,7 +83,7 @@ async function customerDepletionDates(ids?: string[]) {
     });
     if (dates.length) result.set(id, dates);
   };
-  for await (const order of db.collection<SalesOrder>("orders").find({ ...purchaseFilter, ...scope },
+  for await (const order of db.collection<SalesOrder>("orders").find({ ...purchaseFilter, ...scope, ...(asOf ? { orderDate: { $lte: asOf } } : {}) },
     { projection: { customerId: 1, orderDate: 1, products: 1, deliveredOn: 1 } }).sort({ customerId: 1 })) {
     if (group.length && group[0].customerId !== order.customerId) { evaluate(); group = []; }
     group.push(order);

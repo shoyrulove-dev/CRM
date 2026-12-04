@@ -102,7 +102,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
       <button className="secondary-button">Lưu cấu hình chung</button>
     </form>}
     <p className="report-formula">
-      {view === "sales-rfm" ? "Chọn khách có đơn trong kỳ, rồi tính số đơn và doanh thu lũy kế đến ngày kết thúc. Ngưỡng VIP lấy theo top 10% doanh thu lũy kế, gồm các khách đồng hạng. Bảng chỉ xem trước, chưa cập nhật nhóm trên hồ sơ."
+      {view === "sales-rfm" ? "Chọn khách có đơn trong kỳ, rồi tính lũy kế đến ngày kết thúc. Ưu tiên nhóm VIP, sau đó đến Khách mới. Các nhóm còn lại dùng ngày dự kiến hết muộn nhất trong các SKU tính được. Bảng chỉ xem trước."
         : view === "sales-retention" ? "Khoảng ngày lọc theo đơn đầu tiên ghi nhận. Mỗi ô là tỷ lệ khách quay lại mua trong tháng tương ứng. Tháng chưa kết thúc để trống."
         : view === "sales-care-summary" ? `Doanh thu lấy theo đơn trong kỳ và gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Lượt chăm trong kỳ tính trên mọi kênh đơn hàng, kể cả khi đang lọc doanh thu theo kênh bán.`
         : view === "sku-cycle" ? "Chu kỳ thực tế là trung vị số ngày giữa hai đơn cùng SKU chia cho số hộp của đơn trước. Tỷ lệ tái mua chỉ tính nhóm đã đủ 90 ngày theo dõi. Chu kỳ lý thuyết lấy từ cấu hình SKU. Phiếu sức khỏe đếm theo ngày tạo phiếu và không lọc theo kênh bán."

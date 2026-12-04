@@ -8,6 +8,7 @@ import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows } from "
 import { getDatabase, hasDatabase } from "./mongodb";
 import { skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "./sales-channel-map";
+import { customerDepletionDates } from "./customer-sku-preview";
 import {
   classifyPurchases, countDailyCare, countProductPurchases, purchaseLabels, summarizePurchases,
   type CustomerReportView,
@@ -63,15 +64,22 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     }
     const ranked = [...totals.entries()].sort(([a, left], [b, right]) => right.revenue - left.revenue || a.localeCompare(b));
     const vipThreshold = ranked[Math.ceil(ranked.length / 10) - 1]?.[1].revenue ?? Infinity;
+    const depletion = await customerDepletionDates([...selected], asOf);
     return {
-      headers: ["Mã khách", "Khách hàng", "Mua gần nhất", "Số ngày từ lần mua cuối", "Số đơn lũy kế", "Doanh thu lũy kế", "Nhóm đề xuất"],
+      headers: ["Mã khách", "Khách hàng", "Mua gần nhất", "Số ngày từ lần mua cuối", "Số đơn lũy kế", "Doanh thu lũy kế", "Ngày hết muộn nhất", "Nhóm đề xuất"],
       rows: ranked.filter(([id]) => selected.has(id) && (!customer ||
         `${id} ${names.get(id) || ""}`.toLocaleLowerCase("vi").includes(customer.toLocaleLowerCase("vi"))))
         .map(([id, row]) => {
           const days = (Date.parse(asOf) - Date.parse(row.last)) / 86400000;
+          const lastDepletion = (depletion.get(id) ?? []).map(item => item.endsOn).sort().at(-1);
+          const daysSinceDepletion = lastDepletion ? (Date.parse(asOf) - Date.parse(lastDepletion)) / 86400000 : null;
           const group = row.revenue > 0 && row.revenue >= vipThreshold ? "VIP"
-            : row.count === 1 && days <= 60 ? "Khách mới" : "Chờ đánh giá theo chu kỳ SKU";
-          return [id, names.get(id) || "", row.last, days, row.count, row.revenue, group];
+            : row.count === 1 && days <= 60 ? "Khách mới"
+            : daysSinceDepletion === null ? "Chờ đánh giá theo chu kỳ SKU"
+            : daysSinceDepletion > 90 ? "Đã rời bỏ"
+            : daysSinceDepletion >= 30 ? "Nguy cơ rời bỏ"
+            : row.count >= 3 && daysSinceDepletion <= 0 ? "Trung thành" : "Đang theo dõi";
+          return [id, names.get(id) || "", row.last, days, row.count, row.revenue, lastDepletion ?? "", group];
         }),
       employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels,
     };
