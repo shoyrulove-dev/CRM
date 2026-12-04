@@ -253,10 +253,17 @@ export async function customersWhoBoughtSku(value?: string) {
   });
 }
 
+export function purchaseCountFilter(value?: string | null) {
+  if (value === "1" || value === "2") return { $eq: Number(value) };
+  if (value === "3+") return { $gte: 3 };
+  return null;
+}
+
 export async function getCustomersPage(
   input: {
     search?: string;
     sku?: string;
+    purchases?: string;
     owner?: string;
     status?: string;
     from?: string;
@@ -270,6 +277,7 @@ export async function getCustomersPage(
   const requestedPage = Number.isFinite(input.page) ? Math.max(1, Math.floor(input.page!)) : 1,
     size = Math.min(100, Math.max(1, input.size || 20));
   const [states, skuCustomers] = await Promise.all([customerCareStates(), customersWhoBoughtSku(input.sku)]);
+  const purchaseCount = purchaseCountFilter(input.purchases);
   const statusOf = (id: string) => states.get(id)?.status ?? "none";
   const applyState = (item: Customer) => ({ ...item, careStatus: statusOf(item.id), nextCare: states.get(item.id)?.nextCare ?? "" });
   const matchesStatus = (item: Customer, status: string) =>
@@ -279,6 +287,7 @@ export async function getCustomersPage(
     const filtered = customers.filter(
       (item) =>
         (!skuIds || skuIds.has(item.id)) &&
+        (!purchaseCount || (purchaseCount.$eq !== undefined ? item.orders === purchaseCount.$eq : item.orders >= 3)) &&
         (!user || ["admin", "super_admin"].includes(user.role) || item.owner === user.name) &&
         (!input.search ||
           `${item.name} ${item.phone} ${item.id}`
@@ -302,6 +311,7 @@ export async function getCustomersPage(
     };
   }
   const filter: Record<string, unknown> = {};
+  if (purchaseCount) filter.orders = purchaseCount;
   if (skuCustomers) filter.id = { $in: skuCustomers };
   if (user && !["admin", "super_admin"].includes(user.role)) filter.owner = user.name;
   else if (input.owner) filter.owner = input.owner;

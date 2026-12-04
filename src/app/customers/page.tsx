@@ -30,6 +30,7 @@ export default async function CustomersPage({
     sort?: string;
     date?: string;
     sku?: string;
+    purchases?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -48,6 +49,7 @@ export default async function CustomersPage({
       {
         search: params.q,
         sku: params.sku,
+        purchases: params.purchases,
         owner: params.owner,
         status: params.status,
         from: fromDate,
@@ -109,6 +111,10 @@ export default async function CustomersPage({
             />
           </div>
           <input className="ghost-select" name="sku" aria-label="SKU đã mua" placeholder="SKU đã mua" maxLength={120} defaultValue={params.sku} />
+          <select className="ghost-select" name="purchases" aria-label="Số đơn đã mua" defaultValue={params.purchases || ""}>
+            <option value="">Mọi số đơn mua</option>
+            <option value="1">1 đơn</option><option value="2">2 đơn</option><option value="3+">3 đơn trở lên</option>
+          </select>
           <select
             className="ghost-select"
             name="owner"
@@ -141,6 +147,7 @@ export default async function CustomersPage({
               query={{
                 q: params.q,
                 sku: params.sku,
+                purchases: params.purchases,
                 owner: params.owner,
                 status: params.status,
                 from: params.from,
