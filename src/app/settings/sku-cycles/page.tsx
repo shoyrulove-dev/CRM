@@ -5,6 +5,7 @@ import { collections, listProductCatalog } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
+import { validDay } from "@/lib/month-range";
 
 import { skuCareDefaults, skuCareSettingsId, skuCycleCollection, type SkuCycleConfig as SkuCycle } from "@/lib/sku-usage-cycle";
 const categories = ["Liệu trình dài hạn", "Dùng theo đợt", "Mỹ phẩm"];
@@ -20,19 +21,20 @@ async function saveSteps(form: FormData) {
   "use server";
   const user = await requireAdmin();
   if (!hasDatabase()) redirect("/settings/sku-cycles?steps=error#care-steps");
+  const holidays = [...new Set(String(form.get("holidays") ?? "").split(/\r?\n/).map(day => day.trim()).filter(Boolean))].sort();
   const steps = skuCareDefaults.map(({ step }) => ({
     step,
     offset: Number(String(form.get(`${step}.offset`) ?? "").trim() || NaN),
     channel: String(form.get(`${step}.channel`) ?? ""),
     purpose: String(form.get(`${step}.purpose`) ?? "").trim(),
   }));
-  if (steps.some(row => !Number.isInteger(row.offset) || Math.abs(row.offset) > 365 ||
+  if (holidays.length > 120 || holidays.some(day => !validDay(day)) || steps.some(row => !Number.isInteger(row.offset) || Math.abs(row.offset) > 365 ||
       (row.step === "B3" ? row.offset > 0 : row.offset < 0) ||
       !channels.includes(row.channel) || !row.purpose || row.purpose.length > 200))
     redirect("/settings/sku-cycles?steps=error#care-steps");
   const collection = (await getDatabase()).collection(collections.settings);
-  const previous = await collection.findOneAndUpdate({ id: skuCareSettingsId }, { $set: { steps } }, { upsert: true, returnDocument: "before" });
-  await writeAudit(user, "update", skuCareSettingsId, skuCareSettingsId, previous?.steps, steps);
+  const previous = await collection.findOneAndUpdate({ id: skuCareSettingsId }, { $set: { steps, holidays } }, { upsert: true, returnDocument: "before" });
+  await writeAudit(user, "update", skuCareSettingsId, skuCareSettingsId, { steps: previous?.steps, holidays: previous?.holidays }, { steps, holidays });
   redirect("/settings/sku-cycles?steps=saved#care-steps");
 }
 
@@ -81,6 +83,10 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
     <details className="panel list-panel" id="care-steps" open={params.steps ? true : undefined}>
       <summary className="panel-head">Kịch bản chăm sóc B1–B5</summary>
       <form action={saveSteps} className="entity-form">
+        <label>Ngày nghỉ của đội chăm sóc
+          <textarea name="holidays" rows={3} maxLength={1440} defaultValue={settings?.holidays?.join("\n")} placeholder="Mỗi dòng một ngày, ví dụ 2027-01-01" />
+        </label>
+        <p>Lịch rơi vào Chủ nhật hoặc ngày nghỉ đã nhập sẽ dời về ngày làm việc trước đó.</p>
         <p>B1–B2 tính từ ngày giao dự kiến. B3–B5 tính từ ngày dự kiến dùng hết. Số âm là số ngày nhắc trước.</p>
         {steps.map(row => <fieldset key={row.step}><legend>{row.step}</legend>
           <label>Số ngày<input name={`${row.step}.offset`} type="number" min={row.step === "B3" ? -365 : 0}
@@ -89,7 +95,7 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
           <label>Nội dung<input name={`${row.step}.purpose`} defaultValue={row.purpose} maxLength={200} required /></label>
         </fieldset>)}
         {params.steps === "saved" && <p role="status">Đã lưu kịch bản xem trước.</p>}
-        {params.steps === "error" && <p role="alert">Kiểm tra số ngày, kênh và nội dung từng bước.</p>}
+        {params.steps === "error" && <p role="alert">Kiểm tra ngày nghỉ, số ngày, kênh và nội dung từng bước.</p>}
         <div><button className="primary-button">Lưu kịch bản</button></div>
       </form>
     </details>

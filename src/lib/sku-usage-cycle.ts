@@ -33,9 +33,13 @@ export const skuCareDefaults = [
 ];
 export const skuCareSettingsId = "sku_care_steps";
 
-export function previewSkuCare(input: { lastOrder: string; endsOn: string; firstPurchase: boolean; longTerm: boolean }, steps = skuCareDefaults) {
+export function previewSkuCare(input: { lastOrder: string; endsOn: string; firstPurchase: boolean; longTerm: boolean }, steps = skuCareDefaults, holidays: string[] = []) {
   const delivery = addDays(input.lastOrder, 3);
-  const businessDay = (day: string) => new Date(day).getUTCDay() === 0 ? addDays(day, -1) : day;
+  const daysOff = new Set(holidays);
+  const businessDay = (day: string) => {
+    while (new Date(day).getUTCDay() === 0 || daysOff.has(day)) day = addDays(day, -1);
+    return day;
+  };
   return steps.filter(step => (step.step !== "B1" || input.firstPurchase) && (step.step !== "B2" || input.longTerm))
     .map(step => ({ ...step, day: businessDay(addDays(step.step === "B1" || step.step === "B2" ? delivery : input.endsOn, step.offset)) }));
 }
