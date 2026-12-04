@@ -4,7 +4,7 @@ import { loadPurchaseHistory } from "./purchase-history";
 import { getReportData } from "./data-store";
 import { canSeeAll, type SessionUser } from "./session";
 import { reportDay, reportInRange } from "./report-filters";
-import { attributeOrders, ltv12Rows, skuCycleRows } from "./advanced-customer-reports";
+import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows } from "./advanced-customer-reports";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
 import {
@@ -33,12 +33,48 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   }
 
   const { orders: sourceOrders, customers, activities } = await getReportData(user, {
-    sections: ["orders", "customers", ...(view === "sales-attribution" ? ["activities" as const] : [])], purchaseReport: true,
+    sections: ["orders", "customers", ...(view === "sales-attribution" || view === "sales-care-summary" ? ["activities" as const] : [])], purchaseReport: true,
   });
   const orders = effectiveReportOrders(sourceOrders);
   const channels = [...new Set([...orders.map(order => order.channel), channel || ""].filter(Boolean))].sort();
   const channelMatches = (order: { channel: string }) => !channel || order.channel === channel;
   const names = new Map(customers.map(item => [item.id, item.name]));
+  if (view === "sales-retention") {
+    const asOf = reportDay(new Date().toISOString());
+    const history = await loadPurchaseHistory(orders.map(order => order.customerId));
+    const needle = product.toLocaleLowerCase("vi");
+    return {
+      headers: ["Tháng mua đầu", "Số khách", ...Array.from({ length: 12 }, (_, i) => `Tháng +${i + 1} (%)`)],
+      rows: monthlyRetentionRows(orders, history, order => inRange(order.orderDate) && channelMatches(order) &&
+        (!owner || order.owner === owner) && (!needle || order.products?.some(line => `${line.sku} ${line.name}`.toLocaleLowerCase("vi").includes(needle))) &&
+        (!customer || `${order.customerId} ${names.get(order.customerId) || ""}`.toLocaleLowerCase("vi").includes(customer.toLocaleLowerCase("vi"))), asOf),
+      employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels,
+    };
+  }
+  if (view === "sales-care-summary") {
+    const groups = new Map<string, { employee: string; channel: string; visits: number; orders: number; revenue: number }>();
+    const group = (employee: string, channel: string) => {
+      const key = JSON.stringify([employee, channel]);
+      const row = groups.get(key) ?? { employee, channel, visits: 0, orders: 0, revenue: 0 };
+      groups.set(key, row);
+      return row;
+    };
+    for (const activity of activities) {
+      if (inRange(activity.occurredAt) && (!owner || activity.employee === owner)) group(activity.employee, activity.channel).visits++;
+    }
+    for (const { order, activity } of attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities)) {
+      if (owner && activity.employee !== owner) continue;
+      const row = group(activity.employee, activity.channel);
+      row.orders++;
+      row.revenue += order.total;
+    }
+    return {
+      headers: ["Nhân viên chăm sóc", "Kênh chăm sóc", "Lượt chăm trong kỳ", "Đơn được gắn", "Doanh thu được gắn", "Doanh thu / lượt chăm trong kỳ"],
+      rows: [...groups.values()].sort((a, b) => b.revenue - a.revenue || a.employee.localeCompare(b.employee, "vi"))
+        .map(row => [row.employee, row.channel, row.visits, row.orders, row.revenue, row.visits ? Math.round(row.revenue / row.visits) : ""]),
+      employees: [...new Set(activities.map(row => row.employee).filter(Boolean))].sort(), channels,
+    };
+  }
   if (view === "sku-cycle" || view === "sales-ltv12" || view === "sales-attribution") {
     const asOf = [reportDay(new Date().toISOString()), to].sort()[0];
     const matches = (order: typeof orders[number]) => inRange(order.orderDate) && channelMatches(order) && (!owner || order.owner === owner);

@@ -54,7 +54,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
       <input type="hidden" name="view" value={view} />
       <label>Từ ngày<input name="from" type="date" defaultValue={from} required /></label>
       <label>Đến ngày<input name="to" type="date" defaultValue={to} required /></label>
-      {manager && <label>{view === "care-days" || view === "sales-attribution" ? "Nhân viên chăm sóc" : "Phụ trách CRM"}
+      {manager && <label>{view === "care-days" || view === "sales-attribution" || view === "sales-care-summary" ? "Nhân viên chăm sóc" : "Phụ trách CRM"}
         <select name="owner" defaultValue={filters.owner}>
           <option value="">Tất cả nhân viên</option>
           {report.employees.map(name => <option key={name}>{name}</option>)}
@@ -66,7 +66,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
       {view === "sales-review" && <label>Nhóm theo
         <select name="unit" defaultValue={filters.unit}>{Object.entries(reviewPeriods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
       </label>}
-      {!legacySales && view !== "care-days" && <>
+      {!legacySales && view !== "care-days" && view !== "sales-care-summary" && <>
         <label>Khách hàng<input name="customer" placeholder="Tên hoặc mã khách" defaultValue={filters.customer} maxLength={100} /></label>
         <label>Sản phẩm<input name="product" placeholder="Tên hoặc SKU" defaultValue={filters.product} maxLength={100} /></label>
       </>}
@@ -74,7 +74,9 @@ export default async function CustomerInsightsPage({ searchParams }: {
       <a className="secondary-button" href={`/api/reports/export?${exportQuery}`}>Xuất Excel</a>
     </form>
     <p className="report-formula">
-      {view === "sku-cycle" ? "Chu kỳ thực tế là trung vị số ngày giữa hai đơn cùng SKU chia cho số hộp của đơn trước. Tỷ lệ tái mua chỉ tính nhóm đã đủ 90 ngày theo dõi. Chu kỳ lý thuyết lấy từ cấu hình SKU."
+      {view === "sales-retention" ? "Khoảng ngày lọc theo đơn đầu tiên ghi nhận. Mỗi ô là tỷ lệ khách quay lại mua trong tháng tương ứng. Tháng chưa kết thúc để trống."
+        : view === "sales-care-summary" ? "Doanh thu lấy theo đơn trong kỳ và gắn với lượt liên lạc thành công gần nhất trong 7 ngày trước đơn. Lượt chăm trong kỳ tính trên mọi kênh đơn hàng, kể cả khi đang lọc doanh thu theo kênh bán."
+        : view === "sku-cycle" ? "Chu kỳ thực tế là trung vị số ngày giữa hai đơn cùng SKU chia cho số hộp của đơn trước. Tỷ lệ tái mua chỉ tính nhóm đã đủ 90 ngày theo dõi. Chu kỳ lý thuyết lấy từ cấu hình SKU."
         : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Một đơn đầu có nhiều SKU có thể thuộc nhiều nhóm."
         : view === "sales-attribution" ? "Mỗi đơn được gắn với lượt liên lạc thành công gần nhất trong 7 ngày trước đơn. Đơn cũ chỉ có ngày sẽ xét từ ngày trước đó. Doanh thu này theo nhân viên chăm sóc."
         : sales ? "Tính theo đơn CRM và các đợt lịch sử mua đã duyệt. Tỷ lệ khách mua lần đầu tính trên khách có đơn trong kỳ. Một khách có thể mua lần đầu rồi mua lại trong cùng kỳ."

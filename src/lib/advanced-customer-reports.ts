@@ -107,3 +107,31 @@ export function attributeOrders(orders: SalesOrder[], activities: CareActivity[]
     return activity ? [{ order, activity }] : [];
   });
 }
+
+export function monthlyRetentionRows(orders: SalesOrder[], history: Map<string, PurchaseBaseline>, include: (order: SalesOrder) => boolean, asOf: string) {
+  const monthIndex = (day: string) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
+  const buyers = new Map<string, SalesOrder[]>();
+  for (const order of orders) {
+    const day = reportDay(order.orderDate);
+    if (order.status !== "Mua hàng" || !order.customerId || !day || day > asOf) continue;
+    const list = buyers.get(order.customerId) ?? [];
+    list.push(order);
+    buyers.set(order.customerId, list);
+  }
+  const cohorts = new Map<string, { total: number; months: number[] }>();
+  for (const [id, list] of buyers) {
+    list.sort((a, b) => a.orderDate.localeCompare(b.orderDate) || a.code.localeCompare(b.code, undefined, { numeric: true }));
+    const first = list[0], day = reportDay(first.orderDate);
+    if (!include(first) || first.purchaseType === "Mua lại" || (history.get(id)?.day || day) < day) continue;
+    const month = day.slice(0, 7);
+    const row = cohorts.get(month) ?? { total: 0, months: Array<number>(12).fill(0) };
+    row.total++;
+    for (const offset of new Set(list.map(order => monthIndex(reportDay(order.orderDate)) - monthIndex(day)))) {
+      if (offset >= 1 && offset <= 12) row.months[offset - 1]++;
+    }
+    cohorts.set(month, row);
+  }
+  return [...cohorts.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([month, row]) =>
+    [month, row.total, ...row.months.map((count, index) =>
+      monthIndex(month) + index + 1 < monthIndex(asOf) ? Number((100 * count / row.total).toFixed(2)) : "")]);
+}
