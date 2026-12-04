@@ -57,37 +57,52 @@ function summarizeSkuPurchases(orders: (SalesOrder & { _id: unknown })[], config
   return [...bySku];
 }
 
-export async function customersBySkuDepletion(window?: string | null, selectedSku?: string | null) {
-  if (!window || !["7", "14", "30", "past"].includes(window)) return null;
-  if (!hasDatabase()) return [];
+async function customerDepletionDates(ids?: string[]) {
+  const result = new Map<string, { sku: string; endsOn: string }[]>();
+  if (!hasDatabase() || ids?.length === 0) return result;
   const db = await getDatabase();
+  const scope = ids ? { customerId: { $in: ids } } : {};
   const configs = await db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray();
   const configured = new Map(configs.map(config => [config._id, config]));
   const stock = new Map<string, StockReport>();
-  for await (const report of db.collection<StockReport>(stockReportsCollection).find().sort({ recordedAt: 1, _id: 1 })) {
+  for await (const report of db.collection<StockReport>(stockReportsCollection).find(scope).sort({ recordedAt: 1, _id: 1 })) {
     stock.set(JSON.stringify([report.customerId, report.sku]), report);
   }
-  if (!configs.length && !stock.size) return [];
-  const now = new Date(), today = reportDay(now.toISOString());
-  const end = window === "past" ? today : reportDay(new Date(now.getTime() + Number(window) * 86400000).toISOString());
-  const skuFilter = selectedSku?.trim().toUpperCase();
-  const candidates: string[] = [];
+  if (!configs.length && !stock.size) return result;
   let group: (SalesOrder & { _id: unknown })[] = [];
   const evaluate = () => {
     if (!group.length || !group[0].customerId) return;
     const id = group[0].customerId;
-    const matches = summarizeSkuPurchases(group, configured).some(([sku, row]) => {
-      if (skuFilter && sku !== skuFilter) return false;
+    const dates = summarizeSkuPurchases(group, configured).flatMap(([sku, row]) => {
       const cycle = skuUsageCycle(row.purchases, stock.get(JSON.stringify([id, sku])));
-      return !!cycle && (window === "past" ? cycle.endsOn < today : cycle.endsOn >= today && cycle.endsOn <= end);
+      return cycle ? [{ sku, endsOn: cycle.endsOn }] : [];
     });
-    if (matches) candidates.push(id);
+    if (dates.length) result.set(id, dates);
   };
-  for await (const order of db.collection<SalesOrder>("orders").find(purchaseFilter,
+  for await (const order of db.collection<SalesOrder>("orders").find({ ...purchaseFilter, ...scope },
     { projection: { customerId: 1, orderDate: 1, products: 1 } }).sort({ customerId: 1 })) {
     if (group.length && group[0].customerId !== order.customerId) { evaluate(); group = []; }
     group.push(order);
   }
   evaluate();
-  return candidates;
+  return result;
+}
+
+export async function customersBySkuDepletion(window?: string | null, selectedSku?: string | null) {
+  if (!window || !["7", "14", "30", "past"].includes(window)) return null;
+  const now = new Date(), today = reportDay(now.toISOString());
+  const end = window === "past" ? today : reportDay(new Date(now.getTime() + Number(window) * 86400000).toISOString());
+  const skuFilter = selectedSku?.trim().toUpperCase();
+  return [...await customerDepletionDates()].filter(([, dates]) => dates.some(({ sku, endsOn }) =>
+    (!skuFilter || sku === skuFilter) && (window === "past" ? endsOn < today : endsOn >= today && endsOn <= end)))
+    .map(([id]) => id);
+}
+
+export async function customerActiveSkuSummary(ids: string[]) {
+  const today = reportDay(new Date().toISOString());
+  return new Map([...await customerDepletionDates(ids)].flatMap(([id, dates]) => {
+    const active = dates.filter(row => row.endsOn >= today)
+      .sort((a, b) => a.endsOn.localeCompare(b.endsOn) || a.sku.localeCompare(b.sku));
+    return active.length ? [[id, { activeSkus: active.map(row => row.sku).join(", "), nextDepletion: active[0].endsOn }] as const] : [];
+  }));
 }
