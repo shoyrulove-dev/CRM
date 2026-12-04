@@ -42,6 +42,35 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   const channels = [...new Set([...orders.map(order => order.channel), channel || ""].filter(Boolean))].sort();
   const channelMatches = (order: { channel: string }) => !channel || order.channel === channel;
   const names = new Map(customers.map(item => [item.id, item.name]));
+  if (view === "sales-rfm") {
+    const asOf = [reportDay(new Date().toISOString()), to].sort()[0];
+    const totals = new Map<string, { last: string; count: number; revenue: number }>();
+    const selected = new Set<string>();
+    for (const order of orders) {
+      const day = reportDay(order.orderDate);
+      if (!order.customerId || order.status !== "Mua hàng" || !day || day > asOf) continue;
+      const row = totals.get(order.customerId) ?? { last: day, count: 0, revenue: 0 };
+      if (day > row.last) row.last = day;
+      row.count++;
+      row.revenue += order.total;
+      totals.set(order.customerId, row);
+      if (inRange(day) && channelMatches(order) && (!owner || order.owner === owner)) selected.add(order.customerId);
+    }
+    const ranked = [...totals.entries()].sort(([a, left], [b, right]) => right.revenue - left.revenue || a.localeCompare(b));
+    const vipThreshold = ranked[Math.ceil(ranked.length / 10) - 1]?.[1].revenue ?? Infinity;
+    return {
+      headers: ["Mã khách", "Khách hàng", "Mua gần nhất", "Số ngày từ lần mua cuối", "Số đơn lũy kế", "Doanh thu lũy kế", "Nhóm đề xuất"],
+      rows: ranked.filter(([id]) => selected.has(id) && (!customer ||
+        `${id} ${names.get(id) || ""}`.toLocaleLowerCase("vi").includes(customer.toLocaleLowerCase("vi"))))
+        .map(([id, row]) => {
+          const days = (Date.parse(asOf) - Date.parse(row.last)) / 86400000;
+          const group = row.revenue > 0 && row.revenue >= vipThreshold ? "VIP"
+            : row.count === 1 && days <= 60 ? "Khách mới" : "Chờ đánh giá theo chu kỳ SKU";
+          return [id, names.get(id) || "", row.last, days, row.count, row.revenue, group];
+        }),
+      employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels,
+    };
+  }
   const sources = new Map<string, string>();
   if (view === "sales-retention" || view === "sales-ltv12") {
     for (const customer of customers) if (customer.acquisitionSource) sources.set(customer.id, customer.acquisitionSource);

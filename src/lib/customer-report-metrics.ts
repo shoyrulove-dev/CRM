@@ -11,6 +11,7 @@ export const customerReportViews = {
   "sales-attribution": "Doanh thu gắn với lượt chăm sóc",
   "sales-care-summary": "Doanh thu chăm sóc theo kênh và nhân viên",
   "sales-retention": "Giữ chân khách theo tháng mua đầu",
+  "sales-rfm": "Xem trước phân nhóm RFM",
   "sales-review": "Đối chiếu mua lại (tạm tính)",
   "sales-orders": "Chi tiết đơn đối chiếu",
 } as const;
