@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { collections } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { canSeeAll, hasPermission } from "@/lib/session";
+import { reportDay } from "@/lib/report-filters";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user || user.mustChangePassword || (!hasPermission(user, "care") && !hasPermission(user, "tickets")))
@@ -35,6 +36,36 @@ export async function GET() {
     id: `health:${item.id}`, customer: item.id, purpose: "Có phiếu liên quan sức khỏe",
     dueAt: item.createdAt, category: "Sức khỏe", href: "/tickets",
   }));
+  const day = reportDay(now.toISOString());
+  const reviewAt = new Date(`${day}T17:00:00+07:00`);
+  if (canSeeAll(user) && hasPermission(user, "care") && now >= reviewAt && reviewAt.getUTCDay() !== 0) {
+    const start = new Date(`${day}T00:00:00+07:00`).toISOString();
+    const end = new Date(Date.parse(start) + 86_400_000).toISOString();
+    const [due, employees, activeNames] = await Promise.all([
+      db.collection(collections.careTasks).aggregate<{ _id: string | null; count: number }>([
+        { $match: { status: { $in: ["due", "overdue"] }, $or: [{ dueAt: day }, { dueAt: { $gte: start, $lt: end, $regex: /T/ } }] } },
+        { $group: { _id: "$owner", count: { $sum: 1 } } },
+      ]).toArray(),
+      db.collection(collections.careActivities).distinct("employee", {
+        $or: [{ occurredAt: day }, { occurredAt: { $gte: start, $lte: now.toISOString(), $regex: /T/ } }],
+      }),
+      db.collection(collections.users).distinct("name", { active: true, archivedAt: { $exists: false } }),
+    ]);
+    const recorded = new Set(employees);
+    const active = new Set(activeNames);
+    const missing = due.filter(row => row._id && active.has(row._id) && !recorded.has(row._id));
+    const unassigned = due.filter(row => !row._id || row._id === "Chưa phân công").reduce((sum, row) => sum + row.count, 0);
+    if (missing.length) alerts.push({
+      id: `care-review:${day}:missing-logs`, customer: "Kiểm tra nhật ký chăm sóc",
+      purpose: missing.map(row => `${row._id} (${row.count} lịch)`).join(", ") + " chưa ghi nhật ký hôm nay.",
+      dueAt: reviewAt.toISOString(), category: "Quản lý", href: `/care?date=${day}`,
+    });
+    if (unassigned) alerts.push({
+      id: `care-review:${day}:unassigned`, customer: "Lịch chưa phân công",
+      purpose: `Có ${unassigned} lịch đến hạn hôm nay chưa có người phụ trách.`,
+      dueAt: reviewAt.toISOString(), category: "Quản lý", href: `/care?date=${day}&owner=${encodeURIComponent("Chưa phân công")}`,
+    });
+  }
   const reads = new Set(
     (
       await db
