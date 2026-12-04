@@ -135,6 +135,7 @@ export async function runScheduler() {
         const due = new Date(`${order.orderDate}T09:00:00+07:00`);
         due.setUTCDate(due.getUTCDate() + rule.offset);
         if (automation.activeFrom && due.toISOString() < automation.activeFrom) continue;
+        if (customer.careResumedAt && due.toISOString() < customer.careResumedAt) continue;
         const id = `AUTO-${order.id}-${rule.offset}-${rule.purpose.slice(0, 8).replace(/\s/g, "")}`;
         if (customizedTasks.has(id)) continue;
         if (repeatSameSku && rule.offset === 7 && /khảo sát|hỏi thăm/i.test(rule.purpose)) {

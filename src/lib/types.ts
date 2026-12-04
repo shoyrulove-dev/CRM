@@ -31,6 +31,7 @@ export interface Customer {
   rfmGroup?: string;
   doNotContact?: boolean;
   carePausedReason?: string;
+  careResumedAt?: string;
   acquisitionSource?: import("./customer-acquisition").AcquisitionSource;
   haravanId?: string;
   haravanSource?: import("./haravan-customer-reconciliation").HaravanCustomerSource;

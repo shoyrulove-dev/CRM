@@ -58,6 +58,24 @@ async function pauseCustomerCare(id: string, form: FormData) {
   redirect(`${url}?contact=paused#contact-preference`);
 }
 
+async function resumeCustomerCare(id: string, form: FormData) {
+  "use server";
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !hasPermission(user, "customers") || !hasPermission(user, "care") || !hasDatabase()) notFound();
+  const reason = String(form.get("reason") || "").trim();
+  const url = `/customers/${encodeURIComponent(id)}`;
+  if (reason.length < 3 || reason.length > 500) redirect(`${url}?contact=resume-invalid#contact-preference`);
+  const customers = (await getDatabase()).collection(collections.customers);
+  const previous = await customers.findOneAndUpdate(
+    { id, ...(canSeeAll(user) ? {} : { owner: user.name }), carePausedReason: { $type: "string", $ne: "" } },
+    { $unset: { carePausedReason: "" }, $set: { careResumedAt: new Date().toISOString() } },
+    { returnDocument: "before", projection: { carePausedReason: 1 } },
+  );
+  if (!previous) notFound();
+  await writeAudit(user, "resume", "customer_care", id, { reason: previous.carePausedReason }, { reason });
+  redirect(`${url}?contact=resumed#contact-preference`);
+}
+
 async function saveContactPreference(id: string, form: FormData) {
   "use server";
   const user = await getCurrentUser();
@@ -245,6 +263,8 @@ export default async function CustomerProfilePage({
             {query.contact === "saved" && <p role="status">Đã lưu tùy chọn liên hệ.</p>}
             {customer.carePausedReason && <p>Đã ngưng chăm sóc · {customer.carePausedReason}</p>}
             {query.contact === "invalid" && <p role="alert">Cần đúng 1 đơn mua, ít nhất 5 lượt không liên lạc được và lý do từ 3 đến 500 ký tự.</p>}
+            {query.contact === "resumed" && <p role="status">Đã tiếp tục chăm sóc. Lịch đã ngưng vẫn được lưu trong hồ sơ.</p>}
+            {query.contact === "resume-invalid" && <p role="alert">Nhập lý do tiếp tục chăm sóc từ 3 đến 500 ký tự.</p>}
           </div>
           {hasPermission(user, "care") && !user?.mustChangePassword && <form action={saveContactPreference.bind(null, id)}>
             <label className="check-label"><input type="checkbox" name="doNotContact" defaultChecked={customer.doNotContact} /> Không muốn được liên hệ</label>
@@ -254,6 +274,11 @@ export default async function CustomerProfilePage({
             <form action={pauseCustomerCare.bind(null, id)}>
               <label>Lý do ngưng chăm sóc <input name="reason" required minLength={3} maxLength={500} /></label>
               <button className="secondary-button">Ngưng chăm sóc</button>
+            </form>}
+          {customer.carePausedReason && hasPermission(user, "care") && !user?.mustChangePassword &&
+            <form action={resumeCustomerCare.bind(null, id)}>
+              <label>Lý do tiếp tục chăm sóc <input name="reason" required minLength={3} maxLength={500} /></label>
+              <button className="secondary-button">Tiếp tục chăm sóc</button>
             </form>}
         </div>
       </section>
