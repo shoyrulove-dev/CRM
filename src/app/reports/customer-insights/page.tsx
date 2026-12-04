@@ -4,11 +4,28 @@ import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportPeriod } from "@/lib/report-filters";
 import { customerReportViews, isCustomerReportView } from "@/lib/customer-report-metrics";
-import { getCustomerReport, reviewPeriods } from "@/lib/customer-report-data";
+import { attributionSettingsId, getCustomerReport, reviewPeriods } from "@/lib/customer-report-data";
+import { collections } from "@/lib/data-store";
+import { getDatabase, hasDatabase } from "@/lib/mongodb";
+import { writeAudit } from "@/lib/audit";
+import { revalidatePath } from "next/cache";
 import { Pagination } from "@/components/pagination";
 
 export const dynamic = "force-dynamic";
 const pathname = "/reports/customer-insights";
+
+async function saveAttributionDays(form: FormData) {
+  "use server";
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !canSeeAll(user) || !hasPermission(user, "reports") || !hasDatabase()) return;
+  const days = Number(form.get("days"));
+  if (!Number.isInteger(days) || days < 1 || days > 90) return;
+  const settings = (await getDatabase()).collection(collections.settings);
+  const previous = await settings.findOneAndUpdate({ id: attributionSettingsId },
+    { $set: { days } }, { upsert: true, returnDocument: "before" });
+  if ((previous?.days ?? 7) !== days) await writeAudit(user, "update", "settings", attributionSettingsId, { days: previous?.days ?? 7 }, { days });
+  revalidatePath(pathname);
+}
 
 export default async function CustomerInsightsPage({ searchParams }: {
   searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string }>;
@@ -78,13 +95,19 @@ export default async function CustomerInsightsPage({ searchParams }: {
       <button className="secondary-button">Xem báo cáo</button>
       <a className="secondary-button" href={`/api/reports/export?${exportQuery}`}>Xuất Excel</a>
     </form>
+    {manager && !user.mustChangePassword && report.attributionDays !== undefined && <form className="panel report-filter" action={saveAttributionDays}>
+      <label>Số ngày xét lượt chăm trước đơn
+        <input type="number" name="days" min="1" max="90" step="1" defaultValue={report.attributionDays} required />
+      </label>
+      <button className="secondary-button">Lưu cấu hình chung</button>
+    </form>}
     <p className="report-formula">
       {view === "sales-rfm" ? "Chọn khách có đơn trong kỳ, rồi tính số đơn và doanh thu lũy kế đến ngày kết thúc. Ngưỡng VIP lấy theo top 10% doanh thu lũy kế, gồm các khách đồng hạng. Bảng chỉ xem trước, chưa cập nhật nhóm trên hồ sơ."
         : view === "sales-retention" ? "Khoảng ngày lọc theo đơn đầu tiên ghi nhận. Mỗi ô là tỷ lệ khách quay lại mua trong tháng tương ứng. Tháng chưa kết thúc để trống."
-        : view === "sales-care-summary" ? "Doanh thu lấy theo đơn trong kỳ và gắn với lượt liên lạc thành công gần nhất trong 7 ngày trước đơn. Lượt chăm trong kỳ tính trên mọi kênh đơn hàng, kể cả khi đang lọc doanh thu theo kênh bán."
+        : view === "sales-care-summary" ? `Doanh thu lấy theo đơn trong kỳ và gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Lượt chăm trong kỳ tính trên mọi kênh đơn hàng, kể cả khi đang lọc doanh thu theo kênh bán.`
         : view === "sku-cycle" ? "Chu kỳ thực tế là trung vị số ngày giữa hai đơn cùng SKU chia cho số hộp của đơn trước. Tỷ lệ tái mua chỉ tính nhóm đã đủ 90 ngày theo dõi. Chu kỳ lý thuyết lấy từ cấu hình SKU. Phiếu sức khỏe đếm theo ngày tạo phiếu và không lọc theo kênh bán."
         : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Một đơn đầu có nhiều SKU có thể thuộc nhiều nhóm."
-        : view === "sales-attribution" ? "Mỗi đơn được gắn với lượt liên lạc thành công gần nhất trong 7 ngày trước đơn. Đơn cũ chỉ có ngày sẽ xét từ ngày trước đó. Doanh thu này theo nhân viên chăm sóc."
+        : view === "sales-attribution" ? `Mỗi đơn được gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Đơn cũ chỉ có ngày sẽ xét từ ngày trước đó. Doanh thu này theo nhân viên chăm sóc.`
         : sales ? "Tính theo đơn CRM và các đợt lịch sử mua đã duyệt. Tỷ lệ khách mua lần đầu tính trên khách có đơn trong kỳ. Một khách có thể mua lần đầu rồi mua lại trong cùng kỳ."
         : view === "care-days" ? "Mỗi khách chỉ tính một lần mỗi ngày theo giờ Việt Nam. Lượt chăm sóc tính theo số nhật ký đã ghi."
           : "Mỗi đơn mua có SKU được tính một lần cho khách và sản phẩm đó. Các dòng thiếu SKU, đơn hủy và đơn trả hàng được loại khỏi báo cáo."}
