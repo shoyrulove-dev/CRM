@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isInternalOrAdminRequest } from "@/lib/internal-auth";
 import { runScheduler } from "@/lib/scheduler";
+import { sendHealthAlertDigest } from "@/lib/health-alert-digest";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,10 @@ export async function POST(request: NextRequest) {
   if (!(await isInternalOrAdminRequest(request)))
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
-    const result = await runScheduler();
+    const [result] = await Promise.all([
+      runScheduler(),
+      sendHealthAlertDigest().catch(() => console.error("Health digest delivery failed")),
+    ]);
     return NextResponse.json({
       ok: true,
       ...result,
