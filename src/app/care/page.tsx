@@ -107,6 +107,9 @@ export default async function CarePage({
               <option value="">Tất cả</option>{cleanup.segments.map(segment => <option key={segment}>{segment}</option>)}
             </select></label>
             <button className="secondary-button">Áp dụng bộ lọc</button>
+            <a className="secondary-button" href={`/api/care/cleanup-preview?${new URLSearchParams({
+              owner: params.cleanupOwner || "", segment: params.cleanupSegment || "",
+            })}`}>Xuất Excel đề xuất</a>
           </form>
           <div className="table-wrap"><table><tbody>
             <tr><th scope="row">Giữ nguyên · quá hạn tối đa 30 ngày</th><td>{cleanup.counts.keep}</td></tr>
