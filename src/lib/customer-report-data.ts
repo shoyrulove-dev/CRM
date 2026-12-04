@@ -7,6 +7,7 @@ import { reportDay, reportInRange } from "./report-filters";
 import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows } from "./advanced-customer-reports";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
+import { loadSalesChannels, salesChannelLabel } from "./sales-channel-map";
 import {
   classifyPurchases, countDailyCare, countProductPurchases, purchaseLabels, summarizePurchases,
   type CustomerReportView,
@@ -14,7 +15,7 @@ import {
 
 export const reviewPeriods = { day: "Ngày", month: "Tháng", quarter: "Quý", year: "Năm" } as const;
 export type CustomerReportFilters = {
-  from: string; to: string; owner: string; customer: string; product: string; unit: string; channel?: string;
+  from: string; to: string; owner: string; customer: string; product: string; unit: string; channel?: string; source?: string;
 };
 
 export async function getCustomerReport(view: CustomerReportView, filters: CustomerReportFilters, user: SessionUser) {
@@ -39,16 +40,27 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   const channels = [...new Set([...orders.map(order => order.channel), channel || ""].filter(Boolean))].sort();
   const channelMatches = (order: { channel: string }) => !channel || order.channel === channel;
   const names = new Map(customers.map(item => [item.id, item.name]));
+  const sources = new Map<string, string>();
+  if (view === "sales-retention" || view === "sales-ltv12") {
+    for (const customer of customers) if (customer.acquisitionSource) sources.set(customer.id, customer.acquisitionSource);
+    const labels = await loadSalesChannels();
+    const firstOrders = sourceOrders.filter(order => order.haravanId && order.customerId && reportDay(order.orderDate) &&
+      order.status === "Mua hàng" && order.deliveryState !== "returned")
+      .sort((a, b) => a.orderDate.localeCompare(b.orderDate) || a.code.localeCompare(b.code, undefined, { numeric: true }));
+    for (const order of firstOrders) if (!sources.has(order.customerId)) sources.set(order.customerId, salesChannelLabel(labels, order.channel));
+  }
+  const sourceOptions = [...new Set([...sources.values(), "Chưa có dữ liệu", filters.source || ""].filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
+  const sourceMatches = (id: string) => !filters.source || (sources.get(id) ?? "Chưa có dữ liệu") === filters.source;
   if (view === "sales-retention") {
     const asOf = reportDay(new Date().toISOString());
     const history = await loadPurchaseHistory(orders.map(order => order.customerId));
     const needle = product.toLocaleLowerCase("vi");
     return {
       headers: ["Tháng mua đầu", "Số khách", ...Array.from({ length: 12 }, (_, i) => `Tháng +${i + 1} (%)`)],
-      rows: monthlyRetentionRows(orders, history, order => inRange(order.orderDate) && channelMatches(order) &&
+      rows: monthlyRetentionRows(orders, history, order => inRange(order.orderDate) && channelMatches(order) && sourceMatches(order.customerId) &&
         (!owner || order.owner === owner) && (!needle || order.products?.some(line => `${line.sku} ${line.name}`.toLocaleLowerCase("vi").includes(needle))) &&
         (!customer || `${order.customerId} ${names.get(order.customerId) || ""}`.toLocaleLowerCase("vi").includes(customer.toLocaleLowerCase("vi"))), asOf),
-      employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels,
+      employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels, sourceOptions,
     };
   }
   if (view === "sales-care-summary") {
@@ -96,12 +108,12 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       return skuCycleRows(orders, new Map(configs.map(row => [row._id, row.daysPerBox])),
         order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
     })() : ltv12Rows(orders, await loadPurchaseHistory(orders.map(order => order.customerId)),
-      order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
+      order => matches(order) && sourceMatches(order.customerId) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
     return {
       headers: view === "sku-cycle" ? ["SKU", "Sản phẩm", "Khách mua", "Doanh thu theo dòng", "Khách đủ 90 ngày", "Tái mua cùng SKU (%)",
         "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết"]
         : ["SKU đơn đầu", "Sản phẩm", "Khách đủ 12 tháng", "Khách chưa đủ 12 tháng", "Doanh thu 12 tháng", "LTV trung bình"],
-      rows: rows.filter(row => includesText(row.slice(0, 2), product)), employees, channels,
+      rows: rows.filter(row => includesText(row.slice(0, 2), product)), employees, channels, sourceOptions,
     };
   }
   if (view === "sales-review" || view === "sales-orders") {

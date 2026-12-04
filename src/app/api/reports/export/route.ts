@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
     const { headers, rows } = await getCustomerReport(template, {
       from: period.from, to: period.to, owner: owner || "",
       channel: channel || "",
+      source: (p.get("source") || "").slice(0, 160),
       customer: (p.get("customer") || "").trim().slice(0, 100),
       product: (p.get("product") || "").trim().slice(0, 100),
       unit: Object.hasOwn(reviewPeriods, unit) ? unit : "month",

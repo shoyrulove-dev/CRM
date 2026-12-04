@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 const pathname = "/reports/customer-insights";
 
 export default async function CustomerInsightsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string }>;
+  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, "reports")) redirect("/");
@@ -27,6 +27,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
   const filters = {
     from, to, owner: manager ? params.owner || "" : "",
     channel: params.channel || "",
+    source: view === "sales-retention" || view === "sales-ltv12" ? (params.source || "").slice(0, 160) : "",
     customer: legacySales || view === "care-days" ? "" : (params.customer || "").trim().slice(0, 100),
     product: legacySales || view === "care-days" ? "" : (params.product || "").trim().slice(0, 100),
     unit: params.unit && Object.hasOwn(reviewPeriods, params.unit) ? params.unit : "month",
@@ -65,6 +66,10 @@ export default async function CustomerInsightsPage({ searchParams }: {
       </select></label> : <input type="hidden" name="channel" value={filters.channel} />}
       {view === "sales-review" && <label>Nhóm theo
         <select name="unit" defaultValue={filters.unit}>{Object.entries(reviewPeriods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+      </label>}
+      {(view === "sales-retention" || view === "sales-ltv12") && <label>Nguồn khách
+        <select name="source" defaultValue={filters.source}><option value="">Tất cả nguồn</option>
+          {report.sourceOptions?.map(source => <option key={source}>{source}</option>)}</select>
       </label>}
       {!legacySales && view !== "care-days" && view !== "sales-care-summary" && <>
         <label>Khách hàng<input name="customer" placeholder="Tên hoặc mã khách" defaultValue={filters.customer} maxLength={100} /></label>
