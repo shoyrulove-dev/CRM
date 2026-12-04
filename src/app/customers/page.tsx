@@ -34,6 +34,7 @@ export default async function CustomersPage({
     date?: string;
     sku?: string;
     purchases?: string;
+    rfm?: string;
     depletion?: string;
   }>;
 }) {
@@ -55,6 +56,7 @@ export default async function CustomersPage({
         sku: ["7", "14", "30", "past"].includes(params.depletion || "") ? undefined : params.sku,
         depletionCustomers: await customersBySkuDepletion(params.depletion, params.sku),
         purchases: params.purchases,
+        rfm: params.rfm,
         owner: params.owner,
         status: params.status,
         from: fromDate,
@@ -129,6 +131,10 @@ export default async function CustomersPage({
             <option value="">Mọi số đơn mua</option>
             <option value="1">1 đơn</option><option value="2">2 đơn</option><option value="3+">3 đơn trở lên</option>
           </select>
+          <select className="ghost-select" name="rfm" aria-label="Nhóm RFM" defaultValue={params.rfm || ""}>
+            <option value="">Mọi nhóm RFM</option>
+            {["VIP", "Khách mới", "Trung thành", "Nguy cơ rời bỏ", "Đã rời bỏ", "Đang theo dõi"].map(group => <option key={group}>{group}</option>)}
+          </select>
           <select
             className="ghost-select"
             name="owner"
@@ -163,6 +169,7 @@ export default async function CustomersPage({
                 sku: params.sku,
                 depletion: params.depletion,
                 purchases: params.purchases,
+                rfm: params.rfm,
                 owner: params.owner,
                 status: params.status,
                 from: params.from,
@@ -247,6 +254,7 @@ export default async function CustomersPage({
                   </td>
                   <td>
                     <span className="segment">{item.segment}</span>
+                    {item.rfmGroup && <small>RFM · {item.rfmGroup}</small>}
                     <small>{item.healthGoal}</small>
                   </td>
                   <td>

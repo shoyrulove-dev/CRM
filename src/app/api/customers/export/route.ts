@@ -15,6 +15,7 @@ const columns = {
   birthDate: "Ngày sinh",
   owner: "Nhân viên",
   segment: "Phân nhóm",
+  rfmGroup: "Nhóm RFM",
   healthGoal: "Mục tiêu sức khỏe",
   orders: "Số đơn",
   revenue: "Doanh thu",
@@ -45,6 +46,7 @@ export async function GET(request: NextRequest) {
   const status = p.get("status");
   const customers = all.filter(
     (item) =>
+      (!p.get("rfm") || item.rfmGroup === p.get("rfm")) &&
       (!skuIds || skuIds.has(item.id)) &&
       (!purchaseCount || (purchaseCount.$eq !== undefined ? item.orders === purchaseCount.$eq : item.orders >= 3)) &&
       (!p.get("owner") || item.owner === p.get("owner")) &&

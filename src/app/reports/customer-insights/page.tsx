@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportPeriod } from "@/lib/report-filters";
+import { reportDay } from "@/lib/report-filters";
 import { customerReportViews, isCustomerReportView } from "@/lib/customer-report-metrics";
 import { attributionSettingsId, getCustomerReport, reviewPeriods, rfmFields, rfmSettingsId, validatedRfmThresholds } from "@/lib/customer-report-data";
 import { collections } from "@/lib/data-store";
@@ -13,6 +14,27 @@ import { Pagination } from "@/components/pagination";
 
 export const dynamic = "force-dynamic";
 const pathname = "/reports/customer-insights";
+
+async function applyRfmGroup(id: string) {
+  "use server";
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !canSeeAll(user) || !hasPermission(user, "reports") ||
+      !hasPermission(user, "customers") || !hasDatabase()) redirect("/");
+  const today = reportDay(new Date().toISOString());
+  const report = await getCustomerReport("sales-rfm", {
+    from: "2000-01-01", to: today, owner: "", product: "", customer: id, unit: "month",
+  }, user);
+  const row = report.rows.find(item => item[0] === id);
+  const group = row?.at(-1);
+  if (typeof group !== "string" || group === "Chờ đánh giá theo chu kỳ SKU") redirect(`${pathname}?view=sales-rfm&rfm=unavailable`);
+  const customers = (await getDatabase()).collection(collections.customers);
+  const previous = await customers.findOneAndUpdate({ id }, { $set: { rfmGroup: group, rfmRecordedOn: today } },
+    { returnDocument: "before", projection: { rfmGroup: 1 } });
+  if (previous && previous.rfmGroup !== group)
+    await writeAudit(user, "update", "customer_rfm", id, { group: previous.rfmGroup }, { group, day: today });
+  revalidatePath("/customers");
+  redirect(`/customers/${encodeURIComponent(id)}`);
+}
 
 async function saveRfmThresholds(form: FormData) {
   "use server";
@@ -67,6 +89,8 @@ export default async function CustomerInsightsPage({ searchParams }: {
   const pagination = { view, ...filters };
   const exportQuery = new URLSearchParams({ ...filters, template: view });
   const viewFilter = { from, to, channel: filters.channel, owner: filters.owner };
+  const canApplyRfm = view === "sales-rfm" && manager && !user.mustChangePassword && hasPermission(user, "customers") &&
+    to >= reportDay(new Date().toISOString());
   return <>
     <div className="page-heading compact">
       <div><p className="eyebrow">PHÂN TÍCH KHÁCH HÀNG</p><h1>{customerReportViews[view]}</h1></div>
@@ -132,13 +156,18 @@ export default async function CustomerInsightsPage({ searchParams }: {
           : "Mỗi đơn mua có SKU được tính một lần cho khách và sản phẩm đó. Các dòng thiếu SKU, đơn hủy và đơn trả hàng được loại khỏi báo cáo."}
     </p>
     <section className="panel list-panel">
+      {params.rfm === "unavailable" && <p role="alert">Chưa có nhóm RFM đủ dữ liệu để lưu cho hồ sơ này.</p>}
+      {canApplyRfm && <p className="report-formula">Lưu nhóm RFM theo dữ liệu hiện tại. Phân nhóm nhập tay vẫn được giữ trên hồ sơ.</p>}
       <div className="table-wrap">
         <table>
-          <thead><tr>{report.headers.map(header => <th scope="col" key={header}>{header}</th>)}</tr></thead>
+          <thead><tr>{report.headers.map(header => <th scope="col" key={header}>{header}</th>)}{canApplyRfm && <th scope="col">Thao tác</th>}</tr></thead>
           <tbody>
             {report.rows.slice((page - 1) * size, page * size).map((row, index) =>
-              <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>)}
-            {!report.rows.length && <tr><td colSpan={report.headers.length}>Chưa có dữ liệu theo bộ lọc.</td></tr>}
+              <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}
+                {canApplyRfm && <td>{row.at(-1) !== "Chờ đánh giá theo chu kỳ SKU" && <form action={applyRfmGroup.bind(null, String(row[0]))}>
+                  <button className="secondary-button">Lưu nhóm RFM</button>
+                </form>}</td>}</tr>)}
+            {!report.rows.length && <tr><td colSpan={report.headers.length + Number(canApplyRfm)}>Chưa có dữ liệu theo bộ lọc.</td></tr>}
           </tbody>
         </table>
       </div>

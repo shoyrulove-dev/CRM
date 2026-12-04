@@ -165,6 +165,7 @@ export default async function CustomerProfilePage({
             <div className="profile-title">
               <h1>{customer.name}</h1>
               <i>{customer.segment}</i>
+              {customer.rfmGroup && <i>RFM · {customer.rfmGroup}</i>}
             </div>
             <CustomerLoyalty customer={customer} />
             <RefreshLoyaltyButton id={customer.id} />

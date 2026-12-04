@@ -10,6 +10,7 @@ const fields = [
   ["birthDate", "Ngày sinh"],
   ["owner", "Nhân viên"],
   ["segment", "Nhóm"],
+  ["rfmGroup", "Nhóm RFM"],
   ["healthGoal", "Mục tiêu sức khỏe"],
   ["orders", "Số đơn"],
   ["revenue", "Doanh thu"],

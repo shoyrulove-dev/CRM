@@ -28,6 +28,7 @@ export interface PermissionGroup {
 }
 
 export interface Customer {
+  rfmGroup?: string;
   doNotContact?: boolean;
   carePausedReason?: string;
   acquisitionSource?: import("./customer-acquisition").AcquisitionSource;

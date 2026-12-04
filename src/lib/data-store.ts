@@ -264,6 +264,7 @@ export async function getCustomersPage(
     search?: string;
     sku?: string;
     purchases?: string;
+    rfm?: string;
     depletionCustomers?: string[] | null;
     owner?: string;
     status?: string;
@@ -288,6 +289,7 @@ export async function getCustomersPage(
     const depletionIds = input.depletionCustomers && new Set(input.depletionCustomers);
     const filtered = customers.filter(
       (item) =>
+        (!input.rfm || item.rfmGroup === input.rfm) &&
         (!skuIds || skuIds.has(item.id)) &&
         (!depletionIds || depletionIds.has(item.id)) &&
         (!purchaseCount || (purchaseCount.$eq !== undefined ? item.orders === purchaseCount.$eq : item.orders >= 3)) &&
@@ -315,6 +317,7 @@ export async function getCustomersPage(
   }
   const filter: Record<string, unknown> = {};
   if (purchaseCount) filter.orders = purchaseCount;
+  if (input.rfm) filter.rfmGroup = input.rfm;
   if (skuCustomers) filter.id = { $in: skuCustomers };
   if (input.depletionCustomers) {
     const ids = new Set(input.depletionCustomers);
