@@ -33,6 +33,7 @@ import { customerSkuPreview, stockReportsCollection, type StockReport } from "@/
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { reportDay } from "@/lib/report-filters";
 import { customerTimeline } from "@/lib/customer-timeline";
+import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 
 async function recordRemainingStock(id: string, form: FormData) {
   "use server";
@@ -73,6 +74,13 @@ export default async function CustomerProfilePage({
   const { customer, activities, orders, tickets, tasks } = profile;
   const orderOptions = "orderOptions" in profile ? profile.orderOptions! : orders;
   if (!customer) notFound();
+  const firstHaravanOrder = orderOptions.reduce<(typeof orderOptions)[number] | undefined>((first, order) => {
+    if (!order.haravanId || !reportDay(order.orderDate) || order.status !== "Mua hàng" || order.deliveryState === "returned") return first;
+    if (!first) return order;
+    const dateOrder = reportDay(order.orderDate).localeCompare(reportDay(first.orderDate));
+    return dateOrder < 0 || (dateOrder === 0 && order.code.localeCompare(first.code, undefined, { numeric: true }) < 0) ? order : first;
+  }, undefined);
+  const acquisitionChannel = firstHaravanOrder ? salesChannelLabel(await loadSalesChannels(), firstHaravanOrder.channel) : "";
   const timeline = query.timeline === "1" ? await customerTimeline(id, {
     orders: true, care: hasPermission(user, "care"), tickets: hasPermission(user, "tickets"), assignments: canSeeAll(user),
   }) : null;
@@ -136,6 +144,9 @@ export default async function CustomerProfilePage({
           <CreateActivityButton customerId={customer.id} orders={orderOptions} />
         </div>
       </div>
+      <p><strong>Nguồn khách theo đơn Haravan đầu tiên ghi nhận</strong>{" · "}
+        {firstHaravanOrder ? `${acquisitionChannel} · ${firstHaravanOrder.code} · ${formatDateTime(firstHaravanOrder.orderDate)}` : "Chưa có dữ liệu"}
+      </p>
       <section className="profile-stats">
         <article>
           <ShoppingBag />
