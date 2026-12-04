@@ -34,6 +34,30 @@ import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { reportDay } from "@/lib/report-filters";
 import { writeAudit } from "@/lib/audit";
 
+async function pauseCustomerCare(id: string, form: FormData) {
+  "use server";
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !hasPermission(user, "customers") || !hasPermission(user, "care") || !hasDatabase()) notFound();
+  const db = await getDatabase();
+  const scope = { id, ...(canSeeAll(user) ? {} : { owner: user.name }) };
+  if (!await db.collection(collections.customers).findOne(scope)) notFound();
+  const reason = String(form.get("reason") || "").trim();
+  const url = `/customers/${encodeURIComponent(id)}`;
+  const [orders, unreachable] = await Promise.all([
+    db.collection(collections.orders).countDocuments({ customerId: id, status: "Mua hàng", deliveryState: { $nin: ["returned", "not_shipped"] } }),
+    db.collection(collections.careActivities).countDocuments({ customerId: id,
+      $or: [{ contactStatus: { $in: ["Không nghe máy", "Không phản hồi tin nhắn"] } }, { result: "Không liên lạc được" }] }),
+  ]);
+  if (reason.length < 3 || reason.length > 500 || orders !== 1 || unreachable < 5) redirect(`${url}?contact=invalid#contact-preference`);
+  const result = await db.collection(collections.customers).updateOne(scope, { $set: { carePausedReason: reason } });
+  if (!result.matchedCount) notFound();
+  const tasks = await db.collection(collections.careTasks).updateMany(
+    { customerId: id, status: { $in: ["due", "overdue"] } }, { $set: { status: "paused", pauseReason: reason } },
+  );
+  await writeAudit(user, "pause", "customer_care", id, null, { reason, tasks: tasks.modifiedCount });
+  redirect(`${url}?contact=paused#contact-preference`);
+}
+
 async function saveContactPreference(id: string, form: FormData) {
   "use server";
   const user = await getCurrentUser();
@@ -106,7 +130,7 @@ export default async function CustomerProfilePage({
   const today = reportDay(new Date().toISOString());
   const groupedReminders = groupSkuReminderPreview((skuPreview ?? []).flatMap(row => {
     const reminder = row.steps.find(step => step.step === "B3");
-    return !customer.doNotContact && !row.held && row.cycle && reminder && reminder.day >= today
+    return !customer.doNotContact && !customer.carePausedReason && !row.held && row.cycle && reminder && reminder.day >= today
       ? [{ sku: row.sku, endsOn: row.cycle.endsOn, remindOn: reminder.day }] : [];
   })).filter(group => group.skus.length > 1);
   const employees = allUsers
@@ -218,11 +242,18 @@ export default async function CustomerProfilePage({
           <div><h2>Tùy chọn liên hệ</h2>
             {customer.doNotContact && <p>Khách không muốn được liên hệ.</p>}
             {query.contact === "saved" && <p role="status">Đã lưu tùy chọn liên hệ.</p>}
+            {customer.carePausedReason && <p>Đã ngưng chăm sóc · {customer.carePausedReason}</p>}
+            {query.contact === "invalid" && <p role="alert">Cần đúng 1 đơn mua, ít nhất 5 lượt không liên lạc được và lý do từ 3 đến 500 ký tự.</p>}
           </div>
           {hasPermission(user, "care") && !user?.mustChangePassword && <form action={saveContactPreference.bind(null, id)}>
             <label className="check-label"><input type="checkbox" name="doNotContact" defaultChecked={customer.doNotContact} /> Không muốn được liên hệ</label>
             <button className="secondary-button">Lưu tùy chọn</button>
           </form>}
+          {!customer.carePausedReason && customer.orders === 1 && hasPermission(user, "care") && !user?.mustChangePassword &&
+            <form action={pauseCustomerCare.bind(null, id)}>
+              <label>Lý do ngưng chăm sóc <input name="reason" required minLength={3} maxLength={500} /></label>
+              <button className="secondary-button">Ngưng chăm sóc</button>
+            </form>}
         </div>
       </section>
       <section id="customer-timeline" className="panel list-panel">
@@ -252,7 +283,7 @@ export default async function CustomerProfilePage({
             <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th><th>Khách báo còn dùng</th></tr></thead>
             <tbody>{skuPreview.map(row => <tr key={row.sku}><td>{row.name}</td><td>{row.sku}</td><td>{row.count}</td>
               <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}</td><td>
-                {customer.doNotContact ? "Tạm dừng vì khách không muốn được liên hệ" : row.steps.length ? <details><summary>{row.held ? "Tạm dừng nhắc mua" : row.steps.find(step => step.step === "B3")?.day} · Xem lịch dự kiến</summary>
+                {customer.carePausedReason ? "Đã ngưng chăm sóc" : customer.doNotContact ? "Tạm dừng vì khách không muốn được liên hệ" : row.steps.length ? <details><summary>{row.held ? "Tạm dừng nhắc mua" : row.steps.find(step => step.step === "B3")?.day} · Xem lịch dự kiến</summary>
                   <ul>{row.steps.map(step => <li key={step.step}>{step.step} · {step.day} · {step.channel} · {step.purpose}
                     {row.held && ["B3", "B4", "B5"].includes(step.step) && " · Tạm dừng"}</li>)}</ul>
                 </details> : "—"}

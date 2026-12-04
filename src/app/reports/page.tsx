@@ -81,7 +81,7 @@ export default async function ReportsPage({
     previousOrders = data.orders.filter((item) =>
       inRange(item.orderDate, previousFrom, previousTo) && orderMatches(item),
     );
-  const tasks = data.tasks.filter((item) => inRange(item.dueAt, from, to) && employeeMatches(item.owner));
+  const tasks = data.tasks.filter((item) => ["due", "overdue", "done"].includes(item.status) && inRange(item.dueAt, from, to) && employeeMatches(item.owner));
   const currentDay = reportDay(new Date().toISOString());
   const overdueByEmployee = new Map<string, number>();
   for (const task of data.tasks) {

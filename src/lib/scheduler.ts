@@ -117,19 +117,31 @@ export async function runScheduler() {
     const salesOrders = (await db
       .collection(collections.orders)
       .find(
-        { status: "Mua hàng", orderDate: { $gte: recentOrderDate } },
+        { status: "Mua hàng", deliveryState: { $nin: ["returned", "not_shipped"] } },
         { projection: { _id: 0 } },
-      )
+      ).sort({ orderDate: 1, haravanCreatedAt: 1, code: 1 })
       .toArray()) as unknown as SalesOrder[];
+    const previouslyBought = new Map<string, Set<string>>();
     for (const order of salesOrders) {
       const customer = customerMap.get(order.customerId);
-      if (!customer) continue;
+      if (!customer || customer.doNotContact || customer.carePausedReason) continue;
+      const seen = previouslyBought.get(order.customerId) ?? new Set<string>();
+      const skus = (order.products ?? []).map(line => line.sku?.trim().toUpperCase());
+      const repeatSameSku = skus.length > 0 && skus.every(sku => sku && seen.has(sku));
+      for (const sku of skus) if (sku) seen.add(sku);
+      previouslyBought.set(order.customerId, seen);
+      if (order.orderDate < recentOrderDate) continue;
       for (const rule of activeRules) {
         const due = new Date(`${order.orderDate}T09:00:00+07:00`);
         due.setUTCDate(due.getUTCDate() + rule.offset);
         if (automation.activeFrom && due.toISOString() < automation.activeFrom) continue;
         const id = `AUTO-${order.id}-${rule.offset}-${rule.purpose.slice(0, 8).replace(/\s/g, "")}`;
         if (customizedTasks.has(id)) continue;
+        if (repeatSameSku && rule.offset === 7 && /khảo sát|hỏi thăm/i.test(rule.purpose)) {
+          orderOperations.push({ updateOne: { filter: { id, status: { $in: ["due", "overdue"] } },
+            update: { $set: { status: "paused", pauseReason: "Khách mua lại cùng SKU" } } } });
+          continue;
+        }
         orderOperations.push({
           updateOne: {
             filter: { id },
@@ -158,6 +170,7 @@ export async function runScheduler() {
       }
     }
     for (const customer of customers) {
+      if (customer.doNotContact || customer.carePausedReason) continue;
       if (automation.birthdays && customer.birthDate) {
         const match = customer.birthDate.match(/^(?:\d{4})-(\d{2})-(\d{2})$/);
         if (match)

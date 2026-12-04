@@ -172,7 +172,7 @@ export function AppShell({
             <Menu size={22} />
           </button>
           <div className="workspace-crumb"><span>Nichiei CRM</span><i>/</i><strong>{pageLabel}</strong></div>
-          <form className="global-search" action="/customers" method="get">
+          <form className="global-search" action={pathname === "/care" ? "/care" : "/customers"} method="get">
             <Search size={18} />
             <input
               name="q"

@@ -484,19 +484,23 @@ export async function getCareTaskActivities(taskIds: string[], user: SessionUser
   }, { projection: { _id: 0, id: 1, taskId: 1, note: 1, result: 1, occurredAt: 1 } }).sort({ occurredAt: -1 }).toArray();
 }
 
-export async function getCarePageData(params: { date?: string; from?: string; to?: string; owner?: string; status?: string; task?: string; page?: string }, user: SessionUser | null) {
+export async function getCarePageData(params: { date?: string; from?: string; to?: string; owner?: string; status?: string; task?: string; page?: string; q?: string }, user: SessionUser | null) {
   const size = 20;
   const requestedPage = Math.max(1, Math.min(1000000, Math.floor(Number(params.page) || 1)));
   const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
   const todayBounds = dayBounds(today)!;
   const base = user && !["admin", "super_admin"].includes(user.role) ? { owner: user.name } : {};
   const selectedDay = dayBounds(params.date);
+  const search = params.q?.trim().slice(0, 120);
+  const customerIds = search && hasDatabase() ? (await listCustomers(search, user)).map(item => item.id) : [];
   const scope = { ...base, ...(!("owner" in base) && params.owner ? { owner: params.owner } : {}),
+    ...(search ? { $or: [{ customerId: { $in: customerIds } }, { customer: { $regex: escapeSearch(search), $options: "i" } },
+      { phone: { $regex: escapeSearch(search), $options: "i" } }] } : {}),
     ...(params.task ? { id: params.task } : {}),
     ...(selectedDay ? { dueAt: selectedDay } :
       monthStart(params.from) || monthEnd(params.to) ? { dueAt: monthBounds(params.from, params.to) } : {}) };
   const filter = params.status === "overdue" ? { $and: [scope, overdueCare(today)] }
-    : { ...scope, ...(params.status ? { status: params.status } : {}) };
+    : { ...scope, status: params.status || { $in: ["due", "overdue", "done"] } };
   const summarize = (rows: { count: number; customerId?: string }[]) => ({
     count: rows.reduce((total, row) => total + row.count, 0),
     customers: new Set(rows.map(row => row.customerId).filter(Boolean)).size,
@@ -526,7 +530,7 @@ export async function getCarePageData(params: { date?: string; from?: string; to
   const [total, overdue, done, dueToday] = await Promise.all([
     col.countDocuments(filter),
     stats(overdueCare(today)), stats({ status: "done" }),
-    stats({ status: { $ne: "done" }, dueAt: todayBounds }),
+    stats({ ...openCare, dueAt: todayBounds }),
   ]);
   const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / size)));
   const rows = await col.find(filter, { projection: { _id: 0 } }).sort({ dueAt: 1, id: 1 }).skip((page - 1) * size).limit(size).toArray();
@@ -650,7 +654,7 @@ export async function getDashboardData(user?: SessionUser | null) {
         projection: { _id: 0, id: 1, status: 1, owner: 1 },
       }).toArray(),
       db.collection(collections.careTasks).find(
-        { ...ownerFilter, status: { $ne: "done" } },
+        { ...ownerFilter, ...openCare },
         {
           projection: {
             _id: 0,
@@ -671,9 +675,9 @@ export async function getDashboardData(user?: SessionUser | null) {
       db.collection(collections.orders).find(orderFilter, {
         projection: { _id: 0, orderDate: 1, status: 1, total: 1, purchaseType: 1 },
       }).toArray(),
-      db.collection(collections.careTasks).countDocuments({ ...ownerFilter, status: { $ne: "done" } }),
+      db.collection(collections.careTasks).countDocuments({ ...ownerFilter, ...openCare }),
       db.collection(collections.careTasks).countDocuments({ $and: [ownerFilter, overdueCare(today)] }),
-      db.collection(collections.careTasks).countDocuments({ ...ownerFilter, status: { $ne: "done" }, dueAt: { $gte: new Date(`${today}T00:00:00+07:00`).toISOString(), $lte: new Date(`${today}T23:59:59+07:00`).toISOString() } }),
+      db.collection(collections.careTasks).countDocuments({ ...ownerFilter, ...openCare, dueAt: { $gte: new Date(`${today}T00:00:00+07:00`).toISOString(), $lte: new Date(`${today}T23:59:59+07:00`).toISOString() } }),
       customerCareStates(),
     ]);
   return {

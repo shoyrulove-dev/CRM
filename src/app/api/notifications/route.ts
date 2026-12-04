@@ -17,7 +17,7 @@ export async function GET() {
     now = new Date(),
     tomorrow = new Date(now.getTime() + 86400000).toISOString();
   const filter = {
-    status: { $ne: "done" },
+    status: { $in: ["due", "overdue"] },
     dueAt: { $lte: tomorrow },
     ...(canSeeAll(user) ? {} : { owner: user.name }),
   };

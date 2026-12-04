@@ -58,7 +58,7 @@ export async function PATCH(
   }
   const now = new Date().toISOString();
   const result = (await db.collection(collections.careTasks).findOneAndUpdate(
-    { id, ...(canSeeAll(user) ? {} : { owner: user?.name }) },
+    { id, status: { $ne: "paused" }, ...(canSeeAll(user) ? {} : { owner: user?.name }) },
     {
       $set: {
         ...update,

@@ -111,6 +111,8 @@ export async function POST(request: NextRequest) {
     source: "manual",
     createdAt: new Date().toISOString(),
   };
+  if (customer.carePausedReason)
+    return NextResponse.json({ error: "Khách đã ngưng chăm sóc." }, { status: 409 });
   if (isHealthHeld(document, await openHealthHolds([customer.id])))
     return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
   await db.collection(collections.careTasks).insertOne(document);

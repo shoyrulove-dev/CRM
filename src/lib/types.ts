@@ -29,6 +29,7 @@ export interface PermissionGroup {
 
 export interface Customer {
   doNotContact?: boolean;
+  carePausedReason?: string;
   acquisitionSource?: import("./customer-acquisition").AcquisitionSource;
   haravanId?: string;
   haravanSource?: import("./haravan-customer-reconciliation").HaravanCustomerSource;

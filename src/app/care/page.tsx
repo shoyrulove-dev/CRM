@@ -43,6 +43,7 @@ export default async function CarePage({
     from?: string;
     to?: string;
     owner?: string;
+    q?: string;
     status?: string;
     task?: string;
     page?: string;
@@ -159,6 +160,7 @@ export default async function CarePage({
       </section>
       <section className="panel list-panel">
         <form className="list-toolbar" method="get">
+          <input name="q" type="search" aria-label="Tìm khách trong lịch chăm sóc" placeholder="Tên khách, số điện thoại" defaultValue={params.q} />
           <label className="month-filter">Hoặc ngày hẹn cụ thể<input
             className="ghost-select"
             type="date"
