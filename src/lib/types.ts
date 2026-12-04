@@ -165,6 +165,7 @@ export interface SalesOrder {
   purchaseType: "Mua mới" | "Mua lại";
   status: "Mua hàng" | "Trả hàng" | "Hủy";
   products: Array<{
+    haravanLineId?: string;
     sku: string;
     name: string;
     quantity: number;

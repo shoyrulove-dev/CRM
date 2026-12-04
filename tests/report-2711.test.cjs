@@ -26,6 +26,17 @@ test("gift suggestions require confirmation and a changed line invalidates a sav
   order.products[0] = { ...line, quantity: 5 };
   assert.equal(confirmedGiftUnits(order, 0), null);
 });
+test("confirmed gifts follow the Haravan line ID after reordering and legacy duplicates are ambiguous", () => {
+  const { confirmedGiftUnits, giftSplitKey, giftSplitSignature } = modules["./order-gift-split"];
+  const first = { haravanLineId: "101", sku: "HH007", quantity: 6, unitPrice: 100, discount: 100 };
+  const second = { ...first, haravanLineId: "102" };
+  const split = { signature: giftSplitSignature(first), giftUnits: 1 };
+  const reordered = { products: [second, first], giftSplits: { [giftSplitKey(first, 0)]: split } };
+  assert.equal(confirmedGiftUnits(reordered, 0), null);
+  assert.equal(confirmedGiftUnits(reordered, 1), 1);
+  assert.equal(confirmedGiftUnits({ products: [first], giftSplits: { 0: split } }, 0), 1);
+  assert.equal(confirmedGiftUnits({ products: [first, second], giftSplits: { 0: split } }, 0), null);
+});
 const { haravanDeliveredOn, haravanDeliveryState, haravanShippingFee } = modules["./haravan-order-values"];
 test("delivery date uses the latest confirmed shipment in Vietnam time", () => {
   const delivered = { carrier_status_code: "delivered", delivered_date: "2026-12-04T18:00:00Z" };

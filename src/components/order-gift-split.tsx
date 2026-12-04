@@ -3,8 +3,9 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-export function OrderGiftSplit({ id, index, signature, quantity, confirmed, suggested }: {
+export function OrderGiftSplit({ id, index, signature, quantity, confirmed, suggested, lineKey, needsReview }: {
   id: string; index: number; signature: string; quantity: number; confirmed: number | null; suggested: number | null;
+  lineKey: string; needsReview: boolean;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
@@ -18,7 +19,7 @@ export function OrderGiftSplit({ id, index, signature, quantity, confirmed, sugg
     try {
       const response = await fetch(`/api/reports/orders/${encodeURIComponent(id)}/gift-split`, {
         method: "PATCH", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ index, signature, giftUnits }),
+        body: JSON.stringify({ index, signature, giftUnits, lineKey }),
       });
       if (!response.ok) throw new Error((await response.json()).error || "Chưa lưu được.");
       setMessage("Đã xác nhận.");
@@ -29,6 +30,7 @@ export function OrderGiftSplit({ id, index, signature, quantity, confirmed, sugg
   }
   return <details>
     <summary>{confirmed !== null ? `${quantity - confirmed} bán · ${confirmed} tặng`
+      : needsReview ? "Dòng sản phẩm đã đổi · Cần xác nhận lại"
       : suggested !== null ? `Gợi ý ${quantity - suggested} bán · ${suggested} tặng` : "Đối soát số bán và tặng"}</summary>
     <form onSubmit={save}>
       <label>Số tặng <input name="giftUnits" type="number" min="0" max={quantity} step="1" defaultValue={confirmed ?? suggested ?? 0} required /></label>

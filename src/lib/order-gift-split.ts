@@ -11,6 +11,23 @@ export function suggestedGiftUnits(line: Line) {
 }
 
 export function confirmedGiftUnits(order: SalesOrder, index: number) {
-  const line = order.products[index], split = order.giftSplits?.[String(index)];
+  const line = order.products[index];
+  const split = savedGiftSplit(order, index);
   return line && split?.signature === giftSplitSignature(line) ? split.giftUnits : null;
+}
+
+export function giftSplitKey(line: Line, index: number) {
+  return line.haravanLineId ? `haravan_${line.haravanLineId}` : String(index);
+}
+
+export function savedGiftSplit(order: SalesOrder, index: number) {
+  const line = order.products[index];
+  if (!line || !order.giftSplits) return undefined;
+  const split = order.giftSplits[giftSplitKey(line, index)];
+  if (split || !line.haravanLineId) return split;
+
+  const legacy = order.giftSplits[String(index)];
+  if (!legacy) return undefined;
+  const matchingLines = order.products.filter((product) => giftSplitSignature(product) === legacy.signature);
+  return matchingLines.length > 1 ? undefined : legacy;
 }

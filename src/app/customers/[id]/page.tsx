@@ -93,7 +93,7 @@ async function saveContactPreference(id: string, form: FormData) {
 }
 import { customerTimeline } from "@/lib/customer-timeline";
 import { OrderGiftSplit } from "@/components/order-gift-split";
-import { confirmedGiftUnits, giftSplitSignature, suggestedGiftUnits } from "@/lib/order-gift-split";
+import { confirmedGiftUnits, giftSplitKey, giftSplitSignature, savedGiftSplit, suggestedGiftUnits } from "@/lib/order-gift-split";
 import { groupSkuReminderPreview } from "@/lib/sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 
@@ -363,6 +363,7 @@ export default async function CustomerProfilePage({
                             <small>Mã sản phẩm: {product.sku}</small>
                             {order.haravanId && canSeeAll(user) && !user?.mustChangePassword && <OrderGiftSplit
                               id={order.id} index={index} quantity={product.quantity} signature={giftSplitSignature(product)}
+                              lineKey={giftSplitKey(product, index)} needsReview={Boolean(savedGiftSplit(order, index))}
                               confirmed={confirmedGiftUnits(order, index)} suggested={suggestedGiftUnits(product)} />}
                           </div>
                           <span>

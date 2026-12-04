@@ -49,6 +49,7 @@ type HaravanOrder = {
   billing_address?: { name?: string; phone?: string } | null;
   shipping_address?: { name?: string; phone?: string } | null;
   line_items?: Array<{
+    id?: number | string;
     sku?: string | null;
     title?: string;
     name?: string;
@@ -378,6 +379,7 @@ async function syncHaravanDataUnlocked() {
         purchaseType: "Mua mới",
         status,
         products: (order.line_items || []).map((item) => ({
+          ...(item.id != null && /^\d+$/.test(String(item.id)) ? { haravanLineId: String(item.id) } : {}),
           sku: item.sku || "",
           name: item.title || item.name || "Sản phẩm",
           quantity: Number(item.quantity || 0),
