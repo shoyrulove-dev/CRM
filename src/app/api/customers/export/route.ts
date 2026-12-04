@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/session";
 import { customerDateRange } from "@/lib/month-range";
 import { customerActiveSkuSummary, customersBySkuDepletion } from "@/lib/customer-sku-preview";
 import { customerPurchaseStats } from "@/lib/customer-purchase-stats";
+import { customerAcquisitionLabels } from "@/lib/customer-acquisition-display";
 
 const columns = {
   id: "Mã khách",
@@ -17,6 +18,7 @@ const columns = {
   healthGoal: "Mục tiêu sức khỏe",
   orders: "Số đơn",
   revenue: "Doanh thu",
+  acquisitionSource: "Nguồn khách",
   activeSkus: "SKU đang dùng dự kiến",
   nextDepletion: "Ngày dự kiến hết gần nhất",
   averageOrderValue: "Giá trị trung bình mỗi đơn",
@@ -60,13 +62,15 @@ export async function GET(request: NextRequest) {
     ? await customerPurchaseStats(customers.map(customer => customer.id)) : null;
   const activeSkuSummary = selected.some(key => key === "activeSkus" || key === "nextDepletion")
     ? await customerActiveSkuSummary(customers.map(customer => customer.id)) : null;
+  const acquisitionLabels = selected.includes("acquisitionSource") ? await customerAcquisitionLabels(customers) : null;
   const file = await createExcelFile(
     "Khách hàng",
     selected.map((key) => columns[key]),
     customers.map((item) => selected.map((key) =>
       key === "owner" ? item.haravanEmployee || item.owner : key === "nextCare" ? states.get(item.id)?.nextCare ?? ""
         : key === "averageOrderValue" || key === "averagePurchaseGap" || key === "lifetimeValue" ? purchaseStats?.get(item.id)?.[key] ?? ""
-        : key === "activeSkus" || key === "nextDepletion" ? activeSkuSummary?.get(item.id)?.[key] ?? "" : item[key] ?? "",
+        : key === "activeSkus" || key === "nextDepletion" ? activeSkuSummary?.get(item.id)?.[key] ?? ""
+        : key === "acquisitionSource" ? acquisitionLabels?.get(item.id) ?? "Chưa có dữ liệu" : item[key] ?? "",
     )),
   );
   return excelResponse(file, `danh-sach-khach-hang-${vietnamDateStamp()}.xlsx`);

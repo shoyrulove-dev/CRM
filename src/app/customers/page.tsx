@@ -16,6 +16,7 @@ import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CustomerDataImport } from "@/components/customer-data-import";
 import { customerActiveSkuSummary, customersBySkuDepletion } from "@/lib/customer-sku-preview";
 import { customerPurchaseStats } from "@/lib/customer-purchase-stats";
+import { customerAcquisitionLabels } from "@/lib/customer-acquisition-display";
 import "../care-import.css";
 
 export const dynamic = "force-dynamic";
@@ -71,7 +72,9 @@ export default async function CustomersPage({
     filteredOrders = result.totalOrders;
   const employees = await employeesPromise;
   const ids = customers.map(customer => customer.id);
-  const [purchaseStats, activeSkuSummary] = await Promise.all([customerPurchaseStats(ids), customerActiveSkuSummary(ids)]);
+  const [purchaseStats, activeSkuSummary, acquisitionLabels] = await Promise.all([
+    customerPurchaseStats(ids), customerActiveSkuSummary(ids), customerAcquisitionLabels(customers),
+  ]);
   const query = (next: Record<string, string | number | undefined>) => {
     const result = new URLSearchParams();
     Object.entries({ ...params, ...next }).forEach(([key, value]) => {
@@ -206,6 +209,7 @@ export default async function CustomersPage({
                 <th>NHÂN VIÊN</th>
                 <th>ĐƠN HÀNG</th>
                 <th>DOANH THU</th>
+                <th>NGUỒN KHÁCH</th>
                 <th>SKU ĐANG DÙNG DỰ KIẾN</th>
                 <th>DỰ KIẾN HẾT GẦN NHẤT</th>
                 <th>GIÁ TRỊ TB/ĐƠN</th>
@@ -258,6 +262,7 @@ export default async function CustomersPage({
                   <td>
                     <strong>{money.format(item.revenue)}</strong>
                   </td>
+                  <td>{acquisitionLabels.get(item.id) || "Chưa có dữ liệu"}</td>
                   <td>{activeSkuSummary.get(item.id)?.activeSkus || "—"}</td>
                   <td>{activeSkuSummary.get(item.id)?.nextDepletion?.split("-").reverse().join("/") || "—"}</td>
                   <td>{purchaseStats.has(item.id) ? money.format(purchaseStats.get(item.id)!.averageOrderValue) : "—"}</td>
