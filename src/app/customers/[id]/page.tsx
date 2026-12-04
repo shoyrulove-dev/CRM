@@ -32,6 +32,23 @@ import { OrderReportReconciliation } from "@/components/order-report-reconciliat
 import { customerSkuPreview, stockReportsCollection, type StockReport } from "@/lib/customer-sku-preview";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { reportDay } from "@/lib/report-filters";
+import { writeAudit } from "@/lib/audit";
+
+async function saveContactPreference(id: string, form: FormData) {
+  "use server";
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !hasPermission(user, "customers") || !hasPermission(user, "care") || !hasDatabase()) notFound();
+  const customers = (await getDatabase()).collection(collections.customers);
+  const doNotContact = form.get("doNotContact") === "on";
+  const previous = await customers.findOneAndUpdate(
+    { id, ...(canSeeAll(user) ? {} : { owner: user.name }) },
+    { $set: { doNotContact } }, { returnDocument: "before", projection: { doNotContact: 1 } },
+  );
+  if (!previous) notFound();
+  if (Boolean(previous.doNotContact) !== doNotContact)
+    await writeAudit(user, "update", "customer_contact_preference", id, { doNotContact: Boolean(previous.doNotContact) }, { doNotContact });
+  redirect(`/customers/${encodeURIComponent(id)}?contact=saved#contact-preference`);
+}
 import { customerTimeline } from "@/lib/customer-timeline";
 import { groupSkuReminderPreview } from "@/lib/sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
@@ -62,7 +79,7 @@ export default async function CustomerProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; page?: string; cycles?: string; stock?: string; timeline?: string }>;
+  searchParams: Promise<{ tab?: string; page?: string; cycles?: string; stock?: string; timeline?: string; contact?: string }>;
 }) {
   const { id } = await params,
     query = await searchParams,
@@ -89,7 +106,7 @@ export default async function CustomerProfilePage({
   const today = reportDay(new Date().toISOString());
   const groupedReminders = groupSkuReminderPreview((skuPreview ?? []).flatMap(row => {
     const reminder = row.steps.find(step => step.step === "B3");
-    return !row.held && row.cycle && reminder && reminder.day >= today
+    return !customer.doNotContact && !row.held && row.cycle && reminder && reminder.day >= today
       ? [{ sku: row.sku, endsOn: row.cycle.endsOn, remindOn: reminder.day }] : [];
   })).filter(group => group.skus.length > 1);
   const employees = allUsers
@@ -196,6 +213,18 @@ export default async function CustomerProfilePage({
           </Link>
         ))}
       </nav>
+      <section id="contact-preference" className="panel list-panel">
+        <div className="panel-head">
+          <div><h2>Tùy chọn liên hệ</h2>
+            {customer.doNotContact && <p>Khách không muốn được liên hệ.</p>}
+            {query.contact === "saved" && <p role="status">Đã lưu tùy chọn liên hệ.</p>}
+          </div>
+          {hasPermission(user, "care") && !user?.mustChangePassword && <form action={saveContactPreference.bind(null, id)}>
+            <label className="check-label"><input type="checkbox" name="doNotContact" defaultChecked={customer.doNotContact} /> Không muốn được liên hệ</label>
+            <button className="secondary-button">Lưu tùy chọn</button>
+          </form>}
+        </div>
+      </section>
       <section id="customer-timeline" className="panel list-panel">
         <div className="panel-head"><h2>Dòng thời gian khách hàng</h2>
           {timeline === null && <Link className="secondary-button" href={`?tab=${selected}&timeline=1#customer-timeline`}>Xem hoạt động gần đây</Link>}
@@ -223,7 +252,7 @@ export default async function CustomerProfilePage({
             <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th><th>Khách báo còn dùng</th></tr></thead>
             <tbody>{skuPreview.map(row => <tr key={row.sku}><td>{row.name}</td><td>{row.sku}</td><td>{row.count}</td>
               <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}</td><td>
-                {row.steps.length ? <details><summary>{row.held ? "Tạm dừng nhắc mua" : row.steps.find(step => step.step === "B3")?.day} · Xem lịch dự kiến</summary>
+                {customer.doNotContact ? "Tạm dừng vì khách không muốn được liên hệ" : row.steps.length ? <details><summary>{row.held ? "Tạm dừng nhắc mua" : row.steps.find(step => step.step === "B3")?.day} · Xem lịch dự kiến</summary>
                   <ul>{row.steps.map(step => <li key={step.step}>{step.step} · {step.day} · {step.channel} · {step.purpose}
                     {row.held && ["B3", "B4", "B5"].includes(step.step) && " · Tạm dừng"}</li>)}</ul>
                 </details> : "—"}
