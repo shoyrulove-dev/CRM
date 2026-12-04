@@ -23,6 +23,7 @@ export async function customerPurchaseStats(ids: string[]) {
     }
   }
   return new Map([...totals].map(([id, row]) => [id, {
+    lifetimeValue: row.revenue,
     averageOrderValue: Math.round(row.revenue / row.count),
     averagePurchaseGap: row.count > 1
       ? Math.round((Date.parse(row.last) - Date.parse(row.first)) / 86400000 / (row.count - 1) * 10) / 10 : null,

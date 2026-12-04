@@ -206,6 +206,7 @@ export default async function CustomersPage({
                 <th>ĐƠN HÀNG</th>
                 <th>DOANH THU</th>
                 <th>GIÁ TRỊ TB/ĐƠN</th>
+                <th title="Giá trị mua lũy kế theo đơn đủ điều kiện báo cáo">LTV LŨY KẾ</th>
                 <th>KHOẢNG CÁCH TB</th>
                 <th>ĐƠN GẦN NHẤT</th>
                 <th>LẦN CHĂM GẦN NHẤT</th>
@@ -255,6 +256,7 @@ export default async function CustomersPage({
                     <strong>{money.format(item.revenue)}</strong>
                   </td>
                   <td>{purchaseStats.has(item.id) ? money.format(purchaseStats.get(item.id)!.averageOrderValue) : "—"}</td>
+                  <td>{purchaseStats.has(item.id) ? money.format(purchaseStats.get(item.id)!.lifetimeValue) : "—"}</td>
                   <td>{purchaseStats.get(item.id)?.averagePurchaseGap != null ? `${purchaseStats.get(item.id)!.averagePurchaseGap} ngày` : "—"}</td>
                   <td>
                     {item.lastOrder

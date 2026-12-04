@@ -14,6 +14,7 @@ const fields = [
   ["orders", "Số đơn"],
   ["revenue", "Doanh thu"],
   ["averageOrderValue", "Giá trị trung bình mỗi đơn"],
+  ["lifetimeValue", "LTV lũy kế theo đơn đủ điều kiện"],
   ["averagePurchaseGap", "Khoảng cách trung bình giữa các đơn (ngày)"],
   ["lastOrder", "Đơn gần nhất"],
   ["lastCare", "Lần chăm gần nhất"],
