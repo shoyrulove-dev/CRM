@@ -108,7 +108,7 @@ async function recordRemainingStock(id: string, form: FormData) {
   const value = form.get("remainingDays");
   const url = `/customers/${encodeURIComponent(id)}?tab=orders&cycles=1`;
   if (typeof sku !== "string" || typeof value !== "string" || !/^\d{1,4}$/.test(value) || Number(value) > 3650 ||
-      !(await customerSkuPreview(id)).some(row => row.sku === sku)) redirect(`${url}&stock=invalid#sku-preview`);
+      !(await customerSkuPreview(id)).some(row => row.sku === sku && row.hasUsageCycle)) redirect(`${url}&stock=invalid#sku-preview`);
   const recordedAt = new Date();
   await db.collection<StockReport>(stockReportsCollection).insertOne({
     customerId: id, sku, reportedOn: reportDay(recordedAt.toISOString()), remainingDays: Number(value), recordedAt, employee: user.name,
@@ -304,8 +304,8 @@ export default async function CustomerProfilePage({
               <ul>{groupedReminders.map(group => <li key={group.firstEnd}>{formatDateTime(group.day)} · {group.skus.join(", ")}</li>)}</ul>
             </div>
           </div>}
-          {query.stock === "saved" && <p role="status">Đã lưu số ngày khách báo còn dùng.</p>}
-          {query.stock === "invalid" && <p role="alert">Chọn sản phẩm đã mua và nhập số ngày còn dùng từ 0 đến 3.650.</p>}
+          {query.stock === "saved" && <p role="status">Đã lưu số ngày khách báo còn dùng. Lịch tự động sẽ cập nhật ở lượt chạy tiếp theo.</p>}
+          {query.stock === "invalid" && <p role="alert">Chọn sản phẩm đã có chu kỳ sử dụng và nhập số ngày còn dùng từ 0 đến 3.650.</p>}
           <p className="panel-head">Bản xem trước dùng ngày giao thành công từ Haravan. Nếu chưa có ngày giao, CRM dùng ngày đặt cộng 3 ngày.</p>
           <div className="table-wrap"><table>
             <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th><th>Khách báo còn dùng</th></tr></thead>
@@ -317,7 +317,7 @@ export default async function CustomerProfilePage({
                 </details> : "—"}
               </td>
               <td>{row.stockReport && <p>{row.stockReport.remainingDays} ngày · {row.stockReport.reportedOn} · {row.stockReport.employee}</p>}
-                {hasPermission(user, "care") && !user?.mustChangePassword && <form action={recordRemainingStock.bind(null, id)}>
+                {row.hasUsageCycle && hasPermission(user, "care") && !user?.mustChangePassword && <form action={recordRemainingStock.bind(null, id)}>
                   <input type="hidden" name="sku" value={row.sku} />
                   <label>Số ngày <input aria-label={`Số ngày còn dùng của ${row.sku}`} name="remainingDays" type="number" min="0" max="3650" required /></label>
                   <button className="secondary-button">Lưu</button>

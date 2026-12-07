@@ -25,10 +25,11 @@ export async function customerSkuPreview(customerId: string) {
   const latest = new Map(reports.map(report => [report.sku, report]));
   const configured = new Map(configs.map(config => [config._id, config]));
   return summarizeSkuPurchases(orders, configured).map(([sku, row]) => {
-    const cycle = skuUsageCycle(row.purchases, latest.get(sku));
+    const hasUsageCycle = row.purchases.some(purchase => purchase.daysPerBox > 0);
+    const cycle = hasUsageCycle ? skuUsageCycle(row.purchases, latest.get(sku)) : null;
     const held = isHealthHeld({ customerId, productSku: sku, purpose: "Nhắc tái mua" }, holds);
     return {
-      sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held,
+      sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held, hasUsageCycle,
       steps: cycle ? previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
         longTerm: configured.get(sku)?.category === "Liệu trình dài hạn", followUpDays: configured.get(sku)?.followUpDays }, settings?.steps, settings?.holidays) : [],
     };
@@ -79,6 +80,7 @@ export async function customerDepletionDates(ids?: string[], asOf?: string) {
     if (!group.length || !group[0].customerId) return;
     const id = group[0].customerId;
     const dates = summarizeSkuPurchases(group, configured).flatMap(([sku, row]) => {
+      if (!row.purchases.some(purchase => purchase.daysPerBox > 0)) return [];
       const cycle = skuUsageCycle(row.purchases, stock.get(JSON.stringify([id, sku])));
       return cycle ? [{ sku, endsOn: cycle.endsOn }] : [];
     });

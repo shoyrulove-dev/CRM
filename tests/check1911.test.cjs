@@ -133,9 +133,10 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   const writes = [];
   const assignments = [];
   const staff = [];
+  const reports = [];
   const configs = ['A', 'B'].map(_id => ({ _id, daysPerBox: 30, category: 'Mỹ phẩm' }));
   const db = { collection(name) { return {
-    find() { return { sort() { return this; }, async toArray() { return name === 'tasks' ? existing : name === 'sku_usage_cycles' ? configs : name === 'users' ? staff : []; } }; },
+    find() { return { sort() { return this; }, async toArray() { return name === 'tasks' ? existing : name === 'sku_usage_cycles' ? configs : name === 'users' ? staff : name === 'customer_sku_stock_reports' ? reports : []; } }; },
     async countDocuments() { return assignments.length; },
     async updateOne(filter, update) { assignments.push({ id: filter.id, owner: update.$set.owner }); return { modifiedCount: 1 }; },
     async findOne() { return null; },
@@ -175,6 +176,21 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   await reconcileSkuCare([{ ...order, id: 'shopee-order', customerId: 'shopee', channel: 'shopee' }], customers, now);
   assert.equal(assignments.length, 2);
   assert.equal(writes.find(row => row.update.$setOnInsert?.customerId === 'shopee').update.$setOnInsert.owner, unassigned);
+
+  const bundle = { ...order, id: 'bundle-order', products: [{ sku: 'KIT', name: 'Test bundle', quantity: 1 }] };
+  configs.push({ _id: 'KIT', components: [{ sku: 'A', quantity: 3 }] });
+  existing.length = writes.length = 0;
+  await reconcileSkuCare([bundle], customers, now);
+  const original = writes.map(row => row.update.$setOnInsert).find(task => task?.skuCareStep === 'B3');
+  assert.equal(original.skuCareItems[0].endsOn, '2027-03-03');
+  existing.push(original);
+  reports.push({ customerId: 'c', sku: 'A', reportedOn: '2026-12-07', remainingDays: 10 });
+  writes.length = 0;
+  await reconcileSkuCare([bundle], customers, now);
+  const amended = writes.find(row => row.filter.id === original.id);
+  assert.equal(amended.upsert, undefined);
+  assert.equal(amended.update.$set.skuCareItems[0].endsOn, '2026-12-17');
+  assert.equal(amended.update.$set.dueAt, '2026-12-10T02:00:00.000Z');
 });
 
 test('advanced reports calculate SKU intervals, mature LTV and select the latest eligible contact', () => {
