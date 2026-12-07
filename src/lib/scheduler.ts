@@ -6,7 +6,6 @@ import { runCarePrograms } from "./care-programs";
 import { defaultCareAutomation } from "./care-automation-defaults";
 import { reconcileSkuCare } from "./sku-care-scheduler";
 import { groupDailyOrderCare } from "./care-daily-group";
-import { writeAudit } from "./audit";
 
 
 const fixedHolidays = [
@@ -124,27 +123,6 @@ export async function runScheduler() {
         { projection: { _id: 0 } },
       ).sort({ orderDate: 1, haravanCreatedAt: 1, code: 1 })
       .toArray()) as unknown as SalesOrder[];
-    const shopeeOwner = await db.collection(collections.users).findOne({ id: "NV-4233ee78-1540-4ea1-9fea-abe82ad8fdbb", active: true,
-      archivedAt: { $exists: false } }, { projection: { name: 1 } });
-    if (shopeeOwner?.name) {
-      const shopeeOrders = salesOrders.filter(order => order.channel?.trim().toLowerCase() === "shopee");
-      for (const id of new Set(shopeeOrders.map(order => order.customerId))) {
-        const customer = customerMap.get(id);
-        if (!customer) continue;
-        const result = await db.collection(collections.customers).updateOne({ id, owner: customer.owner ?? null,
-          $or: [{ owner: { $ne: shopeeOwner.name } }, { ownerSource: { $ne: "shopee-care" } }] },
-          { $set: { owner: shopeeOwner.name, ownerSource: "shopee-care", updatedAt: now.toISOString() } });
-        if (result.modifiedCount) await writeAudit(null, "assign", "customer", id, { owner: customer.owner }, { owner: shopeeOwner.name, reason: "Shopee" });
-        if (result.matchedCount || customer.owner === shopeeOwner.name) customer.owner = shopeeOwner.name;
-      }
-      const orderOwners = new Map(shopeeOrders.map(order => [order.id, customerMap.get(order.customerId)?.owner]));
-      const assigned = shopeeOrders.filter(order => orderOwners.get(order.id) === shopeeOwner.name);
-      for (const order of assigned) order.owner = shopeeOwner.name;
-      if (assigned.length) await db.collection(collections.careTasks).updateMany({
-        $or: [{ orderId: { $in: assigned.map(order => order.id) } }, { orderCode: { $in: assigned.map(order => order.code).filter(Boolean) } }],
-        status: { $in: ["due", "overdue", "paused"] }, archivedAt: { $exists: false }, owner: { $ne: shopeeOwner.name },
-      }, { $set: { owner: shopeeOwner.name, updatedAt: now.toISOString() } });
-    }
     const previouslyBought = new Map<string, Set<string>>();
     for (const order of salesOrders) {
       const customer = customerMap.get(order.customerId);
