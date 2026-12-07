@@ -35,7 +35,7 @@ type HaravanOrder = {
   cancelled_at?: string | null;
   financial_status?: string | null;
   total_price?: number | string;
-  shipping_lines?: { price?: number | string }[];
+  shipping_lines?: { price?: number | string; title?: string; code?: string }[];
   fulfillment_status?: string | null;
   fulfillments?: HaravanFulfillmentState[];
   total_discounts?: number | string;
@@ -393,6 +393,7 @@ async function syncHaravanDataUnlocked() {
         haravanGiftPromotion: readHaravanGiftPromotion(order.note, order.discount_codes),
         total: Number(order.total_price || 0),
         shippingFee: haravanShippingFee(order.shipping_lines) ?? null,
+        shippingCarrier: order.shipping_lines?.map(line => line.title || line.code || "").find(Boolean) || "",
         deliveryState: haravanDeliveryState(order.fulfillment_status, order.fulfillments),
         deliveredOn: haravanDeliveredOn(order.fulfillments),
         owner: isShopeeOrder(order.source_name ?? undefined) ? "Chưa phân công" : manualAssignment?.owner || mapped.owner,

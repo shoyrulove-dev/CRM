@@ -32,6 +32,8 @@ import { OrderReportReconciliation } from "@/components/order-report-reconciliat
 import { customerSkuPreview, stockReportsCollection, type StockReport } from "@/lib/customer-sku-preview";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { reportDay } from "@/lib/report-filters";
+import { validDay } from "@/lib/month-range";
+import { treatmentAlert } from "@/lib/sku-treatment-plan";
 import { writeAudit } from "@/lib/audit";
 
 async function pauseCustomerCare(id: string, form: FormData) {
@@ -116,6 +118,35 @@ async function recordRemainingStock(id: string, form: FormData) {
   redirect(`${url}&stock=saved#sku-preview`);
 }
 
+const treatmentModes = { revisit: "Hẹn ngày liệu trình mới", switch: "Chuyển đổi liệu trình", issue: "Tạm ngưng để xử lý vấn đề",
+  unreachable: "Không liên lạc được", resume: "Tiếp tục chăm sóc" } as const;
+const alertColors = { 30: ["#e6f5eb", "#176438"], 60: ["#e5f1ff", "#174f89"], 90: ["#fce8f1", "#872450"],
+  120: ["#fce8e7", "#91251d"], 180: ["#f1e7fb", "#622890"] } as const;
+
+async function recordTreatmentException(id: string, form: FormData) {
+  "use server";
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !hasPermission(user, "customers") || !hasPermission(user, "care") || !hasDatabase()) notFound();
+  const db = await getDatabase();
+  if (!await db.collection(collections.customers).findOne({ id, ...(canSeeAll(user) ? {} : { owner: user.name }) })) notFound();
+  const sku = String(form.get("sku") || ""), mode = String(form.get("mode") || "") as keyof typeof treatmentModes;
+  const revisitOn = validDay(String(form.get("revisitOn") || ""));
+  const replacementSku = String(form.get("replacementSku") || "").trim().toUpperCase();
+  const rows = await customerSkuPreview(id);
+  const now = new Date(), today = reportDay(now.toISOString());
+  const url = `/customers/${encodeURIComponent(id)}?tab=orders&cycles=1`;
+  if (!Object.hasOwn(treatmentModes, mode) || !rows.some(row => row.sku === sku && row.hasUsageCycle) ||
+      (mode === "revisit" && (!revisitOn || revisitOn < today)) ||
+      (mode === "switch" && (sku === replacementSku || !rows.some(row => row.sku === replacementSku && row.hasUsageCycle))))
+    redirect(`${url}&stock=exception-invalid#sku-preview`);
+  await db.collection<StockReport>(stockReportsCollection).insertOne({ customerId: id, sku, reportedOn: today,
+    remainingDays: 0, recordedAt: now, employee: user.name, mode,
+    ...(mode === "revisit" && revisitOn ? { revisitOn } : {}), ...(mode === "switch" ? { replacementSku } : {}) });
+  await writeAudit(user, "update", "sku_treatment", id, null, { sku, mode, revisitOn: mode === "revisit" ? revisitOn : undefined,
+    replacementSku: mode === "switch" ? replacementSku : undefined });
+  redirect(`${url}&stock=exception-saved#sku-preview`);
+}
+
 export const dynamic = "force-dynamic";
 type Tab = "orders" | "reminders" | "care" | "tickets";
 export default async function CustomerProfilePage({
@@ -150,7 +181,7 @@ export default async function CustomerProfilePage({
   const today = reportDay(new Date().toISOString());
   const groupedReminders = groupSkuReminderPreview((skuPreview ?? []).flatMap(row => {
     const reminder = row.steps.find(step => step.step === "B3");
-    return !customer.doNotContact && !customer.carePausedReason && !row.held && row.cycle && reminder && reminder.day >= today
+    return !customer.doNotContact && !customer.carePausedReason && !row.held && !row.exception && row.cycle && reminder && reminder.day >= today
       ? [{ sku: row.sku, endsOn: row.cycle.endsOn, remindOn: reminder.day }] : [];
   })).filter(group => group.skus.length > 1);
   const employees = allUsers
@@ -306,12 +337,16 @@ export default async function CustomerProfilePage({
           </div>}
           {query.stock === "saved" && <p role="status">Đã lưu số ngày khách báo còn dùng. Lịch tự động sẽ cập nhật ở lượt chạy tiếp theo.</p>}
           {query.stock === "invalid" && <p role="alert">Chọn sản phẩm đã có chu kỳ sử dụng và nhập số ngày còn dùng từ 0 đến 3.650.</p>}
-          <p className="panel-head">Bản xem trước dùng ngày giao thành công từ Haravan. Nếu chưa có ngày giao, CRM dùng ngày đặt cộng 3 ngày.</p>
+          {query.stock === "exception-saved" && <p role="status">Đã lưu tình trạng liệu trình. Lịch sẽ cập nhật ở lượt chạy tiếp theo.</p>}
+          {query.stock === "exception-invalid" && <p role="alert">Kiểm tra ngày khách hẹn hoặc chọn một sản phẩm khác đã mua và có chu kỳ sử dụng.</p>}
+          <p className="panel-head">Đơn theo kịch bản mới tính từ ngày đặt. POS, Ahamove và đơn vận chuyển Khác dùng ngày đặt, các đơn còn lại cộng thêm 3 ngày.</p>
           <div className="table-wrap"><table>
             <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th><th>Khách báo còn dùng</th></tr></thead>
-            <tbody>{skuPreview.map(row => <tr key={row.sku}><td>{row.name}</td><td>{row.sku}</td><td>{row.count}</td>
-              <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}</td><td>
-                {customer.carePausedReason ? "Đã ngưng chăm sóc" : customer.doNotContact ? "Tạm dừng vì khách không muốn được liên hệ" : row.steps.length ? <details><summary>{row.held ? "Tạm dừng nhắc mua" : row.steps.find(step => step.step === "B3")?.day} · Xem lịch dự kiến</summary>
+            <tbody>{skuPreview.map(row => {
+              const alert = !row.exception && !row.held && !customer.doNotContact && !customer.carePausedReason && row.cycle ? treatmentAlert(row.cycle.endsOn, today) : undefined;
+              return <tr key={row.sku}><td>{row.name}</td><td>{row.sku}</td><td>{row.count}</td>
+              <td>{row.last}</td><td>{row.cycle?.endsOn ?? "Chưa cấu hình SKU"}{alert && <p><span style={{ backgroundColor: alertColors[alert][0], color: alertColors[alert][1], padding: "2px 6px" }}>Quá {alert} ngày</span></p>}</td><td>
+                {customer.carePausedReason ? "Đã ngưng chăm sóc" : customer.doNotContact ? "Tạm dừng vì khách không muốn được liên hệ" : row.exception?.mode ? `${treatmentModes[row.exception.mode]}${row.exception.revisitOn ? ` · ${row.exception.revisitOn}` : ""}${row.exception.replacementSku ? ` · ${row.exception.replacementSku}` : ""}` : row.steps.length ? <details><summary>{row.held ? "Tạm dừng nhắc mua" : row.steps.find(step => step.step === "B3")?.day} · Xem lịch dự kiến</summary>
                   <ul>{row.steps.map(step => <li key={step.step}>{step.step} · {step.day} · {step.channel} · {step.purpose}
                     {row.held && ["B3", "B4", "B5"].includes(step.step) && " · Tạm dừng"}</li>)}</ul>
                 </details> : "—"}
@@ -321,7 +356,17 @@ export default async function CustomerProfilePage({
                   <input type="hidden" name="sku" value={row.sku} />
                   <label>Số ngày <input aria-label={`Số ngày còn dùng của ${row.sku}`} name="remainingDays" type="number" min="0" max="3650" required /></label>
                   <button className="secondary-button">Lưu</button>
-                </form>}</td></tr>)}
+                </form>}
+                {row.hasUsageCycle && hasPermission(user, "care") && !user?.mustChangePassword && <details>
+                  <summary>Điều chỉnh tình trạng</summary>
+                  <form action={recordTreatmentException.bind(null, id)}>
+                    <input type="hidden" name="sku" value={row.sku} />
+                    <label>Tình trạng <select name="mode" defaultValue={row.exception?.mode || "resume"}>{Object.entries(treatmentModes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                    <label>Ngày khách hẹn <input type="date" name="revisitOn" min={today} defaultValue={row.exception?.revisitOn} /></label>
+                    <label>Sản phẩm thay thế <select name="replacementSku" defaultValue={row.exception?.replacementSku || ""}><option value="">Chọn sản phẩm</option>{skuPreview.filter(item => item.sku !== row.sku && item.hasUsageCycle).map(item => <option key={item.sku} value={item.sku}>{item.sku} · {item.name}</option>)}</select></label>
+                    <button className="secondary-button">Lưu tình trạng</button>
+                  </form>
+                </details>}</td></tr>; })}
               {!skuPreview.length && <tr><td colSpan={7}>Chưa tìm thấy sản phẩm có SKU trong lịch sử mua.</td></tr>}
             </tbody>
           </table></div>

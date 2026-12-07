@@ -7,7 +7,8 @@ import { defaultCareAutomation } from "./care-automation-defaults";
 import { reconcileSkuCare } from "./sku-care-scheduler";
 import { groupDailyOrderCare } from "./care-daily-group";
 import { isShopeeOrder } from "./order-report-adjustment";
-import { skuAfterDeliveryDay, skuCareDefaults, skuCareSettingsId } from "./sku-usage-cycle";
+import { skuAfterDeliveryDay, skuCareDefaults, skuCareSettingsId, skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
+import { treatmentPlanStart } from "./sku-treatment-plan";
 
 
 const fixedHolidays = [
@@ -133,6 +134,12 @@ export async function runScheduler() {
         { projection: { _id: 0 } },
       ).sort({ orderDate: 1, haravanCreatedAt: 1, code: 1 })
       .toArray()) as unknown as SalesOrder[];
+    const skuConfigs = await db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray();
+    const timedSkus = new Set(skuConfigs.filter(row => row.daysPerBox > 0).map(row => row._id));
+    for (const row of skuConfigs) if (row.components?.some(part => timedSkus.has(part.sku))) timedSkus.add(row._id);
+    const anonymousCustomerIds = new Set(customers.filter(customer => customer.name?.trim() === "Khách Haravan" && !customer.phone?.trim()).map(customer => customer.id));
+    const sheetOrders = new Set(salesOrders.filter(order => order.orderDate >= treatmentPlanStart && !anonymousCustomerIds.has(order.customerId) &&
+      order.products?.some(line => timedSkus.has(line.sku?.trim().toUpperCase()))).map(order => order.id));
     const previouslyBought = new Map<string, Set<string>>();
     for (const order of salesOrders) {
       const customer = customerMap.get(order.customerId);
@@ -143,6 +150,7 @@ export async function runScheduler() {
       for (const sku of skus) if (sku) seen.add(sku);
       previouslyBought.set(order.customerId, seen);
       if (order.orderDate < recentOrderDate) continue;
+      if (sheetOrders.has(order.id)) continue;
       const newFollowUp = order.orderDate >= "2026-12-07";
       for (const rule of newFollowUp ? newOrderRules : activeRules) {
         const useB1 = newFollowUp && (rule === legacyFollowUp || rule === b1);
@@ -275,8 +283,10 @@ export async function runScheduler() {
       runBulk(birthdayOperations),
       runBulk(holidayOperations),
     ]);
-    const anonymousCustomerIds = new Set(customers.filter(customer => customer.name?.trim() === "Khách Haravan" && !customer.phone?.trim()).map(customer => customer.id));
     const skuCareCreated = automation.orders ? await reconcileSkuCare(salesOrders.filter(order => !anonymousCustomerIds.has(order.customerId)), customerMap, now) : 0;
+    if (automation.orders && sheetOrders.size) await db.collection(collections.careTasks).updateMany({ source: "order-rule", orderId: { $in: [...sheetOrders] },
+      scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } }] },
+      { $set: { status: "paused", pauseReason: "Đã dùng lịch theo liệu trình" }, $unset: { groupedInto: "", groupedPurposes: "" } });
     await db.collection(collections.careTasks).updateMany({ skuCareStep: "B1", source: "order-rule", scheduleCustomized: { $ne: true },
       orderId: { $nin: salesOrders.map(order => order.id) }, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },
       { $set: { status: "paused", pauseReason: "Đơn không còn đủ điều kiện chăm sóc" }, $unset: { groupedInto: "", groupedPurposes: "" } });

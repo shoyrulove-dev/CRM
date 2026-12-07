@@ -2,12 +2,13 @@ import type { AnyBulkWriteOperation, Document } from "mongodb";
 import { createHash } from "node:crypto";
 import { writeAudit } from "./audit";
 import { collections } from "./data-store";
-import { stockReportsCollection, summarizeSkuPurchases, type StockReport } from "./customer-sku-preview";
+import { stockReportsCollection, summarizeSkuPurchases, treatmentException, type StockReport } from "./customer-sku-preview";
 import { openHealthHolds } from "./health-care-hold";
 import { getDatabase } from "./mongodb";
 import { isShopeeOrder } from "./order-report-adjustment";
 import { reportDay } from "./report-filters";
-import { groupSkuReminderPreview, previewSkuCare, skuCareSettingsId, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
+import { treatmentPlan, treatmentPlanStart } from "./sku-treatment-plan";
+import { groupSkuReminderPreview, previewSkuCare, skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import type { Customer, SalesOrder } from "./types";
 
 const source = "sku-cycle";
@@ -42,7 +43,8 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     openHealthHolds(ids),
     db.collection<StockReport>(stockReportsCollection).find({ customerId: { $in: ids } }).sort({ recordedAt: 1, _id: 1 }).toArray(),
   ]);
-  const stock = new Map(reports.map(row => [JSON.stringify([row.customerId, row.sku]), row]));
+  const stock = new Map(reports.filter(row => !row.mode).map(row => [JSON.stringify([row.customerId, row.sku]), row]));
+  const exceptions = new Map(reports.filter(row => row.mode).map(row => [JSON.stringify([row.customerId, row.sku]), row]));
   const desired = new Set<string>();
   const latestByCustomer = new Map<string, Map<string, string>>();
   const updates: AnyBulkWriteOperation<Document>[] = [];
@@ -52,6 +54,8 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     const pending: Array<{ sku: string; name: string; endsOn: string; orderId: string; remindOn: string; channel: string; purpose: string }> = [];
     const taskUpdates: Array<{ owner: string }> = [];
     const purchasesById = new Map(purchases.map(order => [order.id, order]));
+    const newReminders = new Map<string, typeof pending[number]>();
+    const holidays = new Set<string>(settings?.holidays ?? []);
     const skuPurchases = summarizeSkuPurchases(purchases, configured);
     latestByCustomer.set(customerId, new Map(skuPurchases.map(([sku, row]) => [sku, row.lastOrderId])));
     for (const [sku, row] of skuPurchases) {
@@ -60,14 +64,26 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       if (!config || config.daysPerBox <= 0) continue;
       const cycle = skuUsageCycle(row.purchases, stock.get(JSON.stringify([customerId, sku])));
       if (!cycle) continue;
-      const steps = previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
+      const exception = treatmentException(exceptions.get(JSON.stringify([customerId, sku])), row.last);
+      if (exception) {
+        if (exception.mode === "revisit" && exception.revisitOn) plan(`LT-hen-${exception.revisitOn}`, [{ sku, name: row.name,
+          endsOn: cycle.endsOn, orderId: row.lastOrderId, remindOn: exception.revisitOn, channel: "Gọi điện", purpose: "Hỏi thăm theo ngày khách hẹn" }]);
+        continue;
+      }
+      const newPlan = row.last >= treatmentPlanStart;
+      const steps = newPlan ? treatmentPlan(sku, row.deliveredOn || row.last, cycle.endsOn, row.lastQuantity, row.orders.size > 1,
+        stock.has(JSON.stringify([customerId, sku]))) : previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
         longTerm: config.category === "Liệu trình dài hạn", followUpDays: config.followUpDays }, settings?.steps, settings?.holidays);
       for (const step of steps) {
-        const item = { sku, name: row.name, endsOn: cycle.endsOn, orderId: row.lastOrderId, remindOn: step.day, channel: step.channel, purpose: step.purpose };
-        if (step.step === "B3") pending.push(item);
+        const item = { sku, name: row.name, endsOn: cycle.endsOn, orderId: row.lastOrderId, remindOn: newPlan ? skuCareWorkday(step.day, holidays) : step.day, channel: step.channel, purpose: step.purpose };
+        if (step.step === "B3" && newPlan) {
+          const current = newReminders.get(row.lastOrderId);
+          if (!current || item.endsOn < current.endsOn || (item.endsOn === current.endsOn && item.remindOn < current.remindOn)) newReminders.set(row.lastOrderId, item);
+        } else if (step.step === "B3") pending.push(item);
         else if (step.step !== "B1") plan(step.step, [item]);
       }
     }
+    pending.push(...newReminders.values());
     const bySku = new Map(pending.map(item => [item.sku, item]));
     const shopeePending = pending.filter(item => isShopeeOrder(purchasesById.get(item.orderId)?.channel));
     const otherPending = pending.filter(item => !isShopeeOrder(purchasesById.get(item.orderId)?.channel));

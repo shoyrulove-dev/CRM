@@ -53,7 +53,7 @@ export default async function CustomersPage({
     result = await getCustomersPage(
       {
         search: params.q,
-        sku: ["7", "14", "30", "past"].includes(params.depletion || "") ? undefined : params.sku,
+        sku: ["7", "14", "30", "past", "alert-30", "alert-60", "alert-90", "alert-120", "alert-180"].includes(params.depletion || "") ? undefined : params.sku,
         depletionCustomers: await customersBySkuDepletion(params.depletion, params.sku),
         purchases: params.purchases,
         rfm: params.rfm,
@@ -126,6 +126,7 @@ export default async function CustomersPage({
             <option value="">Mọi ngày dự kiến</option>
             <option value="7">Sắp hết trong 7 ngày</option><option value="14">Sắp hết trong 14 ngày</option>
             <option value="30">Sắp hết trong 30 ngày</option><option value="past">Đã quá ngày dự kiến hết</option>
+            {[30, 60, 90, 120, 180].map(days => <option key={days} value={`alert-${days}`}>Cảnh báo quá hạn mức {days} ngày</option>)}
           </select>
           <select className="ghost-select" name="purchases" aria-label="Số đơn đã mua" defaultValue={params.purchases || ""}>
             <option value="">Mọi số đơn mua</option>

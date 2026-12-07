@@ -121,6 +121,20 @@ test('daily grouping combines holiday follow-up with order care and preserves di
   assert.equal(writes[1].updateOne.update.$set.groupedInto, 'order');
 });
 
+test('treatment sheet uses shipping rules, HH007 repeat milestones, and exact alert thresholds', () => {
+  const { treatmentStart, treatmentPlan, treatmentAlert } = load('sku-treatment-plan');
+  for (const order of [{ channel: 'POS' }, { shippingCarrier: 'Ahamove' }, { shippingCarrier: 'Khác' }])
+    assert.equal(treatmentStart({ ...order, orderDate: '2026-12-01' }), '2026-12-01');
+  assert.equal(treatmentStart({ shippingCarrier: 'J&T', orderDate: '2026-12-01' }), '2026-12-04');
+  const start = '2026-12-14';
+  assert.equal(treatmentPlan('HH007', start, '2026-12-29', 1, true, false).map(x => x.day).join(','), '2026-12-28');
+  assert.equal(treatmentPlan('HH007', start, '2027-01-13', 2, true, false).map(x => x.day).join(','), '2027-01-13');
+  assert.equal(treatmentPlan('HH007', start, '2027-02-12', 4, true, false).map(x => x.day).join(','), '2027-01-13,2027-02-12');
+  assert.equal(treatmentAlert('2026-01-01', '2026-01-30'), undefined);
+  assert.equal(treatmentAlert('2026-01-01', '2026-01-31'), 30);
+  assert.equal(treatmentAlert('2026-01-01', '2026-06-30'), 180);
+});
+
 test('health digest retries the previous evening and sends once for its reporting day', async () => {
   const sent = [], deliveries = new Set();
   let fail = true;
@@ -171,11 +185,12 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
     async findOne() { return null; },
     async bulkWrite(rows) { writes.push(...rows.map(row => row.updateOne)); return { upsertedCount: rows.filter(row => row.updateOne.upsert).length }; },
   }; } };
-  const preview = load('customer-sku-preview', { 'server-only': {}, './mongodb': {}, './report-filters': filters, './sku-usage-cycle': cycle, './health-care-hold': {} });
+  const treatment = load('sku-treatment-plan');
+  const preview = load('customer-sku-preview', { 'server-only': {}, './mongodb': {}, './report-filters': filters, './sku-usage-cycle': cycle, './health-care-hold': {}, './sku-treatment-plan': treatment });
   const { reconcileSkuCare } = load('sku-care-scheduler', {
     'node:crypto': require('node:crypto'), './audit': { writeAudit: async () => {} }, './data-store': { collections: { careTasks: 'tasks', settings: 'settings', users: 'users', customers: 'customers' } }, './mongodb': { getDatabase: async () => db },
     './health-care-hold': { openHealthHolds: async () => held }, './customer-sku-preview': preview, './report-filters': filters, './sku-usage-cycle': cycle,
-    './order-report-adjustment': load('order-report-adjustment'),
+    './order-report-adjustment': load('order-report-adjustment'), './sku-treatment-plan': treatment,
   });
   const order = { id: 'first', customerId: 'c', orderDate: '2026-12-01', deliveredOn: '2026-12-03',
     products: ['A', 'B'].map(sku => ({ sku, name: sku, quantity: 1 })) };
@@ -220,6 +235,11 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   assert.equal(amended.upsert, undefined);
   assert.equal(amended.update.$set.skuCareItems[0].endsOn, '2026-12-17');
   assert.equal(amended.update.$set.dueAt, '2026-12-10T02:00:00.000Z');
+  reports.push({ customerId: 'c', sku: 'A', reportedOn: '2026-12-07', mode: 'revisit', revisitOn: '2026-12-20' });
+  writes.length = 0;
+  await reconcileSkuCare([bundle], customers, now);
+  assert.equal(writes.find(row => row.filter.id === original.id).update.$set.status, 'paused');
+  assert.equal(writes.find(row => row.update.$setOnInsert?.skuCareStep === 'LT-hen-2026-12-20').update.$setOnInsert.dueAt, '2026-12-20T02:00:00.000Z');
 });
 
 test('advanced reports calculate SKU intervals, mature LTV and select the latest eligible contact', () => {
