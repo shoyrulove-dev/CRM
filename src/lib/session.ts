@@ -43,6 +43,11 @@ export async function verifySessionToken(token: string) {
 export function canSeeAll(user: SessionUser | null) {
   return user?.role === "admin" || user?.role === "super_admin";
 }
+
+export function canApplyCareCleanup(user: SessionUser | null) {
+  if (!user || user.mustChangePassword) return false;
+  return user.role === "super_admin" || (user.role === "admin" && user.id === "NV-adad7667-f883-4d51-b853-527e260c182d");
+}
 export function roleLabel(role: UserRole) {
   return role === "super_admin"
     ? "Super admin"

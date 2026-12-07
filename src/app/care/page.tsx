@@ -9,7 +9,7 @@ import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 import { LazyCreateButton } from "@/components/lazy-create-button";
 import { CareTaskActions } from "@/components/care-task-actions";
 import { getCurrentUser } from "@/lib/current-user";
-import { canSeeAll, hasPermission } from "@/lib/session";
+import { canApplyCareCleanup, canSeeAll, hasPermission } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { listUsers } from "@/lib/users";
 import { BulkCareButton } from "@/components/bulk-care-button";
@@ -149,7 +149,7 @@ export default async function CarePage({
             params={{ cleanup: "1", cleanupOwner: params.cleanupOwner, cleanupSegment: params.cleanupSegment }} pageKey="cleanupPage" anchor="#cleanup-preview" />
           <div className="panel-head"><p>Số liệu xem trước đến {cleanup.today}. Các lịch hiện tại chưa thay đổi.</p></div>
           <CareCleanupApproval revision={cleanup.revision} owner={params.cleanupOwner || ""} segment={params.cleanupSegment || ""}
-            approvedBy={cleanupApproval?.approvedBy} canApply={user.role === "super_admin"} changeCount={cleanup.counts.archive + cleanup.counts.reschedule} />
+            approvedBy={cleanupApproval?.approvedBy} canApply={canApplyCareCleanup(user)} changeCount={cleanup.counts.archive + cleanup.counts.reschedule} />
         </>}
       </section>}
       <section className="calendar-summary">

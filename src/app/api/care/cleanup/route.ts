@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { collections, reconcileCustomers } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { reportDay } from "@/lib/report-filters";
-import { canSeeAll } from "@/lib/session";
+import { canApplyCareCleanup, canSeeAll } from "@/lib/session";
 import { skuCareSettingsId } from "@/lib/sku-usage-cycle";
 
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (!body || !["approve", "apply"].includes(body.action) || typeof body.revision !== "string" || !/^[a-f0-9]{64}$/.test(body.revision))
     return fail("Yêu cầu dọn lịch không hợp lệ.", 400);
-  if (body.action === "apply" && user.role !== "super_admin") return fail("Chỉ Super Admin được áp dụng hàng loạt.", 403);
+  if (body.action === "apply" && !canApplyCareCleanup(user)) return fail("Bạn chưa được cấp quyền áp dụng hàng loạt.", 403);
   const filters = { owner: String(body.owner || "").slice(0, 120), segment: String(body.segment || "").slice(0, 120) };
   const db = await getDatabase();
   const settings = db.collection(collections.settings);
