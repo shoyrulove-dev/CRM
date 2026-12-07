@@ -19,6 +19,7 @@ import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CareProgramManager } from "@/components/care-program-manager";
 import { recurrenceOptions } from "@/lib/care-recurrence";
 import { previewCareCleanup } from "@/lib/care-cleanup-preview";
+import { CareCleanupApproval } from "@/components/care-cleanup-approval";
 import { healthHoldMessage, isHealthHeld, openHealthHolds, repurchaseSku } from "@/lib/health-care-hold";
 import "../care-import.css";
 
@@ -89,6 +90,8 @@ export default async function CarePage({
   const canPreviewCleanup = canSeeAll(user) && !user.mustChangePassword;
   const cleanup = canPreviewCleanup && params.cleanup === "1"
     ? await previewCareCleanup({ owner: params.cleanupOwner, segment: params.cleanupSegment }) : null;
+  const cleanupApproval = cleanup ? await (await getDatabase()).collection(collections.settings)
+    .findOne({ id: `care_cleanup_${cleanup.revision}` }, { projection: { approvedBy: 1 } }) : null;
   const cleanupSize = 25;
   const cleanupPage = Math.min(Math.max(1, Math.ceil((cleanup?.changes.length ?? 0) / cleanupSize)),
     Math.max(1, Math.floor(Number(params.cleanupPage) || 1)));
@@ -145,6 +148,8 @@ export default async function CarePage({
           <Pagination page={cleanupPage} size={cleanupSize} total={cleanup.changes.length} pathname="/care"
             params={{ cleanup: "1", cleanupOwner: params.cleanupOwner, cleanupSegment: params.cleanupSegment }} pageKey="cleanupPage" anchor="#cleanup-preview" />
           <div className="panel-head"><p>Số liệu xem trước đến {cleanup.today}. Các lịch hiện tại chưa thay đổi.</p></div>
+          <CareCleanupApproval revision={cleanup.revision} owner={params.cleanupOwner || ""} segment={params.cleanupSegment || ""}
+            approvedBy={cleanupApproval?.approvedBy} canApply={user.role === "super_admin"} changeCount={cleanup.counts.archive + cleanup.counts.reschedule} />
         </>}
       </section>}
       <section className="calendar-summary">

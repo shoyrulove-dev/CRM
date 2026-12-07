@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { collections } from "./data-store";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { reportDay } from "./report-filters";
@@ -19,7 +20,7 @@ export async function previewCareCleanup(filters: { owner?: string; segment?: st
   const names = new Map(customers.map(customer => [customer.id, customer.name]));
   const recentBuyers = new Set(recentCustomers);
   const counts = { keep: 0, archive: 0, reschedule: 0, review: 0 };
-  const changes: { id: string; customer: string; day: string; owner: string; purpose: string; action: "archive" | "reschedule" | "review" }[] = [];
+  const changes: { id: string; customerId: string; customer: string; day: string; dueAt: string; currentOwner?: string; owner: string; purpose: string; action: "archive" | "reschedule" | "review" }[] = [];
   for (const task of tasks) {
     const day = typeof task.dueAt === "string" ? reportDay(task.dueAt) : "";
     if (!day || day >= today || (filters.segment && segments.get(task.customerId) !== filters.segment)) continue;
@@ -28,9 +29,11 @@ export async function previewCareCleanup(filters: { owner?: string; segment?: st
     counts[action]++;
     if (action !== "keep") changes.push({
       id: task.id, customer: names.get(task.customerId) || task.customerId || "Chưa rõ",
-      day, owner: task.owner || "Chưa phân công", purpose: task.purpose || "", action,
+      day, dueAt: task.dueAt, currentOwner: task.owner, customerId: task.customerId,
+      owner: task.owner || "Chưa phân công", purpose: task.purpose || "", action,
     });
   }
   changes.sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
-  return { counts, changes, today, segments: [...new Set(segments.values())].filter((value): value is string => typeof value === "string" && !!value).sort() };
+  const revision = createHash("sha256").update(JSON.stringify([today, filters.owner || "", filters.segment || "", counts, changes])).digest("hex");
+  return { counts, changes, today, revision, segments: [...new Set(segments.values())].filter((value): value is string => typeof value === "string" && !!value).sort() };
 }
