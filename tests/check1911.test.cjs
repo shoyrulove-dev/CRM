@@ -240,6 +240,12 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   await reconcileSkuCare([bundle], customers, now);
   assert.equal(writes.find(row => row.filter.id === original.id).update.$set.status, 'paused');
   assert.equal(writes.find(row => row.update.$setOnInsert?.skuCareStep === 'LT-hen-2026-12-20').update.$setOnInsert.dueAt, '2026-12-20T02:00:00.000Z');
+  reports.push({ customerId: 'c', sku: 'A', reportedOn: '2026-12-07', mode: 'unreachable' });
+  writes.length = 0;
+  await reconcileSkuCare([bundle], customers, now);
+  assert.equal(writes.find(row => row.filter.id === original.id).update.$set.status, 'paused');
+  const followUp = writes.find(row => row.update.$setOnInsert?.skuCareStep === 'LT-tin-nhan-2026-12-07');
+  assert.equal(followUp.update.$setOnInsert.channel, 'Zalo');
 });
 
 test('advanced reports calculate SKU intervals, mature LTV and select the latest eligible contact', () => {

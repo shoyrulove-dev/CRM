@@ -68,6 +68,11 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       if (exception) {
         if (exception.mode === "revisit" && exception.revisitOn) plan(`LT-hen-${exception.revisitOn}`, [{ sku, name: row.name,
           endsOn: cycle.endsOn, orderId: row.lastOrderId, remindOn: exception.revisitOn, channel: "Gọi điện", purpose: "Hỏi thăm theo ngày khách hẹn" }]);
+        if (exception.mode === "unreachable") {
+          const remindOn = exception.reportedOn < today ? today : exception.reportedOn;
+          plan(`LT-tin-nhan-${exception.reportedOn}`, [{ sku, name: row.name, endsOn: cycle.endsOn, orderId: row.lastOrderId,
+            remindOn, channel: "Zalo", purpose: "Gửi tin nhắn hỏi thăm khách chưa nghe máy" }]);
+        }
         continue;
       }
       const newPlan = row.last >= treatmentPlanStart;
@@ -110,7 +115,8 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       desired.add(id);
       if (previous?.status === "done" || previous?.scheduleCustomized ||
           (previous?.status === "paused" && !previous.groupedInto && previous.pauseReason !== obsoleteReason) || (!previous && lead.remindOn < today)) return;
-      const dueAt = new Date(`${lead.remindOn}T09:00:00+07:00`).toISOString();
+      const dueAt = step.startsWith("LT-tin-nhan-") && previous?.dueAt
+        ? previous.dueAt : new Date(`${lead.remindOn}T09:00:00+07:00`).toISOString();
       if (customer!.careResumedAt && dueAt < customer!.careResumedAt) return;
       const sourceOrder = purchasesById.get(lead.orderId);
       const shopee = isShopeeOrder(sourceOrder?.channel);
