@@ -7,6 +7,7 @@ import { reportDay } from "@/lib/report-filters";
 import { risingOverdueWorkload } from "@/lib/care-overdue-trend";
 import { careOccasionName, isCareOccasion, occasionSources } from "@/lib/care-occasion";
 import type { CareTask } from "@/lib/types";
+import { rollingCareQueue } from "@/lib/care-queue";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user || user.mustChangePassword || (!hasPermission(user, "care") && !hasPermission(user, "tickets")))
@@ -20,17 +21,20 @@ export async function GET() {
     tomorrow = new Date(now.getTime() + 86400000).toISOString();
   const filter = {
     status: { $in: ["due", "overdue"] as const },
-    dueAt: { $lte: tomorrow },
+    deletedAt: { $exists: false },
     ...(canSeeAll(user) ? {} : { owner: user.name }),
   };
   const tasks = hasPermission(user, "care") ? await db
     .collection<CareTask>(collections.careTasks)
-    .find({ ...filter, $or: [
-      { source: { $nin: occasionSources }, occasion: { $exists: false } },
-      { dueAt: { $gt: new Date(now.getTime() - 86400000).toISOString(), $lte: tomorrow } },
-    ] }, { projection: { _id: 0, id: 1, customer: 1, purpose: 1, dueAt: 1, status: 1, source: 1, occasion: 1 } })
-    .sort({ dueAt: 1 })
-    .limit(20)
+    .aggregate<CareTask>([
+      { $match: { ...filter, $or: [
+        { source: { $nin: occasionSources }, occasion: { $exists: false } },
+        { dueAt: { $gt: new Date(now.getTime() - 86400000).toISOString() } },
+      ] } },
+      ...rollingCareQueue(new Date(`${reportDay(now.toISOString())}T00:00:00+07:00`).toISOString()),
+      { $match: { dueAt: { $lte: tomorrow } } }, { $sort: { dueAt: 1, id: 1 } }, { $limit: 20 },
+      { $project: { _id: 0, id: 1, customer: 1, purpose: 1, dueAt: 1, status: 1, source: 1, occasion: 1 } },
+    ])
     .toArray() : [];
   const recipient = hasPermission(user, "tickets") && await db.collection(collections.settings).findOne({
     id: "health_alert_recipients", userIds: user.id,

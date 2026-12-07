@@ -681,21 +681,12 @@ export async function getDashboardData(user?: SessionUser | null) {
       db.collection(collections.customers).find(ownerFilter, {
         projection: { _id: 0, id: 1, status: 1, owner: 1 },
       }).toArray(),
-      db.collection(collections.careTasks).find(
-        { ...ownerFilter, ...openCare },
-        {
-          projection: {
-            _id: 0,
-            id: 1,
-            customer: 1,
-            phone: 1,
-            purpose: 1,
-            channel: 1,
-            dueAt: 1,
-            status: 1,
-          },
-        },
-      ).sort({ dueAt: 1 }).limit(7).toArray(),
+      db.collection(collections.careTasks).aggregate([
+        { $match: { ...ownerFilter, ...openCare, deletedAt: { $exists: false } } },
+        ...rollingCareQueue(dayBounds(today)!.$gte),
+        { $sort: { dueAt: 1, id: 1 } }, { $limit: 7 },
+        { $project: { _id: 0, id: 1, customer: 1, phone: 1, purpose: 1, channel: 1, dueAt: 1, status: 1 } },
+      ]).toArray(),
       db.collection(collections.careTasks).countDocuments({ ...ownerFilter, status: "done" }),
       db.collection(collections.careActivities).find(activityFilter, {
         projection: { _id: 0, occurredAt: 1, contactStatus: 1, result: 1, adverseReaction: 1 },
