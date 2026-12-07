@@ -132,18 +132,20 @@ async function recordTreatmentException(id: string, form: FormData) {
   const sku = String(form.get("sku") || ""), mode = String(form.get("mode") || "") as keyof typeof treatmentModes;
   const revisitOn = validDay(String(form.get("revisitOn") || ""));
   const replacementSku = String(form.get("replacementSku") || "").trim().toUpperCase();
+  const replacementDays = Number(form.get("replacementDays"));
   const rows = await customerSkuPreview(id);
   const now = new Date(), today = reportDay(now.toISOString());
   const url = `/customers/${encodeURIComponent(id)}?tab=orders&cycles=1`;
   if (!Object.hasOwn(treatmentModes, mode) || !rows.some(row => row.sku === sku && row.hasUsageCycle) ||
       (mode === "revisit" && (!revisitOn || revisitOn < today)) ||
-      (mode === "switch" && (sku === replacementSku || !rows.some(row => row.sku === replacementSku && row.hasUsageCycle))))
+      (mode === "switch" && (sku === replacementSku || !Number.isInteger(replacementDays) || replacementDays < 1 || replacementDays > 3650 ||
+        !rows.some(row => row.sku === replacementSku && row.hasUsageCycle && !row.exception && !row.held))))
     redirect(`${url}&stock=exception-invalid#sku-preview`);
   await db.collection<StockReport>(stockReportsCollection).insertOne({ customerId: id, sku, reportedOn: today,
-    remainingDays: 0, recordedAt: now, employee: user.name, mode,
+    remainingDays: mode === "switch" ? replacementDays : 0, recordedAt: now, employee: user.name, mode,
     ...(mode === "revisit" && revisitOn ? { revisitOn } : {}), ...(mode === "switch" ? { replacementSku } : {}) });
   await writeAudit(user, "update", "sku_treatment", id, null, { sku, mode, revisitOn: mode === "revisit" ? revisitOn : undefined,
-    replacementSku: mode === "switch" ? replacementSku : undefined });
+    replacementSku: mode === "switch" ? replacementSku : undefined, replacementDays: mode === "switch" ? replacementDays : undefined });
   redirect(`${url}&stock=exception-saved#sku-preview`);
 }
 
@@ -338,7 +340,7 @@ export default async function CustomerProfilePage({
           {query.stock === "saved" && <p role="status">Đã lưu số ngày khách báo còn dùng. Lịch tự động sẽ cập nhật ở lượt chạy tiếp theo.</p>}
           {query.stock === "invalid" && <p role="alert">Chọn sản phẩm đã có chu kỳ sử dụng và nhập số ngày còn dùng từ 0 đến 3.650.</p>}
           {query.stock === "exception-saved" && <p role="status">Đã lưu tình trạng liệu trình. Lịch sẽ cập nhật ở lượt chạy tiếp theo.</p>}
-          {query.stock === "exception-invalid" && <p role="alert">Kiểm tra ngày khách hẹn hoặc chọn một sản phẩm khác đã mua và có chu kỳ sử dụng.</p>}
+          {query.stock === "exception-invalid" && <p role="alert">Kiểm tra ngày hẹn. Khi đổi liệu trình, chọn sản phẩm khác đã mua, đang được theo dõi và nhập 1–3.650 ngày sử dụng.</p>}
           <p className="panel-head">Đơn theo kịch bản mới tính từ ngày đặt. POS, Ahamove và đơn vận chuyển Khác dùng ngày đặt, các đơn còn lại cộng thêm 3 ngày.</p>
           <div className="table-wrap"><table>
             <thead><tr><th>Sản phẩm</th><th>SKU</th><th>Số đơn</th><th>Mua gần nhất</th><th>Dự kiến hết</th><th>Dự kiến nhắc</th><th>Khách báo còn dùng</th></tr></thead>
@@ -364,6 +366,7 @@ export default async function CustomerProfilePage({
                     <label>Tình trạng <select name="mode" defaultValue={row.exception?.mode || "resume"}>{Object.entries(treatmentModes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                     <label>Ngày khách hẹn <input type="date" name="revisitOn" min={today} defaultValue={row.exception?.revisitOn} /></label>
                     <label>Sản phẩm thay thế <select name="replacementSku" defaultValue={row.exception?.replacementSku || ""}><option value="">Chọn sản phẩm</option>{skuPreview.filter(item => item.sku !== row.sku && item.hasUsageCycle).map(item => <option key={item.sku} value={item.sku}>{item.sku} · {item.name}</option>)}</select></label>
+                    <label>Số ngày dùng sản phẩm thay thế <input name="replacementDays" type="number" min={1} max={3650} /></label>
                     <button className="secondary-button">Lưu tình trạng</button>
                   </form>
                 </details>}</td></tr>; })}

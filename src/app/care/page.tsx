@@ -18,7 +18,7 @@ import { MonthFilter } from "@/components/month-filter";
 import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CareProgramManager } from "@/components/care-program-manager";
 import { recurrenceOptions } from "@/lib/care-recurrence";
-import { listCareReactivation, previewCareCleanup } from "@/lib/care-cleanup-preview";
+import { listCareReactivation, listSpecialCare, previewCareCleanup } from "@/lib/care-cleanup-preview";
 import { CareCleanupApproval } from "@/components/care-cleanup-approval";
 import { healthHoldMessage, isHealthHeld, openHealthHolds, repurchaseSku } from "@/lib/health-care-hold";
 import "../care-import.css";
@@ -56,6 +56,7 @@ export default async function CarePage({
     cleanupSegment?: string;
     cleanupPage?: string;
     reactivationPage?: string;
+    specialCarePage?: string;
   }>;
 }) {
   const params = await searchParams,
@@ -96,6 +97,8 @@ export default async function CarePage({
     .findOne({ id: `care_cleanup_${cleanup.revision}` }, { projection: { approvedBy: 1 } }) : null;
   const reactivation = canPreviewCleanup && params.reactivationPage ? await listCareReactivation(
     Math.min(100000, Math.max(1, Math.floor(Number(params.reactivationPage)) || 1)), 25) : null;
+  const specialCare = !user.mustChangePassword && params.specialCarePage ? await listSpecialCare(canSeeAll(user) ? undefined : user.name,
+    Math.min(100000, Math.max(1, Math.floor(Number(params.specialCarePage)) || 1)), 25) : null;
   const cleanupSize = 25;
   const cleanupPage = Math.min(Math.max(1, Math.ceil((cleanup?.changes.length ?? 0) / cleanupSize)),
     Math.max(1, Math.floor(Number(params.cleanupPage) || 1)));
@@ -169,6 +172,21 @@ export default async function CarePage({
             </tr>)}{!reactivation.total && <tr><td colSpan={4}>Chưa có khách cần tái kích hoạt từ lịch đã lưu trữ.</td></tr>}</tbody>
           </table></div>
           <Pagination page={reactivation.page} size={25} total={reactivation.total} pathname="/care" params={{}} pageKey="reactivationPage" anchor="#care-reactivation" />
+        </>}
+      </section>}
+      {!user.mustChangePassword && <section id="special-care" className="panel list-panel">
+        <div className="panel-head"><h2>CSKH đặc biệt</h2>
+          {!specialCare && <Link className="secondary-button" href="/care?specialCarePage=1#special-care">Xem danh sách</Link>}
+        </div>
+        {specialCare && <>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Khách hàng</th><th>SKU</th><th>Phụ trách</th><th>Ngày tạm ngưng</th></tr></thead>
+            <tbody>{specialCare.rows.map(row => <tr key={`${row.customerId}-${row.sku}`}>
+              <td>{hasPermission(user, "customers") ? <Link href={`/customers/${encodeURIComponent(row.customerId)}?tab=orders&cycles=1#sku-preview`}>{row.name}</Link> : row.name}</td>
+              <td>{row.sku}</td><td>{row.owner || "Chưa phân công"}</td><td>{row.reportedOn.split("-").reverse().join("/")}</td>
+            </tr>)}{!specialCare.total && <tr><td colSpan={4}>Chưa có liệu trình đang tạm ngưng để xử lý vấn đề.</td></tr>}</tbody>
+          </table></div>
+          <Pagination page={specialCare.page} size={25} total={specialCare.total} pathname="/care" params={{}} pageKey="specialCarePage" anchor="#special-care" />
         </>}
       </section>}
       <section className="calendar-summary">

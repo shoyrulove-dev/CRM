@@ -12,7 +12,18 @@ export type StockReport = { customerId: string; sku: string; reportedOn: string;
   mode?: "revisit" | "switch" | "issue" | "unreachable" | "resume"; revisitOn?: string; replacementSku?: string };
 
 export function treatmentException(report: StockReport | undefined, lastOrder: string) {
-  return report?.mode && report.mode !== "resume" && report.reportedOn >= lastOrder ? report : undefined;
+  return report?.mode && report.mode !== "resume" && (report.mode === "issue" || report.reportedOn >= lastOrder) ? report : undefined;
+}
+
+export function treatmentStockReports(reports: StockReport[]) {
+  const stock = new Map<string, StockReport>();
+  for (const report of reports) {
+    if (!report.mode) stock.set(JSON.stringify([report.customerId, report.sku]), report);
+    if (report.mode === "switch" && report.replacementSku && report.remainingDays > 0) {
+      stock.set(JSON.stringify([report.customerId, report.replacementSku]), { ...report, sku: report.replacementSku });
+    }
+  }
+  return stock;
 }
 const purchaseFilter: Filter<SalesOrder> = { status: "Mua hàng", deliveryState: { $nin: ["returned", "not_shipped"] } };
 
@@ -28,7 +39,7 @@ export async function customerSkuPreview(customerId: string) {
     openHealthHolds([customerId]),
     db.collection("settings").findOne({ id: skuCareSettingsId }),
   ]);
-  const latest = new Map(reports.filter(report => !report.mode).map(report => [report.sku, report]));
+  const latest = new Map([...treatmentStockReports(reports).values()].map(report => [report.sku, report]));
   const exceptions = new Map(reports.filter(report => report.mode).map(report => [report.sku, report]));
   const configured = new Map(configs.map(config => [config._id, config]));
   return summarizeSkuPurchases(orders, configured).map(([sku, row]) => {
@@ -38,7 +49,7 @@ export async function customerSkuPreview(customerId: string) {
     return {
       sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held, hasUsageCycle,
       exception: treatmentException(exceptions.get(sku), row.last),
-      steps: cycle && row.last >= treatmentPlanStart ? treatmentPlan(sku, row.deliveredOn || row.last, cycle.endsOn, row.lastQuantity, row.orders.size > 1, latest.has(sku))
+      steps: cycle && (row.last >= treatmentPlanStart || latest.get(sku)?.mode === "switch") ? treatmentPlan(sku, latest.get(sku)?.mode === "switch" ? latest.get(sku)!.reportedOn : row.deliveredOn || row.last, cycle.endsOn, row.lastQuantity, row.orders.size > 1, latest.has(sku))
         .map(step => ({ ...step, day: skuCareWorkday(step.day, new Set<string>(settings?.holidays ?? [])) }))
         : cycle ? previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
         longTerm: configured.get(sku)?.category === "Liệu trình dài hạn", followUpDays: configured.get(sku)?.followUpDays }, settings?.steps, settings?.holidays) : [],
@@ -82,12 +93,14 @@ export async function customerDepletionDates(ids?: string[], asOf?: string) {
   const scope = ids ? { customerId: { $in: ids } } : {};
   const configs = await db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray();
   const configured = new Map(configs.map(config => [config._id, config]));
-  const stock = new Map<string, StockReport>();
+  const reports: StockReport[] = [];
   const exceptions = new Map<string, StockReport>();
   for await (const report of db.collection<StockReport>(stockReportsCollection).find(scope).sort({ recordedAt: 1, _id: 1 })) {
     if (asOf && report.reportedOn > asOf) continue;
-    (report.mode ? exceptions : stock).set(JSON.stringify([report.customerId, report.sku]), report);
+    if (report.mode) exceptions.set(JSON.stringify([report.customerId, report.sku]), report);
+    reports.push(report);
   }
+  const stock = treatmentStockReports(reports);
   if (!configs.length && !stock.size) return result;
   let group: (SalesOrder & { _id: unknown })[] = [];
   const evaluate = () => {

@@ -3,6 +3,27 @@ import { createHash } from "node:crypto";
 import { collections } from "./data-store";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { reportDay } from "./report-filters";
+import { stockReportsCollection } from "./customer-sku-preview";
+
+type SpecialCareRow = { customerId: string; sku: string; reportedOn: string; name: string; owner: string };
+
+export async function listSpecialCare(owner: string | undefined, page: number, size: number): Promise<{ rows: SpecialCareRow[]; total: number; page: number }> {
+  if (!hasDatabase()) return { rows: [], total: 0, page: 1 };
+  const [result] = await (await getDatabase()).collection(stockReportsCollection).aggregate<{ rows: SpecialCareRow[]; total: { count: number }[] }>([
+    { $match: { mode: { $type: "string" } } },
+    { $sort: { recordedAt: -1, _id: -1 } },
+    { $group: { _id: { customerId: "$customerId", sku: "$sku" }, report: { $first: "$$ROOT" } } },
+    { $match: { "report.mode": "issue" } },
+    { $lookup: { from: collections.customers, localField: "_id.customerId", foreignField: "id", as: "customer" } },
+    { $unwind: "$customer" },
+    ...(owner !== undefined ? [{ $match: { "customer.owner": owner } }] : []),
+    { $sort: { "report.recordedAt": -1, "report._id": -1 } },
+    { $project: { _id: 0, customerId: "$_id.customerId", sku: "$_id.sku", reportedOn: "$report.reportedOn", name: "$customer.name", owner: "$customer.owner" } },
+    { $facet: { rows: [{ $skip: (page - 1) * size }, { $limit: size }], total: [{ $count: "count" }] } },
+  ]).toArray();
+  const total = result?.total[0]?.count ?? 0, lastPage = Math.max(1, Math.ceil(total / size));
+  return page > lastPage ? listSpecialCare(owner, lastPage, size) : { rows: result?.rows ?? [], total, page };
+}
 
 type ReactivationRow = { _id: string; archivedAt: string; name: string; owner: string; phone: string };
 

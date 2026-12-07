@@ -2,7 +2,7 @@ import type { AnyBulkWriteOperation, Document } from "mongodb";
 import { createHash } from "node:crypto";
 import { writeAudit } from "./audit";
 import { collections } from "./data-store";
-import { stockReportsCollection, summarizeSkuPurchases, treatmentException, type StockReport } from "./customer-sku-preview";
+import { stockReportsCollection, summarizeSkuPurchases, treatmentException, treatmentStockReports, type StockReport } from "./customer-sku-preview";
 import { openHealthHolds } from "./health-care-hold";
 import { getDatabase } from "./mongodb";
 import { isShopeeOrder } from "./order-report-adjustment";
@@ -43,7 +43,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     openHealthHolds(ids),
     db.collection<StockReport>(stockReportsCollection).find({ customerId: { $in: ids } }).sort({ recordedAt: 1, _id: 1 }).toArray(),
   ]);
-  const stock = new Map(reports.filter(row => !row.mode).map(row => [JSON.stringify([row.customerId, row.sku]), row]));
+  const stock = treatmentStockReports(reports);
   const exceptions = new Map(reports.filter(row => row.mode).map(row => [JSON.stringify([row.customerId, row.sku]), row]));
   const desired = new Set<string>();
   const latestByCustomer = new Map<string, Map<string, string>>();
@@ -62,7 +62,8 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       if (holds.has(JSON.stringify([customerId, sku]))) continue;
       const config = configured.get(sku);
       if (!config || config.daysPerBox <= 0) continue;
-      const cycle = skuUsageCycle(row.purchases, stock.get(JSON.stringify([customerId, sku])));
+      const correction = stock.get(JSON.stringify([customerId, sku]));
+      const cycle = skuUsageCycle(row.purchases, correction);
       if (!cycle) continue;
       const exception = treatmentException(exceptions.get(JSON.stringify([customerId, sku])), row.last);
       if (exception) {
@@ -75,9 +76,9 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
         }
         continue;
       }
-      const newPlan = row.last >= treatmentPlanStart;
-      const steps = newPlan ? treatmentPlan(sku, row.deliveredOn || row.last, cycle.endsOn, row.lastQuantity, row.orders.size > 1,
-        stock.has(JSON.stringify([customerId, sku]))) : previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
+      const newPlan = row.last >= treatmentPlanStart || correction?.mode === "switch";
+      const steps = newPlan ? treatmentPlan(sku, correction?.mode === "switch" ? correction.reportedOn : row.deliveredOn || row.last,
+        cycle.endsOn, row.lastQuantity, row.orders.size > 1, Boolean(correction)) : previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
         longTerm: config.category === "Liệu trình dài hạn", followUpDays: config.followUpDays }, settings?.steps, settings?.holidays);
       for (const step of steps) {
         const item = { sku, name: row.name, endsOn: cycle.endsOn, orderId: row.lastOrderId, remindOn: newPlan ? skuCareWorkday(step.day, holidays) : step.day, channel: step.channel, purpose: step.purpose };
