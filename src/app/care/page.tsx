@@ -1,4 +1,4 @@
-import { CalendarDays, CheckCircle2, Clock3 } from "lucide-react";
+import { CalendarDays, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { CreateActivityButton } from "@/components/create-activity-button";
 import { CreateCareButton } from "@/components/create-care-button";
@@ -109,7 +109,7 @@ export default async function CarePage({
         <div>
           <p className="eyebrow">CHĂM SÓC KHÁCH HÀNG</p>
           <h1>Lịch chăm sóc</h1>
-          <p>Nhiệm vụ chỉ hết cảnh báo khi được đánh dấu hoàn thành.</p>
+          <p>CRM tự chuyển sang mốc chăm sóc tiếp theo khi qua ngày hẹn.</p>
         </div>
         <div className="page-actions">
           {user && ["admin", "super_admin"].includes(user.role) && <Link className="secondary-button" href="/customers">Nhập dữ liệu tại trang Khách hàng</Link>}
@@ -191,15 +191,6 @@ export default async function CarePage({
       </section>}
       <section className="calendar-summary">
         <article>
-          <Clock3 />
-          <div>
-            <strong>
-              {careData.overdue.count}
-            </strong>
-            <span>Lịch quá hạn · {careData.overdue.customers} khách</span>
-          </div>
-        </article>
-        <article>
           <CalendarDays />
           <div>
             <strong>
@@ -255,7 +246,6 @@ export default async function CarePage({
           >
             <option value="">Mọi trạng thái</option>
             <option value="due">Đến hạn</option>
-            <option value="overdue">Quá hạn</option>
             <option value="done">Đã hoàn thành</option>
             <option value="missed">Bỏ lỡ</option>
           </select>

@@ -157,7 +157,6 @@ export default async function CustomersPage({
           >
             <option value="">Mọi trạng thái</option>
             <option value="due">Cần chăm sóc</option>
-            <option value="overdue">Quá hạn</option>
             <option value="tracking">Đang theo dõi</option>
             <option value="none">Không có lịch</option>
           </select>
@@ -194,15 +193,6 @@ export default async function CustomersPage({
           >
             Cần chăm sóc{" "}
             <b>{result.dueCount}</b>
-          </Link>
-          <Link
-            className={`chip ${params.status === "overdue" ? "active" : ""}`}
-            href={query({ status: "overdue", page: 1 })}
-          >
-            Quá hạn{" "}
-            <b>
-              {result.overdueCount}
-            </b>
           </Link>
           <Link className={`chip ${params.status === "none" || params.status === "done" ? "active" : ""}`} href={query({ status: "none", page: 1 })}>
             Không có lịch <b>{result.noneCount}</b>

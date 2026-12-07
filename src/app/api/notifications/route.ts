@@ -4,7 +4,6 @@ import { collections } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportDay } from "@/lib/report-filters";
-import { risingOverdueWorkload } from "@/lib/care-overdue-trend";
 import { careOccasionName, isCareOccasion, occasionSources } from "@/lib/care-occasion";
 import type { CareTask } from "@/lib/types";
 import { rollingCareQueue } from "@/lib/care-queue";
@@ -72,12 +71,6 @@ export async function GET() {
     ]);
     const recorded = new Set(employees);
     const active = new Set(activeNames);
-    const rising = await risingOverdueWorkload(day, active);
-    if (rising.length) alerts.push({
-      id: `care-review:${day}:rising-overdue`, customer: "Lịch quá hạn tăng 3 ngày làm việc liên tiếp",
-      purpose: rising.map(item => `${item.owner} (${item.trend.join(" → ")})`).join(", "),
-      dueAt: reviewAt.toISOString(), category: "Quản lý", href: "/care?status=overdue",
-    });
     const missing = due.filter(row => row._id && active.has(row._id) && !recorded.has(row._id));
     const unassigned = due.filter(row => !row._id || row._id === "Chưa phân công").reduce((sum, row) => sum + row.count, 0);
     if (missing.length) alerts.push({
@@ -108,9 +101,7 @@ export async function GET() {
     category:
       isCareOccasion(item)
         ? careOccasionName(item)
-          : item.status === "overdue" || item.dueAt < now.toISOString()
-            ? "Quá hạn"
-            : "Hôm nay",
+        : reportDay(item.dueAt) === day ? "Hôm nay" : "Sắp đến hạn",
   }));
   return NextResponse.json({
     data: [...alerts.map(item => ({ ...item, read: reads.has(item.id) })), ...data],

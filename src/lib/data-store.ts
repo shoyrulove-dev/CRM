@@ -237,8 +237,8 @@ export async function customerCareStates() {
     if (!task.customerId || typeof task.dueAt !== "string") continue;
     const day = reportDay(task.dueAt);
     const current = result.get(task.customerId)?.nextCare;
-    if (!day || (current && `${reportDay(current)}${current}` <= `${day}${task.dueAt}`)) continue;
-    result.set(task.customerId, { status: day < today ? "overdue" : day <= week ? "due" : "tracking", nextCare: task.dueAt });
+    if (!day || day < today || (current && `${reportDay(current)}${current}` <= `${day}${task.dueAt}`)) continue;
+    result.set(task.customerId, { status: day <= week ? "due" : "tracking", nextCare: task.dueAt });
   }
   return result;
 }
@@ -518,8 +518,8 @@ export async function getCarePageData(params: { date?: string; from?: string; to
     ...(params.task ? { id: params.task } : {}),
     ...(selectedDay ? { dueAt: selectedDay } :
       monthStart(params.from) || monthEnd(params.to) ? { dueAt: monthBounds(params.from, params.to) } : {}) };
-  const filter = params.status === "overdue" ? { $and: [scope, overdueCare(today)] }
-    : { ...scope, status: params.status || { $in: pendingCareStatuses } };
+  const selectedStatus = params.status === "overdue" ? undefined : params.status;
+  const filter = { ...scope, status: selectedStatus || { $in: pendingCareStatuses } };
   const summarize = (rows: { count: number; customerId?: string }[]) => ({
     count: rows.reduce((total, row) => total + row.count, 0),
     customers: new Set(rows.map(row => row.customerId).filter(Boolean)).size,

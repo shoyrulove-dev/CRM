@@ -9,7 +9,6 @@ import {
   PhoneCall,
   ShoppingBag,
   Target,
-  TriangleAlert,
   UsersRound,
 } from "lucide-react";
 import { StatusPill } from "@/components/status-pill";
@@ -50,8 +49,7 @@ export default async function Dashboard() {
     ),
     orders = data.orders.filter((x) => x.orderDate.startsWith(month)),
     openTasks = data.tasks.filter((x) => x.status !== "done");
-  const overdueCount = canViewCare ? sourceData.overdueCount : 0,
-    todayCount = canViewCare ? sourceData.todayCount : 0,
+  const todayCount = canViewCare ? sourceData.todayCount : 0,
     openCount = canViewCare ? sourceData.openCount : 0;
   const contacted = activities.filter(
       (x) => x.contactStatus === "Liên lạc được",
@@ -97,7 +95,7 @@ export default async function Dashboard() {
           {
             label: "Việc cần xử lý",
             value: String(openCount),
-            note: `${overdueCount} việc quá hạn`,
+            note: `${openCount} lịch đang chờ`,
             icon: CalendarCheck2,
             tone: "orange",
           },
@@ -116,7 +114,7 @@ export default async function Dashboard() {
           {
             label: "Cần làm hôm nay",
             value: String(todayCount),
-            note: `${overdueCount} việc quá hạn`,
+            note: `${openCount} lịch đang chờ`,
             icon: CalendarCheck2,
             tone: "orange",
           },
@@ -147,9 +145,7 @@ export default async function Dashboard() {
           </p>
           <h1>Tổng quan công việc</h1>
           <span>
-            {overdueCount
-              ? `Có ${overdueCount} công việc quá hạn cần xử lý trước.`
-              : `Chào ${user?.name || "bạn"}, mọi công việc đang đúng tiến độ.`}
+            {todayCount ? `Có ${todayCount} lịch chăm sóc hôm nay.` : `Chào ${user?.name || "bạn"}, hôm nay chưa có lịch chăm sóc đến hạn.`}
           </span>
         </div>
         <div className="welcome-actions">
@@ -188,7 +184,7 @@ export default async function Dashboard() {
           <div className="panel-head">
             <div>
               <h2>Ưu tiên xử lý</h2>
-              <p>Sắp xếp theo việc quá hạn và gần đến giờ</p>
+              <p>Sắp xếp theo lịch hẹn gần nhất</p>
             </div>
             {canViewCare && (
               <Link href="/care">
@@ -197,9 +193,6 @@ export default async function Dashboard() {
             )}
           </div>
           <div className="task-summary">
-            <span>
-              <b className="red">{overdueCount}</b> Quá hạn
-            </span>
             <span>
               <b>{todayCount}</b> Hôm nay
             </span>
@@ -292,14 +285,6 @@ export default async function Dashboard() {
                 <p>Tín hiệu cần theo dõi</p>
               </div>
             </div>
-            {canViewCare && <Link href="/care">
-              <TriangleAlert className="danger-text" />
-              <span>
-                <b>{overdueCount} việc quá hạn</b>
-                <small>Ưu tiên xử lý trước</small>
-              </span>
-              <ArrowRight />
-            </Link>}
             {canOpenReports && <Link href="/reports">
               <Headphones />
               <span>
@@ -315,7 +300,7 @@ export default async function Dashboard() {
               <ShoppingBag />
               <span>
                 <b>
-                  {data.customers.filter((x) => x.status === "overdue").length}{" "}
+                  {data.customers.filter((x) => x.status === "due").length}{" "}
                   khách cần liên hệ
                 </b>
                 <small>Xem danh sách phụ trách</small>

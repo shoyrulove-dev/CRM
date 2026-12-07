@@ -102,7 +102,7 @@ function fixture() {
   const mongodb = { hasDatabase: () => true, getDatabase: async () => db };
   const store = load('data-store.ts', { './demo-data': { customers: data.customers, tasks: [], activities: [], orders: [], tickets: [] },
     './mongodb': mongodb, './month-range': month, './query-utils': query, './report-filters': reports,
-    './care-queue': load('care-queue.ts', { './report-filters': reports }) });
+    './care-queue': load('care-queue.ts', { './report-filters': reports, './care-occasion': load('care-occasion.ts') }) });
   const forms = load('form-options.ts', { './data-store': store, './mongodb': mongodb,
     './session': { canSeeAll: user => ['admin', 'super_admin'].includes(user.role) }, './demo-data': { customers: [], orders: [] } });
   return { store, forms, reads, data, mongodb };

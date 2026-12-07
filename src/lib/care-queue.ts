@@ -1,5 +1,6 @@
 import type { Document } from "mongodb";
 import { reportDay } from "./report-filters";
+import { occasionExpirationCutoff, occasionSources } from "./care-occasion";
 
 export const pendingCareStatuses = ["due", "overdue"];
 
@@ -7,10 +8,15 @@ export function rollingCareQueue(todayStart: string, includeHistory = false): Do
   return [
     { $set: {
       queuePending: { $in: ["$status", pendingCareStatuses] },
-      queuePast: { $lt: ["$dueAt", {
+      queuePast: { $cond: [
+        { $or: [{ $in: [{ $ifNull: ["$source", ""] }, occasionSources] }, { $ne: [{ $ifNull: ["$occasion", ""] }, ""] }] },
+        { $lte: ["$dueAt", occasionExpirationCutoff(Date.now())] },
+        { $lt: ["$dueAt", {
         $cond: [{ $eq: [{ $strLenCP: { $ifNull: ["$dueAt", ""] } }, 10] }, reportDay(todayStart), todayStart],
-      }] },
+        }] },
+      ] },
     } },
+    { $match: { $or: [{ queuePending: false }, { queuePast: false }] } },
     { $sort: { queuePast: 1, dueAt: 1, id: 1 } },
     { $group: {
       _id: { $cond: [{ $and: ["$queuePending", { $ne: [{ $ifNull: ["$customerId", ""] }, ""] }] },
