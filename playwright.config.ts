@@ -9,6 +9,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   use: {
     baseURL: process.env.E2E_BASE_URL || "http://localhost:3000",
+    ignoreHTTPSErrors: process.env.E2E_IGNORE_HTTPS_ERRORS === "true",
     trace: "retain-on-failure",
   },
   projects: [

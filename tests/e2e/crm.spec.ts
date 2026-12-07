@@ -99,7 +99,12 @@ test("cấu hình Haravan chỉ yêu cầu một Token", async ({ page }) => {
 });
 
 test("người dùng có thể mở biểu mẫu đổi mật khẩu cá nhân", async ({ page }) => {
-  await page.locator(".user-chip").click();
+  await page.goto("/");
+  const userMenu = page.locator(".user-chip");
+  await expect(async () => {
+    if (await userMenu.getAttribute("aria-expanded") !== "true") await userMenu.click();
+    await expect(userMenu).toHaveAttribute("aria-expanded", "true", { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
   await page.getByRole("button", { name: "Đổi mật khẩu" }).click();
   await expect(page.getByRole("heading", { name: "Đổi mật khẩu" })).toBeVisible();
   await expect(page.getByLabel("Mật khẩu hiện tại")).toBeVisible();

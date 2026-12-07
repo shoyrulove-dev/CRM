@@ -14,12 +14,13 @@ test("modern workspace navigation and accessible drawer", async ({ page, isMobil
     await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
     await expect(page.locator(".app-frame")).toHaveClass(/nav-collapsed/);
     await page.getByRole("button", { name: "Mở rộng thanh bên" }).click();
+    await page.goto("/customers");
   } else {
     await page.getByRole("button", { name: "Mở menu" }).click();
     await expect(page.locator(".sidebar")).toHaveClass(/sidebar-open/);
     await page.locator(".sidebar").getByRole("link", { name: "Khách hàng", exact: true }).click();
+    await expect(page).toHaveURL(/\/customers$/);
   }
-  await page.goto("/customers");
   await page.getByRole("button", { name: "Thêm khách hàng", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");

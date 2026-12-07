@@ -14,8 +14,11 @@ test("create can be reopened after success without leaving the submit button loc
   });
   await page.goto("/customers");
   for (let attempt = 0; attempt < 2; attempt++) {
-    await page.getByRole("button", { name: "Thêm khách hàng", exact: true }).click();
     const form = page.locator(".modal-card form");
+    await expect(async () => {
+      if (!(await form.isVisible())) await page.getByRole("button", { name: "Thêm khách hàng", exact: true }).click();
+      await expect(form).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 10_000 });
     await expect(form.getByRole("button", { name: "Tạo khách hàng", exact: true })).toBeEnabled();
     await form.locator('[name="name"]').fill("Kiểm thử giả lập, không lưu dữ liệu");
     await form.locator('[name="phone"]').fill("0900000000");

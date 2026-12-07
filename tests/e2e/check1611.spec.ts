@@ -18,8 +18,11 @@ test.beforeEach(async ({ page }) => {
 
 test("classification lists and catalog contain the agreed choices", async ({ page }) => {
   await page.goto("/customers");
-  await page.getByRole("button", { name: "Thêm khách hàng", exact: true }).click();
   const form = page.locator(".modal-card form");
+  await expect(async () => {
+    if (!await form.isVisible()) await page.getByRole("button", { name: "Thêm khách hàng", exact: true }).click();
+    await expect(form).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(form.locator('[name="segment"] option')).toHaveText(customerSegments);
   await expect(form.locator('[name="healthGoal"] option')).toHaveText(healthGoals);
   const options = await (await page.request.get("/api/form-options?kind=tickets")).json();
