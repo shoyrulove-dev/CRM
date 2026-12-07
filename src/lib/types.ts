@@ -173,6 +173,7 @@ export interface SalesOrder {
     discount: number;
   }>;
   promotion?: string;
+  haravanGiftPromotion?: { paidUnits?: 5 | 6; discount?: number } | null;
   giftSplits?: Record<string, { signature: string; giftUnits: number }>;
   gift?: string;
   total: number;

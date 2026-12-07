@@ -1,6 +1,30 @@
 import type { SalesOrder } from "./types";
 
 type Line = SalesOrder["products"][number];
+
+export function readHaravanGiftPromotion(note?: string | null, codes?: Array<{ code?: string; amount?: number | string; type?: string }> | null) {
+  const entries = Array.isArray(codes) ? codes : [];
+  const variants = new Set([note ?? "", ...entries.filter((item) => item?.type !== "shipping").map((item) => item?.code ?? "")]
+    .flatMap((value) => [...value.matchAll(/\bCTKM2026\s*\(\s*([56])\s*\+\s*1\s*\)/gi)].map((match) => Number(match[1]))));
+  if (variants.size > 1) return null;
+  if (variants.has(5)) return { paidUnits: 5 as const };
+  if (variants.has(6)) return { paidUnits: 6 as const };
+
+  const legacy = entries.filter((item) => item?.type !== "shipping" && item?.code?.trim().toUpperCase() === "CTKM2026");
+  if (legacy.length !== 1) return null;
+  const discount = Number(legacy[0].amount);
+  return discount > 0 ? { discount } : null;
+}
+
+export function automaticGiftUnits(order: SalesOrder, index: number) {
+  const promotion = order.haravanGiftPromotion;
+  if (!promotion || savedGiftSplit(order, index)) return null;
+  const candidates = order.products.filter((line) => line.sku?.trim() && line.unitPrice > 0 && (
+    promotion.paidUnits ? line.quantity === promotion.paidUnits + 1
+      : order.products.length === 1 && [6, 7].includes(line.quantity) && line.unitPrice === promotion.discount
+  ));
+  return candidates.length === 1 && candidates[0] === order.products[index] ? 1 : null;
+}
 export function giftSplitSignature(line: Line) {
   return JSON.stringify([line.sku, line.quantity, line.unitPrice, line.discount]);
 }

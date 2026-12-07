@@ -93,7 +93,7 @@ async function saveContactPreference(id: string, form: FormData) {
 }
 import { customerTimeline } from "@/lib/customer-timeline";
 import { OrderGiftSplit } from "@/components/order-gift-split";
-import { confirmedGiftUnits, giftSplitGuidance, giftSplitKey, giftSplitSignature, savedGiftSplit, suggestedGiftUnits } from "@/lib/order-gift-split";
+import { automaticGiftUnits, confirmedGiftUnits, giftSplitGuidance, giftSplitKey, giftSplitSignature, savedGiftSplit, suggestedGiftUnits } from "@/lib/order-gift-split";
 import { groupSkuReminderPreview } from "@/lib/sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 
@@ -365,6 +365,7 @@ export default async function CustomerProfilePage({
                               id={order.id} index={index} quantity={product.quantity} signature={giftSplitSignature(product)}
                               lineKey={giftSplitKey(product, index)} needsReview={Boolean(savedGiftSplit(order, index))}
                               guidance={giftSplitGuidance(order, index)}
+                              automatic={automaticGiftUnits(order, index)}
                               confirmed={confirmedGiftUnits(order, index)} suggested={suggestedGiftUnits(product)} />}
                           </div>
                           <span>

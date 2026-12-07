@@ -3,10 +3,11 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
-export function OrderGiftSplit({ id, index, signature, quantity, confirmed, suggested, lineKey, needsReview, guidance }: {
+export function OrderGiftSplit({ id, index, signature, quantity, confirmed, automatic, suggested, lineKey, needsReview, guidance }: {
   id: string; index: number; signature: string; quantity: number; confirmed: number | null; suggested: number | null;
   lineKey: string; needsReview: boolean;
   guidance?: string;
+  automatic: number | null;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
@@ -32,10 +33,11 @@ export function OrderGiftSplit({ id, index, signature, quantity, confirmed, sugg
   return <details>
     <summary>{confirmed !== null ? `${quantity - confirmed} bán · ${confirmed} tặng`
       : needsReview ? "Dòng sản phẩm đã đổi · Cần xác nhận lại"
+      : automatic !== null ? `CTKM2026 · ${quantity - automatic} bán · ${automatic} tặng`
       : suggested !== null ? `Gợi ý ${quantity - suggested} bán · ${suggested} tặng` : "Đối soát số bán và tặng"}</summary>
     <form onSubmit={save}>
       {guidance && <small>{guidance}</small>}
-      <label>Số tặng <input name="giftUnits" type="number" min="0" max={quantity} step="1" defaultValue={confirmed ?? suggested ?? 0} required /></label>
+      <label>Số tặng <input name="giftUnits" type="number" min="0" max={quantity} step="1" defaultValue={confirmed ?? automatic ?? suggested ?? 0} required /></label>
       <button type="submit" className="secondary-button" disabled={busy}>Xác nhận</button>
       {message && <small role="status">{message}</small>}
     </form>

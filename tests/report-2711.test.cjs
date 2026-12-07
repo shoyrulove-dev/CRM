@@ -28,6 +28,19 @@ test("gift suggestions require confirmation and a changed line invalidates a sav
   order.products[0] = { ...line, quantity: 5 };
   assert.equal(confirmedGiftUnits(order, 0), null);
 });
+test("CTKM2026 reads notes and discount codes, rejects ambiguity and respects manual confirmation", () => {
+  const { automaticGiftUnits, readHaravanGiftPromotion, giftSplitSignature } = modules["./order-gift-split"];
+  const line = { sku: "HH007", quantity: 6, unitPrice: 1290000, discount: 0 };
+  const promotion = readHaravanGiftPromotion(null, [{ code: "CTKM2026", amount: 1290000 }]);
+  assert.equal(automaticGiftUnits({ products: [line], haravanGiftPromotion: promotion }, 0), 1);
+  assert.equal(automaticGiftUnits({ products: [line, { ...line, quantity: 2 }], haravanGiftPromotion: promotion }, 0), null);
+  const explicit = readHaravanGiftPromotion("ctkm2026 (6 + 1)");
+  const eligible = { ...line, quantity: 7 };
+  assert.equal(automaticGiftUnits({ products: [eligible, line], haravanGiftPromotion: explicit }, 0), 1);
+  assert.equal(automaticGiftUnits({ products: [eligible, { ...eligible, sku: "HH010" }], haravanGiftPromotion: explicit }, 0), null);
+  assert.equal(automaticGiftUnits({ products: [eligible], haravanGiftPromotion: explicit, giftSplits: { 0: { signature: giftSplitSignature(eligible), giftUnits: 0 } } }, 0), null);
+  assert.equal(readHaravanGiftPromotion("CTKM2026 (5+1)", [{ code: "CTKM2026 (6+1)" }]), null);
+});
 test("confirmed gifts follow the Haravan line ID after reordering and legacy duplicates are ambiguous", () => {
   const { confirmedGiftUnits, giftSplitKey, giftSplitSignature } = modules["./order-gift-split"];
   const first = { haravanLineId: "101", sku: "HH007", quantity: 6, unitPrice: 100, discount: 100 };

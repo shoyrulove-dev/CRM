@@ -7,6 +7,7 @@ import { haravanSyncState, HARAVAN_MAPPING_VERSION } from "./haravan-sync-state"
 import { reportDay } from "./report-filters";
 import { haravanDeliveredOn, haravanDeliveryState, haravanShippingFee, type HaravanFulfillmentState } from "./haravan-order-values";
 import { isManualReportChannel } from "./order-report-adjustment";
+import { readHaravanGiftPromotion } from "./order-gift-split";
 
 type HaravanCustomer = {
   id: number | string;
@@ -38,6 +39,8 @@ type HaravanOrder = {
   fulfillment_status?: string | null;
   fulfillments?: HaravanFulfillmentState[];
   total_discounts?: number | string;
+  note?: string | null;
+  discount_codes?: Parameters<typeof readHaravanGiftPromotion>[1];
   gateway?: string | null;
   source_name?: string | null;
   landing_site_ref?: string | null;
@@ -387,6 +390,7 @@ async function syncHaravanDataUnlocked() {
           discount: Number(item.total_discount || 0),
         })),
         promotion: Number(order.total_discounts || 0) ? "Có giảm giá" : "",
+        haravanGiftPromotion: readHaravanGiftPromotion(order.note, order.discount_codes),
         total: Number(order.total_price || 0),
         shippingFee: haravanShippingFee(order.shipping_lines) ?? null,
         deliveryState: haravanDeliveryState(order.fulfillment_status, order.fulfillments),
