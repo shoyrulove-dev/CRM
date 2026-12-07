@@ -1,10 +1,14 @@
 "use client";
 
 import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { NichieiBrand } from "@/components/nichiei-brand";
 import Link from "next/link";
+
+const subscribeToHydration = () => () => {};
+const browserReady = () => true;
+const serverReady = () => false;
 
 export default function LoginPage() {
   const router = useRouter();
@@ -13,6 +17,7 @@ export default function LoginPage() {
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const ready = useSyncExternalStore(subscribeToHydration, browserReady, serverReady);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -105,7 +110,7 @@ export default function LoginPage() {
             </div>
           </label>
           {error && <p className="login-error">{error}</p>}
-          <button className="login-submit" disabled={loading}>
+          <button className="login-submit" disabled={!ready || loading}>
             {loading ? "Đang đăng nhập..." : "Đăng nhập"}
             <ArrowRight size={17} />
           </button>
