@@ -6,11 +6,15 @@ export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>) {
   const tasks = db.collection(collections.careTasks);
   const rows = await tasks.find({
     source: { $in: ["order-rule", "sku-cycle"] }, customerId: { $type: "string", $ne: "" },
-    scheduleCustomized: { $ne: true },
-    $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } }, { status: "done", "groupedPurposes.0": { $exists: true } }],
+    deletedAt: { $exists: false },
+    $or: [{ status: { $in: ["due", "overdue"] }, scheduleCustomized: { $ne: true } },
+      { status: "paused", groupedInto: { $type: "string" }, scheduleCustomized: { $ne: true } }, { status: "done" }],
   }, { projection: { id: 1, customerId: 1, orderId: 1, dueAt: 1, status: 1, purpose: 1, skuCareStep: 1, groupedInto: 1, groupedPurposes: 1 } }).toArray();
   const grouped = new Map<string, typeof rows>();
+  const parents = [...new Set(rows.map(row => row.groupedInto).filter(Boolean))];
+  const deletedParents = new Set(parents.length ? await tasks.distinct("id", { id: { $in: parents }, deletedAt: { $exists: true } }) : []);
   for (const row of rows) {
+    if (deletedParents.has(row.groupedInto)) continue;
     const day = reportDay(row.dueAt || "");
     if (!day) continue;
     const key = JSON.stringify([row.customerId, day, shopeeOrderIds.has(row.orderId)]);
@@ -31,7 +35,7 @@ export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>) {
       } } });
     }
     for (const row of extras) {
-      if (row.groupedInto === main.id) continue;
+      if (row.status === "done" || row.groupedInto === main.id) continue;
       writes.push({ updateOne: { filter: { _id: row._id, status: row.status, scheduleCustomized: { $ne: true } }, update: {
         $set: { status: "paused", groupedInto: main.id }, $unset: { groupedPurposes: "" },
       } } });

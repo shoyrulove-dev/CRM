@@ -411,11 +411,12 @@ export async function getCustomerProfile(
     const empty = { customer: null, activities: [] as CareActivity[], orders: [] as SalesOrder[], tickets: [] as ServiceTicket[], tasks: [] as CareTask[], counts: { orders: 0, reminders: 0, care: 0, tickets: 0 }, page: 1 };
     if (!customer) return empty;
     const names = { orders: collections.orders, reminders: collections.careTasks, care: collections.careActivities, tickets: collections.tickets };
-    const countsArray = await Promise.all(Object.values(names).map((name) => db.collection(name).countDocuments({ customerId: id })));
+    const historyFilter = (name: string) => ({ customerId: id, ...(name === collections.careTasks ? { deletedAt: { $exists: false } } : {}) });
+    const countsArray = await Promise.all(Object.values(names).map((name) => db.collection(name).countDocuments(historyFilter(name))));
     const counts = { orders: countsArray[0], reminders: countsArray[1], care: countsArray[2], tickets: countsArray[3] };
     const page = Math.min(history.page, Math.max(1, Math.ceil(counts[history.tab] / history.size)));
     const field = history.tab === "orders" ? "orderDate" : history.tab === "reminders" ? "dueAt" : history.tab === "care" ? "occurredAt" : "createdAt";
-    const rows = await db.collection(names[history.tab]).find({ customerId: id }, { projection: { _id: 0 } }).sort({ [field]: -1, id: -1 }).skip((page - 1) * history.size).limit(history.size).toArray();
+    const rows = await db.collection(names[history.tab]).find(historyFilter(names[history.tab]), { projection: { _id: 0 } }).sort({ [field]: -1, id: -1 }).skip((page - 1) * history.size).limit(history.size).toArray();
     // Only the active history tab is rendered. Order selectors keep this
     // customer's orders available for creating activities, tickets and care.
     const orderOptions = await db.collection(collections.orders).find({ customerId: id }, { projection: { _id: 0 } }).sort({ orderDate: -1 }).toArray();
@@ -504,6 +505,7 @@ export async function getCarePageData(params: { date?: string; from?: string; to
       { orderCode: { $in: channelOrders.map(order => order.code).filter(Boolean) } }] }] } : {}),
     ...(search ? { $or: [{ customerId: { $in: customerIds } }, { customer: { $regex: escapeSearch(search), $options: "i" } },
       { phone: { $regex: escapeSearch(search), $options: "i" } }] } : {}),
+    deletedAt: { $exists: false },
     ...(params.task ? { id: params.task } : {}),
     ...(selectedDay ? { dueAt: selectedDay } :
       monthStart(params.from) || monthEnd(params.to) ? { dueAt: monthBounds(params.from, params.to) } : {}) };

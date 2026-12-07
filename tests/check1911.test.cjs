@@ -92,6 +92,22 @@ test('B3 report counts same-SKU repurchases through day 14 and waits for a full 
   assert.equal(measured.get('B').onCycle, 0);
 });
 
+test('daily care groups open reminders under an already completed visit and respects deleted parents', async () => {
+  const rows = [
+    { _id: 1, id: 'done', customerId: 'c', status: 'done', dueAt: '2026-12-07', purpose: 'Survey' },
+    { _id: 2, id: 'open', customerId: 'c', status: 'due', dueAt: '2026-12-07', purpose: 'Follow up' },
+    { _id: 3, id: 'hidden', customerId: 'd', status: 'paused', groupedInto: 'deleted', dueAt: '2026-12-07', purpose: 'Follow up' },
+  ];
+  const writes = [];
+  const { groupDailyOrderCare } = load('care-daily-group', { './data-store': { collections: { careTasks: 'tasks' } },
+    './report-filters': { reportDay: value => value.slice(0, 10) } });
+  await groupDailyOrderCare({ collection: () => ({ find: () => ({ toArray: async () => rows }), distinct: async () => ['deleted'],
+    bulkWrite: async items => writes.push(...items) }) }, new Set());
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].updateOne.filter._id, 2);
+  assert.equal(writes[0].updateOne.update.$set.groupedInto, 'done');
+});
+
 test('health digest retries the previous evening and sends once for its reporting day', async () => {
   const sent = [], deliveries = new Set();
   let fail = true;

@@ -7,6 +7,7 @@ import { canSeeAll, hasPermission } from "@/lib/session";
 import { hasBrokenText, oneOf, validDate } from "@/lib/validation";
 import { nextCareDate } from "@/lib/care-recurrence";
 import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
+import { writeAudit } from "@/lib/audit";
 
 export async function PATCH(
   request: NextRequest,
@@ -19,7 +20,7 @@ export async function PATCH(
     );
   const { id } = await context.params;
   const user = await getCurrentUser();
-  if (!hasPermission(user, "care"))
+  if (!user || user.mustChangePassword || !hasPermission(user, "care"))
     return NextResponse.json(
       { error: "Bạn không có quyền cập nhật lịch chăm sóc." },
       { status: 403 },
@@ -113,19 +114,23 @@ export async function DELETE(
       { status: 503 },
     );
   const user = await getCurrentUser();
-  if (!hasPermission(user, "care"))
+  if (!user || user.mustChangePassword || !hasPermission(user, "care"))
     return NextResponse.json(
       { error: "Bạn không có quyền xóa lịch chăm sóc." },
       { status: 403 },
     );
   const { id } = await context.params;
+  const now = new Date().toISOString();
   const result = await (await getDatabase())
     .collection(collections.careTasks)
-    .deleteOne({
+    .findOneAndUpdate({
       id,
+      deletedAt: { $exists: false },
       ...(canSeeAll(user) ? {} : { owner: user?.name }),
-    });
-  return result.deletedCount
+    }, { $set: { status: "paused", deletedAt: now, deletedBy: user.id, scheduleCustomized: true, updatedAt: now },
+      $unset: { groupedInto: "", pauseReason: "" } }, { returnDocument: "before" });
+  if (result) await writeAudit(user, "delete", "care_task", id, { status: result.status, dueAt: result.dueAt }, { deletedAt: now });
+  return result
     ? NextResponse.json({ ok: true })
     : NextResponse.json(
         { error: "Không tìm thấy lịch hoặc bạn không được xóa lịch này." },
