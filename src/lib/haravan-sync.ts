@@ -343,7 +343,7 @@ async function syncHaravanDataUnlocked() {
         const assignment = await db.collection(collections.customers).updateOne(
           {
             id: mapped.id,
-            ownerSource: { $ne: "manual" },
+            ownerSource: { $nin: ["manual", "auto-care"] },
             $or: [
               { owner: "Chưa phân công" },
               { ownerSource: "haravan" },
@@ -362,7 +362,7 @@ async function syncHaravanDataUnlocked() {
       }
       // A CRM assignment made after this customer entered the sync batch wins.
       const manualAssignment = await db.collection(collections.customers).findOne(
-        { id: mapped.id, ownerSource: "manual" },
+        { id: mapped.id, ownerSource: { $in: ["manual", "auto-care"] } },
         { projection: { owner: 1 } },
       );
       const document = {

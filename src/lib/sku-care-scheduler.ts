@@ -1,5 +1,6 @@
 import type { AnyBulkWriteOperation, Document } from "mongodb";
 import { createHash } from "node:crypto";
+import { writeAudit } from "./audit";
 import { collections } from "./data-store";
 import { stockReportsCollection, summarizeSkuPurchases, type StockReport } from "./customer-sku-preview";
 import { openHealthHolds } from "./health-care-hold";
@@ -15,11 +16,18 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
   const db = await getDatabase();
   const tasks = db.collection(collections.careTasks);
   const today = reportDay(now.toISOString());
-  const [configs, settings, existing] = await Promise.all([
+  const [configs, settings, existing, staff, groups] = await Promise.all([
     db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
     db.collection(collections.settings).findOne({ id: skuCareSettingsId }),
-    tasks.find({ source }, { projection: { id: 1, status: 1, customerId: 1, dueAt: 1, scheduleCustomized: 1, skuCareItems: 1 } }).toArray(),
+    tasks.find({ source }, { projection: { id: 1, status: 1, customerId: 1, dueAt: 1, scheduleCustomized: 1, skuCareItems: 1, pauseReason: 1 } }).toArray(),
+    db.collection(collections.users).find({ role: { $in: ["care", "sales"] }, active: true, archivedAt: { $exists: false }, mustChangePassword: { $ne: true } },
+      { projection: { name: 1, groupId: 1 } }).sort({ name: 1, _id: 1 }).toArray(),
+    db.collection(collections.permissionGroups).find({ permissions: { $all: ["care", "customers"] } }, { projection: { id: 1 } }).toArray(),
   ]);
+  const allowedGroups = new Set(groups.map(group => group.id));
+  const eligible = [...new Set<string>(staff.filter(user => !user.groupId || allowedGroups.has(user.groupId)).map(user => user.name).filter(Boolean))];
+  const unassigned = (owner?: string) => !owner?.trim() || owner === "Chưa phân công";
+  let nextOwner = eligible.length ? await db.collection(collections.auditLogs).countDocuments({ action: "assign", "after.reason": "sku-care-round-robin" }) : 0;
   const configured = new Map(configs.map(row => [row._id, row]));
   const existingById = new Map(existing.map(task => [task.id, task]));
   const ordersByCustomer = new Map<string, SalesOrder[]>();
@@ -41,6 +49,8 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     const customer = customers.get(customerId);
     if (!customer || customer.doNotContact || customer.carePausedReason) continue;
     const pending: Array<{ sku: string; name: string; endsOn: string; orderId: string; remindOn: string; channel: string; purpose: string }> = [];
+    const firstUpdate = updates.length;
+    const taskUpdates: Array<{ owner: string }> = [];
     const skuPurchases = summarizeSkuPurchases(purchases, configured);
     latestByCustomer.set(customerId, new Map(skuPurchases.map(([sku, row]) => [sku, row.lastOrderId])));
     for (const [sku, row] of skuPurchases) {
@@ -59,21 +69,41 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     }
     const bySku = new Map(pending.map(item => [item.sku, item]));
     for (const group of groupSkuReminderPreview(pending)) plan("B3", group.skus.map(sku => bySku.get(sku)!));
+    if (updates.length > firstUpdate && unassigned(customer.owner) && eligible.length) {
+      const customerCollection = db.collection(collections.customers);
+      const owner = eligible[nextOwner % eligible.length];
+      const result = await customerCollection.updateOne({ id: customerId, owner: customer.owner ?? null,
+        doNotContact: { $ne: true }, carePausedReason: { $in: [null, ""] } }, { $set: { owner, ownerSource: "auto-care", updatedAt: now.toISOString() } });
+      if (result.modifiedCount) {
+        nextOwner++;
+        await writeAudit(null, "assign", "customer", customerId, { owner: customer.owner }, { owner, reason: "sku-care-round-robin" });
+      }
+      const currentOwner = result.modifiedCount ? owner : (await customerCollection.findOne({ id: customerId }, { projection: { owner: 1 } }))?.owner;
+      for (const task of taskUpdates) task.owner = currentOwner || "Chưa phân công";
+    }
 
     function plan(step: string, items: typeof pending) {
       const lead = [...items].sort((a, b) => a.remindOn.localeCompare(b.remindOn))[0];
       const id = `SKU-${createHash("sha256").update(JSON.stringify([customerId, step, items.map(item => [item.sku, item.orderId]).sort()])).digest("hex").slice(0, 32)}`;
       const previous = existingById.get(id);
       desired.add(id);
-      if (previous?.status === "done" || previous?.scheduleCustomized || (!previous && lead.remindOn < today)) return;
+      if (previous?.status === "done" || previous?.scheduleCustomized ||
+          (previous?.status === "paused" && previous.pauseReason !== obsoleteReason) || (!previous && lead.remindOn < today)) return;
       const dueAt = new Date(`${lead.remindOn}T09:00:00+07:00`).toISOString();
       if (customer!.careResumedAt && dueAt < customer!.careResumedAt) return;
       const values = { customerId, customer: customer!.name, phone: customer!.phone, owner: customer!.owner || "Chưa phân công", source, dueAt,
         channel: lead.channel, purpose: lead.purpose, skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
         orderId: lead.orderId, skuCareItems: items.map(({ sku, endsOn, orderId }) => ({ sku, endsOn, orderId })) };
-      if (!previous) updates.push({ updateOne: { filter: { id }, update: { $setOnInsert: { id, ...values, status: "due", createdAt: now.toISOString() } }, upsert: true } });
-      else updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }] },
-        update: { $set: { ...values, status: dueAt < now.toISOString() ? "overdue" : "due" }, $unset: { pauseReason: "", skuCareClosedByPurchase: "" } } } });
+      if (!previous) {
+        const insert = { id, ...values, status: "due", createdAt: now.toISOString() };
+        taskUpdates.push(insert);
+        updates.push({ updateOne: { filter: { id }, update: { $setOnInsert: insert }, upsert: true } });
+      } else {
+        const update = { ...values, status: dueAt < now.toISOString() ? "overdue" : "due" };
+        taskUpdates.push(update);
+        updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }] },
+          update: { $set: update, $unset: { pauseReason: "", skuCareClosedByPurchase: "" } } } });
+      }
     }
   }
   for (const task of existing) {

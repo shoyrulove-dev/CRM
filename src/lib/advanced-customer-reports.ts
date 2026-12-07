@@ -7,11 +7,13 @@ const skuKey = (value?: string) => value?.trim().toUpperCase() || "";
 
 export function skuReminderOutcomes(orders: SalesOrder[], tasks: CareTask[], from: string, to: string, asOf: string) {
   const dates = new Map<string, number[]>();
+  const sourceDays = new Map<string, number>();
   const key = (id: string, sku: string) => JSON.stringify([id, sku]);
   for (const order of orders) {
     if (!order.customerId || order.status !== "Mua hàng") continue;
     const day = Date.parse(reportDay(order.orderDate));
     if (!Number.isFinite(day) || day > Date.parse(asOf)) continue;
+    if (order.id) sourceDays.set(order.id, day);
     for (const sku of new Set(order.products.filter(line => line.quantity > 0).map(line => skuKey(line.sku)))) {
       const pair = key(order.customerId, sku);
       const days = dates.get(pair) ?? [];
@@ -19,18 +21,35 @@ export function skuReminderOutcomes(orders: SalesOrder[], tasks: CareTask[], fro
       dates.set(pair, days);
     }
   }
-  const outcome = new Map<string, { reminders: number; repurchases: number }>();
+  const outcome = new Map<string, { reminders: number; repurchases: number; cycles: number; onCycle: number }>();
+  const cycleSamples = new Map<string, { sku: string; end: number; repurchased: boolean }>();
   for (const task of tasks) {
     if (task.skuCareStep !== "B3" || !task.customerId || (!task.skuCareClosedByPurchase && !["due", "overdue", "done"].includes(task.status))) continue;
     const day = reportDay(task.dueAt);
     const start = Date.parse(day), end = start + 14 * dayMs;
-    if (!day || day < from || day > to || end > Date.parse(asOf)) continue;
-    for (const { sku } of task.skuCareItems ?? []) {
-      const entry = outcome.get(sku) ?? { reminders: 0, repurchases: 0 };
-      entry.reminders++;
-      if (dates.get(key(task.customerId, sku))?.some(day => day > start && day <= end)) entry.repurchases++;
-      outcome.set(sku, entry);
+    for (const { sku, endsOn, orderId } of task.skuCareItems ?? []) {
+      const entry = outcome.get(sku) ?? { reminders: 0, repurchases: 0, cycles: 0, onCycle: 0 };
+      const purchaseDays = dates.get(key(task.customerId, sku)) ?? [];
+      if (day && day >= from && day <= to && end <= Date.parse(asOf)) {
+        entry.reminders++;
+        if (purchaseDays.some(day => day > start && day <= end)) entry.repurchases++;
+      }
+      const depletion = Date.parse(endsOn);
+      if (endsOn && endsOn >= from && endsOn <= to && depletion + 15 * dayMs <= Date.parse(asOf)) {
+        const cycleKey = key(task.customerId, sku);
+        const sourceDay = sourceDays.get(orderId);
+        if (sourceDay !== undefined && depletion >= (cycleSamples.get(cycleKey)?.end ?? 0)) {
+          cycleSamples.set(cycleKey, { sku, end: depletion, repurchased: purchaseDays.some(day =>
+            day > sourceDay && day >= depletion - 15 * dayMs && day <= depletion + 15 * dayMs) });
+        }
+      }
+      if (entry.reminders || cycleSamples.has(key(task.customerId, sku))) outcome.set(sku, entry);
     }
+  }
+  for (const sample of cycleSamples.values()) {
+    const entry = outcome.get(sample.sku)!;
+    entry.cycles++;
+    if (sample.repurchased) entry.onCycle++;
   }
   return outcome;
 }

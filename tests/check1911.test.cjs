@@ -81,6 +81,13 @@ test('B3 report counts same-SKU repurchases through day 14 and waits for a full 
   const result = skuReminderOutcomes(orders, [task], '2026-11-01', '2026-11-30', '2026-11-16');
   assert.equal(result.get('A').repurchases, 1);
   assert.equal(result.get('B').repurchases, 0);
+  const cycle = { ...task, skuCareItems: [{ sku: 'A', endsOn: '2026-11-30', orderId: 'initial' }, { sku: 'B', endsOn: '2026-12-02', orderId: 'initial' }] };
+  const source = { id: 'initial', customerId: 'c', orderDate: '2026-11-01', status: 'Mua hàng', products: [{sku:'A',quantity:1},{sku:'B',quantity:1}] };
+  const measured = skuReminderOutcomes([source, ...orders], [cycle, cycle], '2026-11-01', '2026-12-31', '2026-12-17');
+  assert.equal(measured.get('A').cycles, 1);
+  assert.equal(measured.get('A').onCycle, 1);
+  assert.equal(measured.get('B').cycles, 1);
+  assert.equal(measured.get('B').onCycle, 0);
 });
 
 test('SKU scheduler groups B3 and retires old reminders after a later purchase or return', async () => {
@@ -90,15 +97,19 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   const held = new Set();
   const existing = [];
   const writes = [];
+  const assignments = [];
+  const staff = [];
   const configs = ['A', 'B'].map(_id => ({ _id, daysPerBox: 30, category: 'Mỹ phẩm' }));
   const db = { collection(name) { return {
-    find() { return { sort() { return this; }, async toArray() { return name === 'tasks' ? existing : name === 'sku_usage_cycles' ? configs : []; } }; },
+    find() { return { sort() { return this; }, async toArray() { return name === 'tasks' ? existing : name === 'sku_usage_cycles' ? configs : name === 'users' ? staff : []; } }; },
+    async countDocuments() { return assignments.length; },
+    async updateOne(filter, update) { assignments.push({ id: filter.id, owner: update.$set.owner }); return { modifiedCount: 1 }; },
     async findOne() { return null; },
     async bulkWrite(rows) { writes.push(...rows.map(row => row.updateOne)); return { upsertedCount: rows.filter(row => row.updateOne.upsert).length }; },
   }; } };
   const preview = load('customer-sku-preview', { 'server-only': {}, './mongodb': {}, './report-filters': filters, './sku-usage-cycle': cycle, './health-care-hold': {} });
   const { reconcileSkuCare } = load('sku-care-scheduler', {
-    'node:crypto': require('node:crypto'), './data-store': { collections: { careTasks: 'tasks', settings: 'settings' } }, './mongodb': { getDatabase: async () => db },
+    'node:crypto': require('node:crypto'), './audit': { writeAudit: async () => {} }, './data-store': { collections: { careTasks: 'tasks', settings: 'settings', users: 'users', customers: 'customers' } }, './mongodb': { getDatabase: async () => db },
     './health-care-hold': { openHealthHolds: async () => held }, './customer-sku-preview': preview, './report-filters': filters, './sku-usage-cycle': cycle,
   });
   const order = { id: 'first', customerId: 'c', orderDate: '2026-12-01', deliveredOn: '2026-12-03',
@@ -116,6 +127,14 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   writes.length = 0;
   await reconcileSkuCare([], customers, now);
   assert.equal(writes.find(row => row.filter.id === b3[0].id).update.$set.skuCareClosedByPurchase, false);
+  writes.length = 0;
+  staff.push({ name: 'An' }, { name: 'Linh' });
+  const unassigned = '\u0043h\u01b0a ph\u00e2n c\u00f4ng';
+  customers.set('x', { name: 'X', owner: unassigned });
+  customers.set('y', { name: 'Y', owner: unassigned });
+  await reconcileSkuCare([{ ...order, id: 'x-order', customerId: 'x' }, { ...order, id: 'y-order', customerId: 'y' }], customers, now);
+  assert.deepEqual(assignments, [{ id: 'x', owner: 'An' }, { id: 'y', owner: 'Linh' }]);
+  assert.equal(writes.find(row => row.update.$setOnInsert?.customerId === 'y').update.$setOnInsert.owner, 'Linh');
 });
 
 test('advanced reports calculate SKU intervals, mature LTV and select the latest eligible contact', () => {

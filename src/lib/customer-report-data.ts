@@ -183,13 +183,15 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     }
     return {
       headers: view === "sku-cycle" ? ["SKU", "Sản phẩm", "Khách mua", "Doanh thu theo dòng", "Khách đủ 90 ngày", "Tái mua cùng SKU (%)",
-        "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết", "Lịch B3 đủ 14 ngày", "Mua lại sau B3 (%)", ...(showHealthCount ? ["Phiếu sức khỏe trong kỳ"] : [])]
+        "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết", "Lịch B3 đủ 14 ngày", "Mua lại sau B3 (%)",
+        "Khách đủ dữ liệu chu kỳ B3", "Mua lại đúng chu kỳ ±15 ngày (%)", ...(showHealthCount ? ["Phiếu sức khỏe trong kỳ"] : [])]
         : ["SKU đơn đầu", "Sản phẩm", "Khách đủ 12 tháng", "Khách chưa đủ 12 tháng", "Doanh thu 12 tháng", "LTV trung bình"],
       rows: rows.filter(row => includesText(row.slice(0, 2), product))
         .map(row => {
           if (!reminderOutcomes) return row;
           const outcome = reminderOutcomes.get(String(row[0]));
-          return [...row, outcome?.reminders ?? 0, outcome ? Number((100 * outcome.repurchases / outcome.reminders).toFixed(2)) : "",
+          return [...row, outcome?.reminders ?? 0, outcome?.reminders ? Number((100 * outcome.repurchases / outcome.reminders).toFixed(2)) : "",
+            outcome?.cycles ?? 0, outcome?.cycles ? Number((100 * outcome.onCycle / outcome.cycles).toFixed(2)) : "",
             ...(showHealthCount ? [healthCounts.get(String(row[0])) ?? 0] : [])];
         }), employees, channels, sourceOptions,
     };

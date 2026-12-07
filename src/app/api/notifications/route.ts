@@ -39,6 +39,14 @@ export async function GET() {
   }));
   const day = reportDay(now.toISOString());
   const reviewAt = new Date(`${day}T17:00:00+07:00`);
+  if (canSeeAll(user) && hasPermission(user, "care")) {
+    const start = new Date(`${day}T00:00:00+07:00`).toISOString();
+    const assignments = await db.collection(collections.auditLogs).countDocuments({
+      action: "assign", entity: "customer", "after.reason": "sku-care-round-robin", createdAt: { $gte: start },
+    });
+    if (assignments) alerts.push({ id: `care-assignments:${day}:${assignments}`, customer: "Chia khách chăm sóc tự động",
+      purpose: `Đã chia ${assignments} khách chưa phân công trong ngày.`, dueAt: now.toISOString(), category: "Quản lý", href: "/care" });
+  }
   if (canSeeAll(user) && hasPermission(user, "care") && now >= reviewAt && reviewAt.getUTCDay() !== 0) {
     const start = new Date(`${day}T00:00:00+07:00`).toISOString();
     const end = new Date(Date.parse(start) + 86_400_000).toISOString();
