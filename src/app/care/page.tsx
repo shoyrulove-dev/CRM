@@ -253,6 +253,7 @@ export default async function CarePage({
                       />
                     </div>
                   </details> : <h3>{item.purpose}</h3>}
+                  {!!item.groupedPurposes?.length && <small>Chăm cùng lượt: {item.groupedPurposes.join(" · ")}</small>}
                   <p>
                     {item.customer} · {item.phone}
                     {item.orderCode ? ` · Đơn ${item.orderCode}` : ""}

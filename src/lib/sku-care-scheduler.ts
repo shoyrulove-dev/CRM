@@ -19,7 +19,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
   const [configs, settings, existing, staff, groups] = await Promise.all([
     db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
     db.collection(collections.settings).findOne({ id: skuCareSettingsId }),
-    tasks.find({ source }, { projection: { id: 1, status: 1, customerId: 1, dueAt: 1, scheduleCustomized: 1, skuCareItems: 1, pauseReason: 1 } }).toArray(),
+    tasks.find({ source }, { projection: { id: 1, status: 1, customerId: 1, dueAt: 1, scheduleCustomized: 1, skuCareItems: 1, pauseReason: 1, groupedInto: 1 } }).toArray(),
     db.collection(collections.users).find({ role: { $in: ["care", "sales"] }, active: true, archivedAt: { $exists: false }, mustChangePassword: { $ne: true } },
       { projection: { name: 1, groupId: 1 } }).sort({ name: 1, _id: 1 }).toArray(),
     db.collection(collections.permissionGroups).find({ permissions: { $all: ["care", "customers"] } }, { projection: { id: 1 } }).toArray(),
@@ -88,7 +88,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       const previous = existingById.get(id);
       desired.add(id);
       if (previous?.status === "done" || previous?.scheduleCustomized ||
-          (previous?.status === "paused" && previous.pauseReason !== obsoleteReason) || (!previous && lead.remindOn < today)) return;
+          (previous?.status === "paused" && !previous.groupedInto && previous.pauseReason !== obsoleteReason) || (!previous && lead.remindOn < today)) return;
       const dueAt = new Date(`${lead.remindOn}T09:00:00+07:00`).toISOString();
       if (customer!.careResumedAt && dueAt < customer!.careResumedAt) return;
       const values = { customerId, customer: customer!.name, phone: customer!.phone, owner: customer!.owner || "Chưa phân công", source, dueAt,
@@ -99,20 +99,20 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
         taskUpdates.push(insert);
         updates.push({ updateOne: { filter: { id }, update: { $setOnInsert: insert }, upsert: true } });
       } else {
-        const update = { ...values, status: dueAt < now.toISOString() ? "overdue" : "due" };
+        const update = { ...values, status: previous.groupedInto ? "paused" : dueAt < now.toISOString() ? "overdue" : "due" };
         taskUpdates.push(update);
-        updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }] },
+        updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }, { status: "paused", groupedInto: { $type: "string" } }] },
           update: { $set: update, $unset: { pauseReason: "", skuCareClosedByPurchase: "" } } } });
       }
     }
   }
   for (const task of existing) {
-    if (desired.has(task.id) || task.scheduleCustomized || !["due", "overdue"].includes(task.status)) continue;
+    if (desired.has(task.id) || task.scheduleCustomized || (!task.groupedInto && !["due", "overdue"].includes(task.status))) continue;
     const latest = latestByCustomer.get(task.customerId);
     const closedByPurchase = Boolean(latest && task.skuCareItems?.some(({ sku, orderId }: { sku: string; orderId: string }) =>
       latest.has(sku) && latest.get(sku) !== orderId && ordersByCustomer.get(task.customerId)?.some(order => order.id === orderId)));
-    updates.push({ updateOne: { filter: { id: task.id, status: { $in: ["due", "overdue"] }, scheduleCustomized: { $ne: true } },
-      update: { $set: { status: "paused", pauseReason: obsoleteReason, skuCareClosedByPurchase: closedByPurchase, updatedAt: now.toISOString() } } } });
+    updates.push({ updateOne: { filter: { id: task.id, status: task.status, scheduleCustomized: { $ne: true } },
+      update: { $set: { status: "paused", pauseReason: obsoleteReason, skuCareClosedByPurchase: closedByPurchase, updatedAt: now.toISOString() }, $unset: { groupedInto: "", groupedPurposes: "" } } } });
   }
   let created = 0;
   for (let offset = 0; offset < updates.length; offset += 500) {
