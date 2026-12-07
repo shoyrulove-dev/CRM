@@ -6,6 +6,7 @@ import { runCarePrograms } from "./care-programs";
 import { defaultCareAutomation } from "./care-automation-defaults";
 import { reconcileSkuCare } from "./sku-care-scheduler";
 import { groupDailyOrderCare } from "./care-daily-group";
+import { isShopeeOrder } from "./order-report-adjustment";
 import { skuAfterDeliveryDay, skuCareDefaults, skuCareSettingsId } from "./sku-usage-cycle";
 
 
@@ -175,7 +176,7 @@ export async function runScheduler() {
               customer: customer.name,
               phone: customer.phone,
               purpose: useB1 ? b1.purpose : rule.purpose,
-              owner: order.owner || customer.owner,
+              owner: isShopeeOrder(order.channel) ? order.reportAdjustment?.owner || "Chưa phân công" : order.owner || customer.owner,
               dueAt: due.toISOString(),
               channel: useB1 ? b1.channel : rule.channel,
               ...(useB1 ? { skuCareStep: "B1" } : {}),
@@ -278,7 +279,7 @@ export async function runScheduler() {
     await db.collection(collections.careTasks).updateMany({ skuCareStep: "B1", source: "order-rule", scheduleCustomized: { $ne: true },
       orderId: { $nin: salesOrders.map(order => order.id) }, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },
       { $set: { status: "paused", pauseReason: "Đơn không còn đủ điều kiện chăm sóc" }, $unset: { groupedInto: "", groupedPurposes: "" } });
-    await groupDailyOrderCare(db);
+    await groupDailyOrderCare(db, new Set(salesOrders.filter(order => isShopeeOrder(order.channel)).map(order => order.id)));
     created += birthdayCreated + holidayCreated + skuCareCreated;
     const overdueResult = await db
       .collection(collections.careTasks)

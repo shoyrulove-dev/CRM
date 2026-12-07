@@ -145,6 +145,7 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   const { reconcileSkuCare } = load('sku-care-scheduler', {
     'node:crypto': require('node:crypto'), './audit': { writeAudit: async () => {} }, './data-store': { collections: { careTasks: 'tasks', settings: 'settings', users: 'users', customers: 'customers' } }, './mongodb': { getDatabase: async () => db },
     './health-care-hold': { openHealthHolds: async () => held }, './customer-sku-preview': preview, './report-filters': filters, './sku-usage-cycle': cycle,
+    './order-report-adjustment': load('order-report-adjustment'),
   });
   const order = { id: 'first', customerId: 'c', orderDate: '2026-12-01', deliveredOn: '2026-12-03',
     products: ['A', 'B'].map(sku => ({ sku, name: sku, quantity: 1 })) };
@@ -169,6 +170,11 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   await reconcileSkuCare([{ ...order, id: 'x-order', customerId: 'x' }, { ...order, id: 'y-order', customerId: 'y' }], customers, now);
   assert.deepEqual(assignments, [{ id: 'x', owner: 'An' }, { id: 'y', owner: 'Linh' }]);
   assert.equal(writes.find(row => row.update.$setOnInsert?.customerId === 'y').update.$setOnInsert.owner, 'Linh');
+  customers.set('shopee', { name: 'Shopee', owner: unassigned });
+  writes.length = 0;
+  await reconcileSkuCare([{ ...order, id: 'shopee-order', customerId: 'shopee', channel: 'shopee' }], customers, now);
+  assert.equal(assignments.length, 2);
+  assert.equal(writes.find(row => row.update.$setOnInsert?.customerId === 'shopee').update.$setOnInsert.owner, unassigned);
 });
 
 test('advanced reports calculate SKU intervals, mature LTV and select the latest eligible contact', () => {

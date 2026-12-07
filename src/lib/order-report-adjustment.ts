@@ -23,6 +23,10 @@ export function isManualReportChannel(channel: string) {
   );
 }
 
+export function isShopeeOrder(channel?: string) {
+  return channel?.trim().toLowerCase() === "shopee";
+}
+
 export function orderReportBlockReason(order: SalesOrder) {
   if (order.reportAdjustment?.excluded) return "Đã loại khi đối soát";
   if (order.status === "Hủy") return "Đơn hủy";

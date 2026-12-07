@@ -2,18 +2,18 @@ import type { Db, AnyBulkWriteOperation, Document } from "mongodb";
 import { collections } from "./data-store";
 import { reportDay } from "./report-filters";
 
-export async function groupDailyOrderCare(db: Db) {
+export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>) {
   const tasks = db.collection(collections.careTasks);
   const rows = await tasks.find({
     source: { $in: ["order-rule", "sku-cycle"] }, customerId: { $type: "string", $ne: "" },
     scheduleCustomized: { $ne: true },
     $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } }, { status: "done", "groupedPurposes.0": { $exists: true } }],
-  }, { projection: { id: 1, customerId: 1, dueAt: 1, status: 1, purpose: 1, skuCareStep: 1, groupedInto: 1, groupedPurposes: 1 } }).toArray();
+  }, { projection: { id: 1, customerId: 1, orderId: 1, dueAt: 1, status: 1, purpose: 1, skuCareStep: 1, groupedInto: 1, groupedPurposes: 1 } }).toArray();
   const grouped = new Map<string, typeof rows>();
   for (const row of rows) {
     const day = reportDay(row.dueAt || "");
     if (!day) continue;
-    const key = JSON.stringify([row.customerId, day]);
+    const key = JSON.stringify([row.customerId, day, shopeeOrderIds.has(row.orderId)]);
     const bucket = grouped.get(key) ?? [];
     bucket.push(row);
     grouped.set(key, bucket);

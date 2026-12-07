@@ -5,6 +5,7 @@ import { collections } from "./data-store";
 import { stockReportsCollection, summarizeSkuPurchases, type StockReport } from "./customer-sku-preview";
 import { openHealthHolds } from "./health-care-hold";
 import { getDatabase } from "./mongodb";
+import { isShopeeOrder } from "./order-report-adjustment";
 import { reportDay } from "./report-filters";
 import { groupSkuReminderPreview, previewSkuCare, skuCareSettingsId, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import type { Customer, SalesOrder } from "./types";
@@ -49,8 +50,8 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     const customer = customers.get(customerId);
     if (!customer || customer.doNotContact || customer.carePausedReason) continue;
     const pending: Array<{ sku: string; name: string; endsOn: string; orderId: string; remindOn: string; channel: string; purpose: string }> = [];
-    const firstUpdate = updates.length;
     const taskUpdates: Array<{ owner: string }> = [];
+    const purchasesById = new Map(purchases.map(order => [order.id, order]));
     const skuPurchases = summarizeSkuPurchases(purchases, configured);
     latestByCustomer.set(customerId, new Map(skuPurchases.map(([sku, row]) => [sku, row.lastOrderId])));
     for (const [sku, row] of skuPurchases) {
@@ -68,8 +69,12 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       }
     }
     const bySku = new Map(pending.map(item => [item.sku, item]));
-    for (const group of groupSkuReminderPreview(pending)) plan("B3", group.skus.map(sku => bySku.get(sku)!));
-    if (updates.length > firstUpdate && unassigned(customer.owner) && eligible.length) {
+    const shopeePending = pending.filter(item => isShopeeOrder(purchasesById.get(item.orderId)?.channel));
+    const otherPending = pending.filter(item => !isShopeeOrder(purchasesById.get(item.orderId)?.channel));
+    for (const list of [shopeePending, otherPending]) {
+      for (const group of groupSkuReminderPreview(list)) plan("B3", group.skus.map(sku => bySku.get(sku)!));
+    }
+    if (taskUpdates.length && unassigned(customer.owner) && eligible.length) {
       const customerCollection = db.collection(collections.customers);
       const owner = eligible[nextOwner % eligible.length];
       const result = await customerCollection.updateOne({ id: customerId, owner: customer.owner ?? null,
@@ -91,16 +96,19 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
           (previous?.status === "paused" && !previous.groupedInto && previous.pauseReason !== obsoleteReason) || (!previous && lead.remindOn < today)) return;
       const dueAt = new Date(`${lead.remindOn}T09:00:00+07:00`).toISOString();
       if (customer!.careResumedAt && dueAt < customer!.careResumedAt) return;
-      const values = { customerId, customer: customer!.name, phone: customer!.phone, owner: customer!.owner || "Chưa phân công", source, dueAt,
+      const sourceOrder = purchasesById.get(lead.orderId);
+      const shopee = isShopeeOrder(sourceOrder?.channel);
+      const owner = shopee ? sourceOrder?.reportAdjustment?.owner || "Chưa phân công" : customer!.owner || "Chưa phân công";
+      const values = { customerId, customer: customer!.name, phone: customer!.phone, owner, source, dueAt,
         channel: lead.channel, purpose: lead.purpose, skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
         orderId: lead.orderId, skuCareItems: items.map(({ sku, endsOn, orderId }) => ({ sku, endsOn, orderId })) };
       if (!previous) {
         const insert = { id, ...values, status: "due", createdAt: now.toISOString() };
-        taskUpdates.push(insert);
+        if (!shopee) taskUpdates.push(insert);
         updates.push({ updateOne: { filter: { id }, update: { $setOnInsert: insert }, upsert: true } });
       } else {
         const update = { ...values, status: previous.groupedInto ? "paused" : dueAt < now.toISOString() ? "overdue" : "due" };
-        taskUpdates.push(update);
+        if (!shopee) taskUpdates.push(update);
         updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }, { status: "paused", groupedInto: { $type: "string" } }] },
           update: { $set: update, $unset: { pauseReason: "", skuCareClosedByPurchase: "" } } } });
       }

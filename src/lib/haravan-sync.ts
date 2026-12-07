@@ -6,7 +6,7 @@ import { getDatabase, hasDatabase } from "./mongodb";
 import { haravanSyncState, HARAVAN_MAPPING_VERSION } from "./haravan-sync-state";
 import { reportDay } from "./report-filters";
 import { haravanDeliveredOn, haravanDeliveryState, haravanShippingFee, type HaravanFulfillmentState } from "./haravan-order-values";
-import { isManualReportChannel } from "./order-report-adjustment";
+import { isManualReportChannel, isShopeeOrder } from "./order-report-adjustment";
 import { readHaravanGiftPromotion } from "./order-gift-split";
 
 type HaravanCustomer = {
@@ -395,7 +395,7 @@ async function syncHaravanDataUnlocked() {
         shippingFee: haravanShippingFee(order.shipping_lines) ?? null,
         deliveryState: haravanDeliveryState(order.fulfillment_status, order.fulfillments),
         deliveredOn: haravanDeliveredOn(order.fulfillments),
-        owner: manualAssignment?.owner || mapped.owner,
+        owner: isShopeeOrder(order.source_name ?? undefined) ? "Chưa phân công" : manualAssignment?.owner || mapped.owner,
         salesperson: matchedEmployee || haravanEmployee || "Chưa xác định người bán",
         paymentMethod: order.gateway || "",
         haravanUpdatedAt: order.updated_at || "",
