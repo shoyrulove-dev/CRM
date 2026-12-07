@@ -1,4 +1,4 @@
-export type CareStatus = "due" | "overdue" | "done";
+export type CareStatus = "due" | "overdue" | "done" | "missed";
 export type UserRole = "super_admin" | "admin" | "sales" | "care";
 
 export interface UserAccount {
@@ -31,6 +31,7 @@ export interface Customer {
   rfmGroup?: string;
   doNotContact?: boolean;
   carePausedReason?: string;
+  careCallSuppressed?: boolean;
   careResumedAt?: string;
   acquisitionSource?: import("./customer-acquisition").AcquisitionSource;
   haravanId?: string;
@@ -62,6 +63,9 @@ export interface Customer {
 }
 
 export interface CareTask {
+  title?: string;
+  occasion?: string;
+  completionNote?: string;
   id: string;
   customerId?: string;
   customer: string;

@@ -7,8 +7,11 @@ import { defaultCareAutomation } from "./care-automation-defaults";
 import { reconcileSkuCare } from "./sku-care-scheduler";
 import { groupDailyOrderCare } from "./care-daily-group";
 import { isShopeeOrder } from "./order-report-adjustment";
-import { skuAfterDeliveryDay, skuCareDefaults, skuCareSettingsId, skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
-import { treatmentPlanStart } from "./sku-treatment-plan";
+import { skuAfterDeliveryDay, skuCareDefaults, skuCareSettingsId, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
+import { treatmentPlanStart, treatmentScheduleLimit } from "./sku-treatment-plan";
+import { summarizeSkuPurchases } from "./customer-sku-preview";
+import { reportDay } from "./report-filters";
+import { occasionSources } from "./care-occasion";
 
 
 const fixedHolidays = [
@@ -41,7 +44,7 @@ function upcomingDates(
   month: number,
   day: number,
   now: Date,
-  horizonDays = 60,
+  horizonDays = 0,
 ) {
   const localYear = Number(
     new Intl.DateTimeFormat("en", {
@@ -135,12 +138,16 @@ export async function runScheduler() {
       ).sort({ orderDate: 1, haravanCreatedAt: 1, code: 1 })
       .toArray()) as unknown as SalesOrder[];
     const skuConfigs = await db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray();
+    const configsBySku = new Map(skuConfigs.map(config => [config._id, config]));
+    const today = reportDay(now.toISOString());
     const timedSkus = new Set(skuConfigs.filter(row => row.daysPerBox > 0).map(row => row._id));
     for (const row of skuConfigs) if (row.components?.some(part => timedSkus.has(part.sku))) timedSkus.add(row._id);
     const anonymousCustomerIds = new Set(customers.filter(customer => customer.name?.trim() === "Khách Haravan" && !customer.phone?.trim()).map(customer => customer.id));
     const sheetOrders = new Set(salesOrders.filter(order => order.orderDate >= treatmentPlanStart && !anonymousCustomerIds.has(order.customerId) &&
       order.products?.some(line => timedSkus.has(line.sku?.trim().toUpperCase()))).map(order => order.id));
     const previouslyBought = new Map<string, Set<string>>();
+    const orderLimits = new Map<string, string>();
+    const currentOrders = new Map(salesOrders.map(order => [order.customerId, order]));
     for (const order of salesOrders) {
       const customer = customerMap.get(order.customerId);
       if (!customer || customer.doNotContact || customer.carePausedReason) continue;
@@ -149,15 +156,24 @@ export async function runScheduler() {
       const repeatSameSku = skus.length > 0 && skus.every(sku => sku && seen.has(sku));
       for (const sku of skus) if (sku) seen.add(sku);
       previouslyBought.set(order.customerId, seen);
+      const current = currentOrders.get(order.customerId)!;
+      if (current.orderDate >= treatmentPlanStart && current.id !== order.id) continue;
       if (order.orderDate < recentOrderDate) continue;
       if (sheetOrders.has(order.id)) continue;
+      const endsOn = summarizeSkuPurchases([order], configsBySku)
+        .map(([, row]) => skuUsageCycle(row.purchases)?.endsOn).filter((day): day is string => Boolean(day)).sort()[0] || reportDay(order.orderDate);
+      const limit = treatmentScheduleLimit(endsOn);
+      orderLimits.set(order.id, limit);
       const newFollowUp = order.orderDate >= "2026-12-07";
       for (const rule of newFollowUp ? newOrderRules : activeRules) {
         const useB1 = newFollowUp && (rule === legacyFollowUp || rule === b1);
+        if (customer.careCallSuppressed && (useB1 ? b1.channel : rule.channel) === "Gọi điện") continue;
         const due = useB1
           ? new Date(`${skuAfterDeliveryDay(order.orderDate, order.deliveredOn, b1.offset, b1Holidays)}T09:00:00+07:00`)
           : new Date(`${order.orderDate}T09:00:00+07:00`);
         if (!useB1) due.setUTCDate(due.getUTCDate() + rule.offset);
+        const dueDay = reportDay(due.toISOString());
+        if (dueDay > today || dueDay > limit) continue;
         if (automation.activeFrom && due.toISOString() < automation.activeFrom) continue;
         if (customer.careResumedAt && due.toISOString() < customer.careResumedAt) continue;
         const id = `AUTO-${order.id}-${rule.offset}-${rule.purpose.slice(0, 8).replace(/\s/g, "")}`;
@@ -167,13 +183,9 @@ export async function runScheduler() {
         if (repeatSameSku && rule.offset === 7 && /khảo sát|hỏi thăm/i.test(rule.purpose)) {
           // The new policy applies to purchases from December 7 onward.
           const pauseReason = "Khách mua lại cùng SKU";
-          if (order.orderDate < "2026-12-07") {
-            orderOperations.push({ updateOne: { filter: { id, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },
-              update: { $set: { status: "paused", pauseReason }, $unset: { groupedInto: "", groupedPurposes: "" } } } });
-            continue;
-          }
-          orderOperations.push({ updateOne: { filter: { id, status: "paused", pauseReason, source: "order-rule" },
-            update: { $set: { status: "due" }, $unset: { pauseReason: "" } } } });
+          orderOperations.push({ updateOne: { filter: { id, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },
+            update: { $set: { status: "paused", pauseReason }, $unset: { groupedInto: "", groupedPurposes: "" } } } });
+          continue;
         }
         orderOperations.push({
           updateOne: {
@@ -284,6 +296,26 @@ export async function runScheduler() {
       runBulk(holidayOperations),
     ]);
     const skuCareCreated = automation.orders ? await reconcileSkuCare(salesOrders.filter(order => !anonymousCustomerIds.has(order.customerId)), customerMap, now) : 0;
+    if (orderLimits.size) {
+      const byLimit = new Map<string, string[]>();
+      for (const [orderId, limit] of orderLimits) {
+        const ids = byLimit.get(limit) ?? [];
+        ids.push(orderId);
+        byLimit.set(limit, ids);
+      }
+      await runBulk([...byLimit].map(([limit, ids]) => ({ updateMany: {
+        filter: { source: "order-rule", orderId: { $in: ids }, status: { $in: ["due", "overdue"] }, dueAt: { $gte: new Date(Date.parse(`${limit}T00:00:00+07:00`) + 86400000).toISOString() } },
+        update: { $set: { status: "paused", pauseReason: "Đã qua giới hạn 180 ngày sau liệu trình" } },
+      } })));
+    }
+    const supersededOrderIds = salesOrders.filter(order => {
+      const current = currentOrders.get(order.customerId)!;
+      return current.orderDate >= treatmentPlanStart && current.id !== order.id;
+    }).map(order => order.id);
+    if (automation.orders && supersededOrderIds.length) await db.collection(collections.careTasks).updateMany(
+      { source: { $in: ["order-rule", "manual"] }, occasion: { $exists: false },
+        orderId: { $in: supersededOrderIds }, status: { $in: ["due", "overdue"] } },
+      { $set: { status: "paused", pauseReason: "Đã có đơn mới", skuCareClosedByPurchase: true }, $unset: { groupedInto: "", groupedPurposes: "" } });
     if (automation.orders && sheetOrders.size) await db.collection(collections.careTasks).updateMany({ source: "order-rule", orderId: { $in: [...sheetOrders] },
       scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } }] },
       { $set: { status: "paused", pauseReason: "Đã dùng lịch theo liệu trình" }, $unset: { groupedInto: "", groupedPurposes: "" } });
@@ -292,10 +324,17 @@ export async function runScheduler() {
       { $set: { status: "paused", pauseReason: "Đơn không còn đủ điều kiện chăm sóc" }, $unset: { groupedInto: "", groupedPurposes: "" } });
     await groupDailyOrderCare(db, new Set(salesOrders.filter(order => isShopeeOrder(order.channel)).map(order => order.id)), anonymousCustomerIds);
     created += birthdayCreated + holidayCreated + skuCareCreated;
+    await db.collection(collections.careTasks).updateMany(
+      { dueAt: { $lte: new Date(now.getTime() - 86400000).toISOString() }, $and: [
+        { $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } }] },
+        { $or: [{ source: { $in: occasionSources } }, { occasion: { $type: "string" } }] },
+      ] },
+      { $set: { status: "missed", updatedAt: now.toISOString() }, $unset: { groupedInto: "", groupedPurposes: "" } },
+    );
     const overdueResult = await db
       .collection(collections.careTasks)
       .updateMany(
-        { status: "due", dueAt: { $lt: now.toISOString() } },
+        { status: "due", dueAt: { $lt: now.toISOString() }, source: { $nin: occasionSources }, occasion: { $exists: false } },
         { $set: { status: "overdue", updatedAt: now.toISOString() } },
       );
     const reconciliation = await reconcileCustomers();

@@ -12,6 +12,7 @@ import type { SessionUser } from "./session";
 import { monthStart, monthEnd, monthBounds, dayBounds } from "./month-range";
 import { escapeSearch } from "./query-utils";
 import { reportDay } from "./report-filters";
+import { pendingCareStatuses, rollingCareQueue } from "./care-queue";
 
 export function customerPhoneKey(value: string) {
   if (!/^[+\d\s().-]+$/.test(value)) return "";
@@ -214,9 +215,10 @@ export async function listCustomers(
   return listFromMongo<Customer>(collections.customers, filter, { name: 1 });
 }
 
-const openCare = { status: { $in: ["due", "overdue"] } };
+const openCare = { status: { $in: pendingCareStatuses } };
+const treatmentCare = { source: { $nin: ["birthday", "holiday"] }, occasion: { $exists: false } };
 function overdueCare(today: string) {
-  return { ...openCare, $or: [
+  return { ...openCare, ...treatmentCare, $or: [
     { dueAt: { $regex: /^\d{4}-\d{2}-\d{2}$/, $lt: today } },
     { dueAt: { $regex: /T/, $lt: dayBounds(today)!.$gte } },
   ] };
@@ -227,7 +229,7 @@ export async function customerCareStates() {
   const today = reportDay(now.toISOString());
   const week = reportDay(new Date(now.getTime() + 7 * 86400000).toISOString());
   const open = hasDatabase()
-    ? await (await getDatabase()).collection(collections.careTasks).find(openCare,
+    ? await (await getDatabase()).collection(collections.careTasks).find({ ...openCare, ...treatmentCare },
       { projection: { _id: 0, customerId: 1, dueAt: 1 } }).toArray()
     : tasks.filter(task => task.status === "due" || task.status === "overdue");
   const result = new Map<string, { status: "overdue" | "due" | "tracking"; nextCare: string }>();
@@ -412,11 +414,18 @@ export async function getCustomerProfile(
     if (!customer) return empty;
     const names = { orders: collections.orders, reminders: collections.careTasks, care: collections.careActivities, tickets: collections.tickets };
     const historyFilter = (name: string) => ({ customerId: id, ...(name === collections.careTasks ? { deletedAt: { $exists: false } } : {}) });
-    const countsArray = await Promise.all(Object.values(names).map((name) => db.collection(name).countDocuments(historyFilter(name))));
+    const reminderToday = dayBounds(reportDay(new Date().toISOString()))!.$gte;
+    const reminder = await db.collection<CareTask>(collections.careTasks).aggregate<CareTask>([
+      { $match: { ...historyFilter(collections.careTasks), ...openCare } },
+      ...rollingCareQueue(reminderToday), { $project: { _id: 0 } },
+    ]).next();
+    const countsArray = await Promise.all(Object.values(names).map((name) => name === collections.careTasks ?
+      Number(Boolean(reminder)) : db.collection(name).countDocuments(historyFilter(name))));
     const counts = { orders: countsArray[0], reminders: countsArray[1], care: countsArray[2], tickets: countsArray[3] };
     const page = Math.min(history.page, Math.max(1, Math.ceil(counts[history.tab] / history.size)));
     const field = history.tab === "orders" ? "orderDate" : history.tab === "reminders" ? "dueAt" : history.tab === "care" ? "occurredAt" : "createdAt";
-    const rows = await db.collection(names[history.tab]).find(historyFilter(names[history.tab]), { projection: { _id: 0 } }).sort({ [field]: -1, id: -1 }).skip((page - 1) * history.size).limit(history.size).toArray();
+    const rows = history.tab === "reminders" ? (reminder ? [reminder] : []) :
+      await db.collection(names[history.tab]).find(historyFilter(names[history.tab]), { projection: { _id: 0 } }).sort({ [field]: -1, id: -1 }).skip((page - 1) * history.size).limit(history.size).toArray();
     // Only the active history tab is rendered. Order selectors keep this
     // customer's orders available for creating activities, tickets and care.
     const orderOptions = await db.collection(collections.orders).find({ customerId: id }, { projection: { _id: 0 } }).sort({ orderDate: -1 }).toArray();
@@ -510,7 +519,7 @@ export async function getCarePageData(params: { date?: string; from?: string; to
     ...(selectedDay ? { dueAt: selectedDay } :
       monthStart(params.from) || monthEnd(params.to) ? { dueAt: monthBounds(params.from, params.to) } : {}) };
   const filter = params.status === "overdue" ? { $and: [scope, overdueCare(today)] }
-    : { ...scope, status: params.status || { $in: ["due", "overdue", "done"] } };
+    : { ...scope, status: params.status || { $in: pendingCareStatuses } };
   const summarize = (rows: { count: number; customerId?: string }[]) => ({
     count: rows.reduce((total, row) => total + row.count, 0),
     customers: new Set(rows.map(row => row.customerId).filter(Boolean)).size,
@@ -530,22 +539,31 @@ export async function getCarePageData(params: { date?: string; from?: string; to
       today: stats(task => task.status !== "done" && task.dueAt >= todayBounds.$gte && task.dueAt <= todayBounds.$lte) };
   }
   const col = (await getDatabase()).collection(collections.careTasks);
+  const queue = [
+    { $match: { ...base, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
+    ...rollingCareQueue(todayBounds.$gte, true),
+  ];
   const stats = async (condition: Record<string, unknown>) => summarize(
     await col.aggregate<{ count: number; customerId?: string }>([
+      ...queue,
       { $match: { $and: [scope, condition] } },
       { $group: { _id: "$customerId", count: { $sum: 1 } } },
       { $project: { _id: 0, customerId: "$_id", count: 1 } },
     ]).toArray(),
   );
   const [total, overdue, done, dueToday] = await Promise.all([
-    col.countDocuments(filter),
+    col.aggregate<{ count: number }>([...queue, { $match: filter }, { $count: "count" }]).next().then(row => row?.count ?? 0),
     stats(overdueCare(today)), stats({ status: "done" }),
     stats({ ...openCare, dueAt: todayBounds }),
   ]);
   const page = Math.min(requestedPage, Math.max(1, Math.ceil(total / size)));
-  const rows = await col.find(filter, { projection: { _id: 0 } }).sort({ dueAt: 1, id: 1 }).skip((page - 1) * size).limit(size).toArray();
+  const rows = await col.aggregate([
+    ...queue, { $match: filter }, { $sort: { dueAt: 1, id: 1 } },
+    { $skip: (page - 1) * size }, { $limit: size }, { $project: { _id: 0 } },
+  ]).toArray();
   return { tasks: (rows as unknown as CareTask[]).map(task => ({
-    ...task, status: task.status === "done" ? "done" as const : reportDay(task.dueAt) && reportDay(task.dueAt) < today ? "overdue" as const : "due" as const,
+    ...task, status: task.status === "done" || task.status === "missed" ? task.status :
+      !task.occasion && task.source !== "birthday" && task.source !== "holiday" && reportDay(task.dueAt) < today ? "overdue" as const : "due" as const,
   })), page, size, total, overdue, done, today: dueToday };
 }
 
@@ -620,7 +638,7 @@ export async function getReportData(user?: SessionUser | null, options: {
   const read = async <T>(name: string, enabled: boolean, filter: Record<string, unknown>, projection: Record<string, number>) =>
     enabled ? await db.collection(name).find(filter, { projection: options.summary || options.purchaseReport ? projection : { _id: 0 } }).toArray() as unknown as T[] : [] as T[];
   const [taskData, activityData, orderData, ticketData] = await Promise.all([
-    read<CareTask>(collections.careTasks, sections.has("tasks"), owner, { _id: 0, owner: 1, dueAt: 1, status: 1, customerId: 1, completedAt: 1, skuCareStep: 1, skuCareItems: 1, skuCareClosedByPurchase: 1 }),
+    read<CareTask>(collections.careTasks, sections.has("tasks"), owner, { _id: 0, owner: 1, dueAt: 1, status: 1, customerId: 1, completedAt: 1, skuCareStep: 1, skuCareItems: 1, skuCareClosedByPurchase: 1, source: 1, occasion: 1, purpose: 1 }),
     read<CareActivity>(collections.careActivities, sections.has("activities"), restricted ? {
       $or: [{ employee: user!.name }, { customerId: { $in: customerData.map(item => item.id) } }],
     } : {}, { _id: 0, id: 1, customerId: 1, occurredAt: 1, employee: 1, channel: 1, purpose: 1,
@@ -730,7 +748,8 @@ export async function reconcileCustomers() {
   }
   const ordersByCustomer = groupByCustomer(orderRows.filter((order) => order.status === "Mua hàng"));
   const activitiesByCustomer = groupByCustomer(activityRows);
-  const tasksByCustomer = groupByCustomer(taskRows.filter((task) => task.status !== "done"));
+  const tasksByCustomer = groupByCustomer(taskRows.filter((task) => (task.status === "due" || task.status === "overdue") &&
+    !task.occasion && task.source !== "birthday" && task.source !== "holiday"));
   const operations = customerRows.map((customer) => {
     const purchased = (ordersByCustomer.get(customer.id) || [])
       .sort((a, b) => isoDate(b.orderDate).localeCompare(isoDate(a.orderDate)));

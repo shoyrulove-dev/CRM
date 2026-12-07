@@ -7,7 +7,7 @@ import { openHealthHolds } from "./health-care-hold";
 import { getDatabase } from "./mongodb";
 import { isShopeeOrder } from "./order-report-adjustment";
 import { reportDay } from "./report-filters";
-import { treatmentPlan, treatmentPlanStart } from "./sku-treatment-plan";
+import { rescheduleTreatment, treatmentPlan, treatmentPlanStart, treatmentScheduleLimit } from "./sku-treatment-plan";
 import { groupSkuReminderPreview, previewSkuCare, skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import type { Customer, SalesOrder } from "./types";
 
@@ -47,23 +47,32 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
   const exceptions = new Map(reports.filter(row => row.mode).map(row => [JSON.stringify([row.customerId, row.sku]), row]));
   const desired = new Set<string>();
   const latestByCustomer = new Map<string, Map<string, string>>();
+  const currentOrderByCustomer = new Map<string, string>();
   const updates: AnyBulkWriteOperation<Document>[] = [];
   for (const [customerId, purchases] of ordersByCustomer) {
     const customer = customers.get(customerId);
     if (!customer || customer.doNotContact || customer.carePausedReason) continue;
-    const pending: Array<{ sku: string; name: string; endsOn: string; orderId: string; remindOn: string; channel: string; purpose: string }> = [];
+    const pending: Array<{ sku: string; name: string; endsOn: string; orderId: string; remindOn: string; channel: string; purpose: string; title?: string }> = [];
     const taskUpdates: Array<{ owner: string }> = [];
+    const future: Array<{ step: string; items: typeof pending; day: string }> = [];
     const purchasesById = new Map(purchases.map(order => [order.id, order]));
     const newReminders = new Map<string, typeof pending[number]>();
     const holidays = new Set<string>(settings?.holidays ?? []);
     const skuPurchases = summarizeSkuPurchases(purchases, configured);
+    const latestOrder = purchases.at(-1)!;
+    const usesCurrentCycle = latestOrder.orderDate >= treatmentPlanStart;
+    if (usesCurrentCycle) currentOrderByCustomer.set(customerId, latestOrder.id);
+    const currentSteps = new Map<string, Array<{ step: string; item: typeof pending[number] }>>();
     latestByCustomer.set(customerId, new Map(skuPurchases.map(([sku, row]) => [sku, row.lastOrderId])));
     for (const [sku, row] of skuPurchases) {
       if (holds.has(JSON.stringify([customerId, sku]))) continue;
       const config = configured.get(sku);
       if (!config || config.daysPerBox <= 0) continue;
-      const correction = stock.get(JSON.stringify([customerId, sku]));
-      const cycle = skuUsageCycle(row.purchases, correction);
+      const savedCorrection = stock.get(JSON.stringify([customerId, sku]));
+      const correction = savedCorrection && (!usesCurrentCycle || savedCorrection.reportedOn >= reportDay(latestOrder.orderDate)) ? savedCorrection : undefined;
+      if (usesCurrentCycle && row.lastOrderId !== latestOrder.id && correction?.mode !== "switch") continue;
+      const cyclePurchases = usesCurrentCycle ? row.purchases.filter(purchase => purchase.orderId === latestOrder.id) : row.purchases;
+      const cycle = skuUsageCycle(cyclePurchases, correction);
       if (!cycle) continue;
       const exception = treatmentException(exceptions.get(JSON.stringify([customerId, sku])), row.last);
       if (exception) {
@@ -77,24 +86,40 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
         continue;
       }
       const newPlan = row.last >= treatmentPlanStart || correction?.mode === "switch";
-      const steps = newPlan ? treatmentPlan(sku, correction?.mode === "switch" ? correction.reportedOn : row.deliveredOn || row.last,
-        cycle.endsOn, row.lastQuantity, row.orders.size > 1, Boolean(correction)) : previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
+      const start = correction?.mode === "switch" ? correction.reportedOn : row.deliveredOn || row.last;
+      const originalCycle = correction && !correction.mode ? skuUsageCycle(cyclePurchases) : null;
+      const treatmentSteps = newPlan ? treatmentPlan(sku, start, originalCycle?.endsOn ?? cycle.endsOn, row.lastQuantity,
+        row.orders.size > 1, Boolean(correction && !originalCycle)) : [];
+      const steps = newPlan ? correction && originalCycle ? rescheduleTreatment(treatmentSteps, correction.reportedOn, cycle.endsOn) : treatmentSteps : previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
         longTerm: config.category === "Liệu trình dài hạn", followUpDays: config.followUpDays }, settings?.steps, settings?.holidays);
       for (const step of steps) {
-        const item = { sku, name: row.name, endsOn: cycle.endsOn, orderId: row.lastOrderId, remindOn: newPlan ? skuCareWorkday(step.day, holidays) : step.day, channel: step.channel, purpose: step.purpose };
-        if (step.step === "B3" && newPlan) {
+        const item = { sku, name: row.name, endsOn: cycle.endsOn, orderId: correction?.mode === "switch" && usesCurrentCycle ? latestOrder.id : row.lastOrderId, remindOn: newPlan ? skuCareWorkday(step.day, holidays) : step.day, channel: step.channel, purpose: step.purpose,
+          ...("title" in step && typeof step.title === "string" ? { title: step.title } : {}) };
+        if (usesCurrentCycle && newPlan) {
+          const steps = currentSteps.get(sku) ?? [];
+          steps.push({ step: step.step, item });
+          currentSteps.set(sku, steps);
+        } else if (step.step === "B3" && newPlan) {
           const current = newReminders.get(row.lastOrderId);
           if (!current || item.endsOn < current.endsOn || (item.endsOn === current.endsOn && item.remindOn < current.remindOn)) newReminders.set(row.lastOrderId, item);
         } else if (step.step === "B3") pending.push(item);
         else if (step.step !== "B1") plan(step.step, [item]);
       }
     }
+    const leadingSteps = [...currentSteps.values()].sort((left, right) =>
+      left.at(-1)!.item.remindOn.localeCompare(right.at(-1)!.item.remindOn) || left[0].item.sku.localeCompare(right[0].item.sku))[0] ?? [];
+    const stepsByDay = new Map(leadingSteps.map(row => [row.item.remindOn, row]));
+    for (const { step, item } of stepsByDay.values()) plan(step, [item]);
     pending.push(...newReminders.values());
     const bySku = new Map(pending.map(item => [item.sku, item]));
     const shopeePending = pending.filter(item => isShopeeOrder(purchasesById.get(item.orderId)?.channel));
     const otherPending = pending.filter(item => !isShopeeOrder(purchasesById.get(item.orderId)?.channel));
     for (const list of [shopeePending, otherPending]) {
       for (const group of groupSkuReminderPreview(list)) plan("B3", group.skus.map(sku => bySku.get(sku)!));
+    }
+    future.sort((a, b) => a.day.localeCompare(b.day) || a.step.localeCompare(b.step));
+    for (const row of future) {
+      if (plan(row.step, row.items, true)) break;
     }
     if (taskUpdates.length && unassigned(customer.owner) && eligible.length) {
       const customerCollection = db.collection(collections.customers);
@@ -109,12 +134,19 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       for (const task of taskUpdates) task.owner = currentOwner || "Chưa phân công";
     }
 
-    function plan(step: string, items: typeof pending) {
+    function plan(step: string, items: typeof pending, createUpcoming = false) {
       const lead = [...items].sort((a, b) => a.remindOn.localeCompare(b.remindOn))[0];
+      if (customer!.careCallSuppressed && lead.channel === "Gọi điện") return;
+      if (lead.remindOn > treatmentScheduleLimit(lead.endsOn)) return;
       const id = `SKU-${createHash("sha256").update(JSON.stringify([customerId, step, items.map(item => [item.sku, item.orderId]).sort()])).digest("hex").slice(0, 32)}`;
       const previous = existingById.get(id);
+      if (lead.remindOn > today && !createUpcoming) {
+        future.push({ step, items, day: lead.remindOn });
+        return;
+      }
       desired.add(id);
-      if (previous?.status === "done" || previous?.scheduleCustomized ||
+      if (previous?.status === "done") return;
+      if (previous?.scheduleCustomized ||
           (previous?.status === "paused" && !previous.groupedInto && previous.pauseReason !== obsoleteReason) || (!previous && lead.remindOn < today)) return;
       const dueAt = step.startsWith("LT-tin-nhan-") && previous?.dueAt
         ? previous.dueAt : new Date(`${lead.remindOn}T09:00:00+07:00`).toISOString();
@@ -123,7 +155,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       const shopee = isShopeeOrder(sourceOrder?.channel);
       const owner = shopee ? sourceOrder?.reportAdjustment?.owner || "Chưa phân công" : customer!.owner || "Chưa phân công";
       const values = { customerId, customer: customer!.name, phone: customer!.phone, owner, source, dueAt,
-        channel: lead.channel, purpose: lead.purpose, skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
+        channel: lead.channel, purpose: lead.purpose, ...(lead.title ? { title: lead.title } : {}), skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
         orderId: lead.orderId, skuCareItems: items.map(({ sku, endsOn, orderId }) => ({ sku, endsOn, orderId })) };
       if (!previous) {
         const insert = { id, ...values, status: "due", createdAt: now.toISOString() };
@@ -135,14 +167,17 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
         updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }, { status: "paused", groupedInto: { $type: "string" } }] },
           update: { $set: update, $unset: { pauseReason: "", skuCareClosedByPurchase: "" } } } });
       }
+      return true;
     }
   }
   for (const task of existing) {
-    if (desired.has(task.id) || task.scheduleCustomized || (!task.groupedInto && !["due", "overdue"].includes(task.status))) continue;
+    const currentOrder = currentOrderByCustomer.get(task.customerId);
+    const superseded = Boolean(currentOrder && task.skuCareItems?.some((item: { orderId: string }) => item.orderId !== currentOrder));
+    if (desired.has(task.id) || (task.scheduleCustomized && !superseded) || (!task.groupedInto && !["due", "overdue"].includes(task.status))) continue;
     const latest = latestByCustomer.get(task.customerId);
-    const closedByPurchase = Boolean(latest && task.skuCareItems?.some(({ sku, orderId }: { sku: string; orderId: string }) =>
+    const closedByPurchase = superseded || Boolean(latest && task.skuCareItems?.some(({ sku, orderId }: { sku: string; orderId: string }) =>
       latest.has(sku) && latest.get(sku) !== orderId && ordersByCustomer.get(task.customerId)?.some(order => order.id === orderId)));
-    updates.push({ updateOne: { filter: { id: task.id, status: task.status, scheduleCustomized: { $ne: true } },
+    updates.push({ updateOne: { filter: { id: task.id, status: task.status, ...(superseded ? {} : { scheduleCustomized: { $ne: true } }) },
       update: { $set: { status: "paused", pauseReason: obsoleteReason, skuCareClosedByPurchase: closedByPurchase, updatedAt: now.toISOString() }, $unset: { groupedInto: "", groupedPurposes: "" } } } });
   }
   let created = 0;

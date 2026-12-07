@@ -5,6 +5,7 @@ const addDays = (day: string, count: number) =>
   new Date(Date.parse(day) + count * dayMs).toISOString().slice(0, 10);
 
 type Purchase = {
+  orderId?: string;
   orderedOn: string;
   deliveredOn?: string;
   quantity: number;

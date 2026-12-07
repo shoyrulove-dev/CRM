@@ -35,8 +35,9 @@ export async function processCareProgram(id: string) {
   try {
     const ids = program.customerIds.slice(program.cursor, program.cursor + 200);
     const customers = (await db.collection(collections.customers).find({ id: { $in: ids } })
-      .project({ id: 1, name: 1, phone: 1, owner: 1, carePausedReason: 1, doNotContact: 1 }).toArray())
-      .filter(customer => !customer.carePausedReason && !customer.doNotContact);
+      .project({ id: 1, name: 1, phone: 1, owner: 1, carePausedReason: 1, doNotContact: 1, careCallSuppressed: 1 }).toArray())
+      .filter(customer => !customer.carePausedReason && !customer.doNotContact &&
+        !(customer.careCallSuppressed && program.channel === "Gọi điện"));
     let created = 0;
     if (customers.length) {
       const result = await db.collection(collections.careTasks).bulkWrite(customers.map(customer => {

@@ -5,6 +5,8 @@ import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportDay } from "@/lib/report-filters";
 import { risingOverdueWorkload } from "@/lib/care-overdue-trend";
+import { careOccasionName, isCareOccasion, occasionSources } from "@/lib/care-occasion";
+import type { CareTask } from "@/lib/types";
 export async function GET() {
   const user = await getCurrentUser();
   if (!user || user.mustChangePassword || (!hasPermission(user, "care") && !hasPermission(user, "tickets")))
@@ -17,13 +19,16 @@ export async function GET() {
     now = new Date(),
     tomorrow = new Date(now.getTime() + 86400000).toISOString();
   const filter = {
-    status: { $in: ["due", "overdue"] },
+    status: { $in: ["due", "overdue"] as const },
     dueAt: { $lte: tomorrow },
     ...(canSeeAll(user) ? {} : { owner: user.name }),
   };
   const tasks = hasPermission(user, "care") ? await db
-    .collection(collections.careTasks)
-    .find(filter, { projection: { _id: 0, id: 1, customer: 1, purpose: 1, dueAt: 1, status: 1, source: 1 } })
+    .collection<CareTask>(collections.careTasks)
+    .find({ ...filter, $or: [
+      { source: { $nin: occasionSources }, occasion: { $exists: false } },
+      { dueAt: { $gt: new Date(now.getTime() - 86400000).toISOString(), $lte: tomorrow } },
+    ] }, { projection: { _id: 0, id: 1, customer: 1, purpose: 1, dueAt: 1, status: 1, source: 1, occasion: 1 } })
     .sort({ dueAt: 1 })
     .limit(20)
     .toArray() : [];
@@ -52,7 +57,8 @@ export async function GET() {
     const end = new Date(Date.parse(start) + 86_400_000).toISOString();
     const [due, employees, activeNames] = await Promise.all([
       db.collection(collections.careTasks).aggregate<{ _id: string | null; count: number }>([
-        { $match: { status: { $in: ["due", "overdue"] }, $or: [{ dueAt: day }, { dueAt: { $gte: start, $lt: end, $regex: /T/ } }] } },
+        { $match: { status: { $in: ["due", "overdue"] }, source: { $nin: occasionSources }, occasion: { $exists: false },
+          $or: [{ dueAt: day }, { dueAt: { $gte: start, $lt: end, $regex: /T/ } }] } },
         { $group: { _id: "$owner", count: { $sum: 1 } } },
       ]).toArray(),
       db.collection(collections.careActivities).distinct("employee", {
@@ -96,10 +102,8 @@ export async function GET() {
     ...item,
     read: reads.has(item.id),
     category:
-      item.source === "birthday"
-        ? "Sinh nhật"
-        : item.source === "holiday"
-          ? "Ngày lễ"
+      isCareOccasion(item)
+        ? careOccasionName(item)
           : item.status === "overdue" || item.dueAt < now.toISOString()
             ? "Quá hạn"
             : "Hôm nay",

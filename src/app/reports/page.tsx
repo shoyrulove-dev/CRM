@@ -26,13 +26,14 @@ import { loadPurchaseHistory } from "@/lib/purchase-history";
 import { classifyPurchases, type PurchaseClass } from "@/lib/customer-report-metrics";
 import { reportDay } from "@/lib/report-filters";
 import { loadSalesChannels, salesChannelKey, salesChannelLabel } from "@/lib/sales-channel-map";
+import { careOccasionName, careOccasions, isCareOccasion } from "@/lib/care-occasion";
 
 export const dynamic = "force-dynamic";
 const inRange = reportInRange;
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; owner?: string; channel?: string; orders?: string; page?: string; detail?: string; detailPage?: string; idle?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; owner?: string; channel?: string; orders?: string; page?: string; detail?: string; detailPage?: string; idle?: string; occasion?: string }>;
 }) {
   const params = await searchParams, user = await getCurrentUser();
   if (!hasPermission(user, "reports")) redirect("/");
@@ -63,6 +64,17 @@ export default async function ReportsPage({
   ).sort((a, b) => a.localeCompare(b, "vi"));
   const selectedEmployee = !user || ["admin", "super_admin"].includes(user.role) ? params.owner : user.name;
   const employeeMatches = (value: string) => !selectedEmployee || value === selectedEmployee;
+  const occasionStats = new Map<string, { owner: string; occasion: string; done: number; missed: number }>();
+  if (canSeeAll(user)) for (const task of data.tasks) {
+    if (!isCareOccasion(task) || (task.status !== "done" && task.status !== "missed") ||
+      !employeeMatches(task.owner) || !inRange(task.dueAt, from, to)) continue;
+    const occasion = careOccasionName(task);
+    if (params.occasion && occasion !== params.occasion) continue;
+    const key = JSON.stringify([task.owner, occasion]);
+    const row = occasionStats.get(key) ?? { owner: task.owner || "Chưa phân công", occasion, done: 0, missed: 0 };
+    row[task.status]++;
+    occasionStats.set(key, row);
+  }
   const orderChannels = [...new Set([...data.orders.map(item => item.channel), ...sourceOrders.map(item => item.channel), params.channel].filter((value): value is string => Boolean(value)))].sort();
   const unmappedChannels = new Set(orderChannels.filter(channel => !channelMap.has(salesChannelKey(channel))));
   const orderMatches = (item: { owner: string; channel: string }) =>
@@ -81,12 +93,12 @@ export default async function ReportsPage({
     previousOrders = data.orders.filter((item) =>
       inRange(item.orderDate, previousFrom, previousTo) && orderMatches(item),
     );
-  const tasks = data.tasks.filter((item) => ["due", "overdue", "done"].includes(item.status) && inRange(item.dueAt, from, to) && employeeMatches(item.owner));
+  const tasks = data.tasks.filter((item) => !isCareOccasion(item) && ["due", "overdue", "done"].includes(item.status) && inRange(item.dueAt, from, to) && employeeMatches(item.owner));
   const currentDay = reportDay(new Date().toISOString());
   const overdueByEmployee = new Map<string, number>();
   for (const task of data.tasks) {
     const due = reportDay(task.dueAt);
-    if ((task.status === "due" || task.status === "overdue") && due && due < currentDay)
+    if (!isCareOccasion(task) && (task.status === "due" || task.status === "overdue") && due && due < currentDay)
       overdueByEmployee.set(task.owner, (overdueByEmployee.get(task.owner) ?? 0) + 1);
   }
   const lastCareByEmployee = new Map<string, string>();
@@ -344,6 +356,23 @@ export default async function ReportsPage({
         {reportQuickPeriods().map(period => <Link key={period.label} className="secondary-button"
           href={`/reports?${new URLSearchParams({ ...reportParams, from: period.from, to: period.to })}`}>{period.label}</Link>)}
       </form>
+      {canSeeAll(user) && <details className="panel" open={Boolean(params.occasion)}>
+        <summary>Kết quả chăm sóc dịp lễ</summary>
+        <form className="report-filter" method="get">
+          <input type="hidden" name="from" value={from} /><input type="hidden" name="to" value={to} />
+          {params.owner && <input type="hidden" name="owner" value={params.owner} />}
+          <label>Dịp lễ<select name="occasion" defaultValue={params.occasion || ""}>
+            <option value="">Tất cả dịp lễ</option>{careOccasions.map(occasion => <option key={occasion}>{occasion}</option>)}
+          </select></label>
+          <button className="secondary-button">Lọc dịp lễ</button>
+        </form>
+        <div className="table-scroll"><table><thead><tr><th>Nhân viên</th><th>Dịp lễ</th><th>Hoàn thành</th><th>Bỏ lỡ</th></tr></thead>
+          <tbody>{[...occasionStats.values()].map(row => <tr key={JSON.stringify([row.owner, row.occasion])}>
+            <td>{row.owner}</td><td>{row.occasion}</td><td>{row.done}</td><td>{row.missed}</td>
+          </tr>)}</tbody>
+        </table></div>
+        {!occasionStats.size && <p>Chưa có lịch hoàn thành hoặc bỏ lỡ trong kỳ.</p>}
+      </details>}
       <section id="overview-details" className="panel list-panel">
         <div className="panel-head"><h2>Doanh thu và mua lại</h2></div>
         <div className="table-wrap"><table><tbody>

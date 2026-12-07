@@ -3,7 +3,7 @@ import { getDatabase, hasDatabase } from "./mongodb";
 import { reportDay } from "./report-filters";
 import { previewSkuCare, skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import { isHealthHeld, openHealthHolds } from "./health-care-hold";
-import { treatmentAlert, treatmentPlan, treatmentPlanStart, treatmentStart } from "./sku-treatment-plan";
+import { rescheduleTreatment, treatmentAlert, treatmentPlan, treatmentPlanStart, treatmentStart } from "./sku-treatment-plan";
 import type { SalesOrder } from "./types";
 import type { Filter } from "mongodb";
 
@@ -33,7 +33,7 @@ export async function customerSkuPreview(customerId: string) {
   const [orders, configs, reports, holds, settings] = await Promise.all([
     db.collection<SalesOrder>("orders").find({
       customerId, ...purchaseFilter,
-    }, { projection: { orderDate: 1, products: 1, deliveredOn: 1, channel: 1, shippingCarrier: 1 } }).sort({ orderDate: 1, haravanCreatedAt: 1, code: 1 }).toArray(),
+    }, { projection: { id: 1, orderDate: 1, products: 1, deliveredOn: 1, channel: 1, shippingCarrier: 1 } }).sort({ orderDate: 1, haravanCreatedAt: 1, code: 1 }).toArray(),
     db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
     db.collection<StockReport>(stockReportsCollection).find({ customerId }).sort({ recordedAt: 1, _id: 1 }).toArray(),
     openHealthHolds([customerId]),
@@ -42,14 +42,23 @@ export async function customerSkuPreview(customerId: string) {
   const latest = new Map([...treatmentStockReports(reports).values()].map(report => [report.sku, report]));
   const exceptions = new Map(reports.filter(report => report.mode).map(report => [report.sku, report]));
   const configured = new Map(configs.map(config => [config._id, config]));
+  const currentOrder = orders.at(-1);
   return summarizeSkuPurchases(orders, configured).map(([sku, row]) => {
     const hasUsageCycle = row.purchases.some(purchase => purchase.daysPerBox > 0);
-    const cycle = hasUsageCycle ? skuUsageCycle(row.purchases, latest.get(sku)) : null;
+    const newCycle = Boolean(currentOrder && currentOrder.orderDate >= treatmentPlanStart);
+    const correction = latest.get(sku);
+    const activeCorrection = correction && (!currentOrder || correction.reportedOn >= reportDay(currentOrder.orderDate)) ? correction : undefined;
+    const currentPurchases = newCycle ? row.purchases.filter(purchase => purchase.orderId === currentOrder?.id) : row.purchases;
+    const cycle = hasUsageCycle ? skuUsageCycle(currentPurchases, activeCorrection) : null;
+    const original = activeCorrection && !activeCorrection.mode ? skuUsageCycle(currentPurchases) : null;
+    const usesTreatment = cycle && (newCycle || activeCorrection?.mode === "switch");
+    const plan = usesTreatment ? treatmentPlan(sku, activeCorrection?.mode === "switch" ? activeCorrection.reportedOn : row.deliveredOn || row.last,
+      original?.endsOn ?? cycle.endsOn, row.lastQuantity, row.orders.size > 1, Boolean(activeCorrection && !original)) : [];
     const held = isHealthHeld({ customerId, productSku: sku, purpose: "Nhắc tái mua" }, holds);
     return {
       sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held, hasUsageCycle,
       exception: treatmentException(exceptions.get(sku), row.last),
-      steps: cycle && (row.last >= treatmentPlanStart || latest.get(sku)?.mode === "switch") ? treatmentPlan(sku, latest.get(sku)?.mode === "switch" ? latest.get(sku)!.reportedOn : row.deliveredOn || row.last, cycle.endsOn, row.lastQuantity, row.orders.size > 1, latest.has(sku))
+      steps: usesTreatment ? (activeCorrection && original ? rescheduleTreatment(plan, activeCorrection.reportedOn, cycle.endsOn) : plan)
         .map(step => ({ ...step, day: skuCareWorkday(step.day, new Set<string>(settings?.holidays ?? [])) }))
         : cycle ? previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
         longTerm: configured.get(sku)?.category === "Liệu trình dài hạn", followUpDays: configured.get(sku)?.followUpDays }, settings?.steps, settings?.holidays) : [],
@@ -78,7 +87,7 @@ export function summarizeSkuPurchases(orders: (SalesOrder & { _id?: unknown })[]
           row.deliveredOn = deliveredOn;
         }
         const config = configured.get(part.sku);
-        if (config) row.purchases.push({ orderedOn: day, deliveredOn, quantity: line.quantity * part.quantity, daysPerBox: config.daysPerBox });
+        if (config) row.purchases.push({ orderId, orderedOn: day, deliveredOn, quantity: line.quantity * part.quantity, daysPerBox: config.daysPerBox });
         bySku.set(part.sku, row);
       }
     }

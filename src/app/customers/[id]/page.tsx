@@ -144,6 +144,24 @@ async function recordTreatmentException(id: string, form: FormData) {
   await db.collection<StockReport>(stockReportsCollection).insertOne({ customerId: id, sku, reportedOn: today,
     remainingDays: mode === "switch" ? replacementDays : 0, recordedAt: now, employee: user.name, mode,
     ...(mode === "revisit" && revisitOn ? { revisitOn } : {}), ...(mode === "switch" ? { replacementSku } : {}) });
+  if (mode === "issue") {
+    await db.collection(collections.customers).updateOne(
+      { id, carePausedReason: { $in: [null, ""] } }, { $set: { carePausedReason: treatmentModes.issue } },
+    );
+  } else if (mode === "unreachable") {
+    await db.collection(collections.customers).updateOne({ id }, { $set: { careCallSuppressed: true } });
+  } else if (mode === "resume") {
+    await db.collection(collections.customers).updateOne(
+      { id, carePausedReason: treatmentModes.issue }, { $unset: { carePausedReason: "" }, $set: { careResumedAt: now.toISOString() } },
+    );
+    await db.collection(collections.customers).updateOne({ id }, { $unset: { careCallSuppressed: "" } });
+  }
+  if (mode === "issue" || mode === "unreachable") {
+    await db.collection(collections.careTasks).updateMany(
+      { customerId: id, status: { $in: ["due", "overdue"] }, ...(mode === "unreachable" ? { channel: "Gọi điện" } : {}) },
+      { $set: { status: "paused", pauseReason: treatmentModes[mode], updatedAt: now.toISOString() }, $unset: { groupedInto: "", groupedPurposes: "" } },
+    );
+  }
   await writeAudit(user, "update", "sku_treatment", id, null, { sku, mode, revisitOn: mode === "revisit" ? revisitOn : undefined,
     replacementSku: mode === "switch" ? replacementSku : undefined, replacementDays: mode === "switch" ? replacementDays : undefined });
   redirect(`${url}&stock=exception-saved#sku-preview`);
@@ -488,7 +506,7 @@ export default async function CustomerProfilePage({
               <div className="panel-head">
                 <div>
                   <h2>Lịch nhắc chăm sóc</h2>
-                  <p>Các lịch chỉ hết cảnh báo sau khi hoàn thành.</p>
+                  <p>Hiển thị một lịch cần xử lý. Mốc tiếp theo sẽ hiện khi lịch này hoàn thành hoặc đã qua ngày hẹn.</p>
                 </div>
                 <CreateCareButton
                   customers={[customer]}
@@ -502,7 +520,8 @@ export default async function CustomerProfilePage({
                   <article key={task.id}>
                     <div>
                       <StatusPill status={task.status} />
-                      <h3>{task.purpose}</h3>
+                      <h3>{task.title || task.purpose}</h3>
+                      {task.title && <p>{task.purpose}</p>}
                       <p>
                         {new Date(task.dueAt).toLocaleString("vi-VN", {
                           timeZone: "Asia/Bangkok",

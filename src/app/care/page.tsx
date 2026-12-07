@@ -257,6 +257,7 @@ export default async function CarePage({
             <option value="due">Đến hạn</option>
             <option value="overdue">Quá hạn</option>
             <option value="done">Đã hoàn thành</option>
+            <option value="missed">Bỏ lỡ</option>
           </select>
           <button className="secondary-button">Lọc nhiệm vụ</button>
           <MonthShortcuts resetPath="/care" />
@@ -275,7 +276,7 @@ export default async function CarePage({
                 <div>
                   <StatusPill status={item.status} />
                   {item.customerId ? <details className="care-row-details">
-                    <summary>{item.purpose}</summary>
+                    <summary>{item.title || item.purpose}</summary>
                     {taskActivities.filter(activity => activity.taskId === item.id).map(activity =>
                       <p key={activity.id}><strong>{careDate(activity.occurredAt).date} · {activity.result}</strong>{activity.note && ` · ${activity.note}`}</p>)}
                     <div className="page-actions">
@@ -289,7 +290,8 @@ export default async function CarePage({
                         loadOrdersOnDemand
                       />
                     </div>
-                  </details> : <h3>{item.purpose}</h3>}
+                  </details> : <h3>{item.title || item.purpose}</h3>}
+                  {item.title && <small>{item.purpose}</small>}
                   {!!item.groupedPurposes?.length && <small>Chăm cùng lượt: {item.groupedPurposes.join(" · ")}</small>}
                   <p>
                     {item.customer} · {item.phone}

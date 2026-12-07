@@ -5,7 +5,7 @@ import { reportDay } from "./report-filters";
 export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>, anonymousCustomerIds = new Set<string>()) {
   const tasks = db.collection(collections.careTasks);
   const rows = await tasks.find({
-    source: { $in: ["order-rule", "sku-cycle", "holiday", "birthday"] }, customerId: { $type: "string", $ne: "" },
+    source: { $in: ["order-rule", "sku-cycle"] }, customerId: { $type: "string", $ne: "" },
     deletedAt: { $exists: false },
     $or: [{ status: { $in: ["due", "overdue"] }, scheduleCustomized: { $ne: true } },
       { status: "paused", groupedInto: { $type: "string" }, scheduleCustomized: { $ne: true } }, { status: "done" }],

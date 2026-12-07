@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { careOccasions } from "@/lib/care-occasion";
 import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
 import { collections, listCareTasks } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
@@ -109,6 +110,7 @@ export async function POST(request: NextRequest) {
     productName: relatedProduct?.name || "",
     status: "due",
     source: "manual",
+    ...(careOccasions.find(occasion => occasion === body.occasion) ? { occasion: body.occasion } : {}),
     createdAt: new Date().toISOString(),
   };
   if (customer.carePausedReason)

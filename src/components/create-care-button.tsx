@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Modal } from "./modal";
 import type { Customer, SalesOrder } from "@/lib/types";
 import { useCustomerOrders } from "./use-customer-orders";
+import { careOccasions } from "@/lib/care-occasion";
 import { recurrenceOptions } from "@/lib/care-recurrence";
 
 type Employee = { id: string; name: string };
@@ -30,7 +31,7 @@ export function CreateCareButton({ customers, employees = [], customerId, order,
     try {
     const response = await fetch("/api/care", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
       customerId: selected?.id, orderId: currentOrder?.id || "", orderCode: currentOrder?.code || "", productSku: product?.sku || "", productName: product?.name || "",
-      purpose: form.get("purpose"), owner: form.get("owner"), dueAt: localDueAt ? new Date(localDueAt).toISOString() : "", baseDate: form.get("baseDate"), offsetDays: form.get("offsetDays"), channel: form.get("channel"), recurrence: form.get("recurrence"), intervalDays: form.get("intervalDays"),
+      purpose: form.get("purpose"), occasion: form.get("occasion"), owner: form.get("owner"), dueAt: localDueAt ? new Date(localDueAt).toISOString() : "", baseDate: form.get("baseDate"), offsetDays: form.get("offsetDays"), channel: form.get("channel"), recurrence: form.get("recurrence"), intervalDays: form.get("intervalDays"),
     }) });
     const json = await response.json(); if (!response.ok) { setError(json.error || "Không thể tạo lịch"); setLoading(false); return; }
     setOpen(false); setLoading(false); router.refresh();
@@ -46,6 +47,7 @@ export function CreateCareButton({ customers, employees = [], customerId, order,
         <label>Đơn hàng<select value={selectedOrder} onChange={(e) => setSelectedOrder(e.target.value)} disabled={Boolean(order) || orderData.loading}><option value="">{orderData.loading ? "Đang tải đơn của khách..." : "Không gắn đơn hàng"}</option>{availableOrders.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.orderDate}</option>)}</select></label>
         <label>Sản phẩm<select name="productSku" disabled={!currentOrder}><option value="">Không chọn sản phẩm</option>{currentOrder?.products.map((item, index) => <option key={`${item.sku}-${index}`} value={item.sku}>{item.name}{item.sku ? ` · ${item.sku}` : ""}</option>)}</select></label>
         <label className="full">Mục đích<input name="purpose" list="care-purpose-options" required maxLength={200} defaultValue="Khảo sát tình trạng sử dụng" /><datalist id="care-purpose-options">{["Hướng dẫn sử dụng", "Khảo sát tình trạng sử dụng", "Hỏi thăm cảm nhận", "Nhắc tái mua", "Chăm sóc khách trung thành", "Xử lý phản ánh", "Sinh nhật", "Ngày lễ", "Gửi chương trình khuyến mãi mới"].map(value => <option key={value}>{value}</option>)}</datalist></label>
+        <label>Dịp chăm sóc<select name="occasion"><option value="">Chăm sóc thông thường</option>{careOccasions.map(occasion => <option key={occasion}>{occasion}</option>)}</select></label>
         <label>Kênh<select name="channel" defaultValue={preset?.channel}><option>Gọi điện</option><option>Zalo</option><option>Facebook</option><option>SMS</option><option>Trực tiếp</option></select></label>
         <label>Phụ trách<select key={selectedCustomer} name="owner" defaultValue={customers.find((item) => item.id === selectedCustomer)?.owner || employees[0]?.name || ""}>{employees.map((employee) => <option key={employee.id} value={employee.name}>{employee.name}</option>)}</select></label>
         <label>Ngày giờ cụ thể<input name="dueAt" type="datetime-local" step="300" /></label><label>Ngày làm mốc<input name="baseDate" type="date" defaultValue={order?.orderDate || ""} /></label>

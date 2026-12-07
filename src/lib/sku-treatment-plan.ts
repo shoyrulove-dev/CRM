@@ -3,6 +3,7 @@ import type { SalesOrder } from "./types";
 export const treatmentPlanStart = "2026-12-07";
 const dayMs = 86400000;
 const shift = (day: string, days: number) => new Date(Date.parse(day) + days * dayMs).toISOString().slice(0, 10);
+export const treatmentScheduleLimit = (endsOn: string) => shift(endsOn, 180);
 const followUps = [
   [7, "HH003 HH007 HH024 HH013 HH021 HH027 HH032", "Hỏi thăm tình trạng sử dụng và phản ứng ban đầu"],
   [14, "HH004 HH008 HH009 HH010 HH011 HH012 HH014 HH015 HH016 HH017 HH018 HH019 HH022_ACT6 HH023_ACT6 HH025_ACT2 HH026 HH031 HH033", "Hỏi thăm tiến độ và gửi lưu ý sử dụng"],
@@ -25,21 +26,33 @@ export function treatmentStart(order: Pick<SalesOrder, "channel" | "orderDate" |
 export function treatmentPlan(sku: string, start: string, endsOn: string, quantity: number, repeat: boolean, corrected: boolean) {
   const duration = Math.round((Date.parse(endsOn) - Date.parse(start)) / dayMs);
   const reminders = [...oneBoxReminder].find(([, codes]) => codes.includes(sku));
-  const beforeEnd = corrected ? endsOn : quantity === 1 && reminders ? shift(start, Math.max(0, Math.min(duration, reminders[0]))) : endsOn;
+  const endOffset = !corrected && reminders ? reminders[0] * Math.max(1, quantity) : duration;
+  const beforeEnd = shift(start, Math.max(0, endOffset));
   const rows = new Map<number, string>();
   for (const [offset, codes, purpose] of followUps) {
     if (codes.split(" ").includes(sku) && !(repeat && offset === 7)) rows.set(offset, purpose);
   }
   if (!repeat && !rows.size) rows.set(7, "Hỏi thăm tình trạng sử dụng và phản ứng ban đầu");
-  if (duration >= 60) for (let offset = 30; offset < duration && offset <= 3650; offset += 30) {
-    if (!rows.has(offset)) rows.set(offset, "Hỏi thăm giữa liệu trình · Đang dùng tiếp");
+  if (endOffset >= 60) for (let offset = 30; offset < endOffset && offset <= 3650; offset += 30) {
+    if (!rows.has(offset)) rows.set(offset, "Hỏi thăm giữa liệu trình");
   }
   return [...[...rows].filter(([offset]) => shift(start, offset) < beforeEnd).map(([offset, purpose]) => ({
-    step: `LT-${offset}`, day: shift(start, offset), purpose, channel: "Gọi điện",
-  })), { step: "B3", day: beforeEnd, purpose: "Nhắc tái mua khi gần hết liệu trình", channel: "Zalo" }];
+    step: `LT-${offset}`, day: shift(start, offset), title: "Đang dùng tiếp", purpose, channel: "Gọi điện",
+  })), { step: "B3", day: beforeEnd, title: "Hết liệu trình", purpose: "Nhắc tái mua", channel: "Zalo" }];
 }
 
 export const treatmentAlertThresholds = [30, 60, 90, 120, 180] as const;
+
+export function rescheduleTreatment(plan: ReturnType<typeof treatmentPlan>, reportedOn: string, endsOn: string) {
+  const previousEnd = plan.at(-1)!.day;
+  const change = Math.round((Date.parse(endsOn) - Date.parse(previousEnd)) / dayMs);
+  return plan.flatMap(step => {
+    if (step.step === "B3") return [{ ...step, day: endsOn }];
+    if (step.day < reportedOn) return [];
+    const day = shift(step.day, change);
+    return day >= reportedOn && day < endsOn ? [{ ...step, day }] : [];
+  });
+}
 
 export function treatmentAlert(endsOn: string, today: string) {
   const elapsed = Math.floor((Date.parse(today) - Date.parse(endsOn)) / dayMs);

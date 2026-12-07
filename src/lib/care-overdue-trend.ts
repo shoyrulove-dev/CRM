@@ -16,6 +16,7 @@ export async function recordOverdueSnapshot(now = new Date()) {
   const start = new Date(`${day}T00:00:00+07:00`).toISOString();
   const counts = await db.collection(collections.careTasks).aggregate<Snapshot["counts"][number]>([
     { $match: { owner: { $type: "string" }, status: { $in: ["due", "overdue"] },
+      source: { $nin: ["birthday", "holiday"] }, occasion: { $exists: false },
       $or: [{ dueAt: { $regex: /^\d{4}-\d{2}-\d{2}$/, $lt: day } }, { dueAt: { $regex: /T/, $lt: start } }] } },
     { $group: { _id: "$owner", count: { $sum: 1 } } },
     { $project: { _id: 0, owner: "$_id", count: 1 } },

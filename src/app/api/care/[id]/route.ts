@@ -8,6 +8,8 @@ import { hasBrokenText, oneOf, validDate } from "@/lib/validation";
 import { nextCareDate } from "@/lib/care-recurrence";
 import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
 import { writeAudit } from "@/lib/audit";
+import { isCareOccasion } from "@/lib/care-occasion";
+import { reportDay } from "@/lib/report-filters";
 
 export async function PATCH(
   request: NextRequest,
@@ -52,20 +54,37 @@ export async function PATCH(
       { status: 400 },
     );
   const db = await getDatabase();
+  const now = new Date().toISOString();
+  let completionNote = "";
   if (update.status === "done") {
     const task = await db.collection<CareTask>(collections.careTasks).findOne({ id, ...(canSeeAll(user) ? {} : { owner: user?.name }) });
     if (task?.customerId && isHealthHeld(task, await openHealthHolds([task.customerId])))
       return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
+    if (task && isCareOccasion(task)) {
+      if (Date.parse(task.dueAt) + 86400000 <= Date.parse(now))
+        return NextResponse.json({ error: "Đã hết thời gian hoàn thành lịch dịp lễ." }, { status: 409 });
+      completionNote = typeof body?.completionNote === "string" ? body.completionNote.trim() : "";
+      if (completionNote.length > 500 || hasBrokenText([completionNote]))
+        return NextResponse.json({ error: "Ghi chú cần tối đa 500 ký tự và đúng tiếng Việt." }, { status: 400 });
+      const start = new Date(`${reportDay(task.dueAt)}T00:00:00+07:00`);
+      const end = new Date(start.getTime() + 86400000);
+      const activity = !completionNote && task.customerId && await db.collection(collections.careActivities).findOne({
+        customerId: task.customerId, employee: task.owner, channel: { $in: ["Gọi điện", "Zalo", "SMS", "Facebook"] },
+        occurredAt: { $gte: start.toISOString(), $lt: end.toISOString(), $lte: now },
+      });
+      if (!completionNote && !activity)
+        return NextResponse.json({ error: "Nhập ghi chú hoặc ghi nhận cuộc gọi, tin nhắn trong ngày." }, { status: 400 });
+    }
   }
-  const now = new Date().toISOString();
   const result = (await db.collection(collections.careTasks).findOneAndUpdate(
-    { id, status: { $ne: "paused" }, ...(canSeeAll(user) ? {} : { owner: user?.name }) },
+    { id, status: { $nin: ["paused", "missed"] }, ...(canSeeAll(user) ? {} : { owner: user?.name }) },
     {
       $set: {
         ...update,
         ...(["dueAt", "purpose", "channel", "owner"].some((field) => field in update) ? { scheduleCustomized: true } : {}),
         updatedAt: now,
         ...(update.status === "done" ? { completedAt: now } : {}),
+        ...(completionNote ? { completionNote } : {}),
       },
     },
     { returnDocument: "after", projection: { _id: 0 } },
@@ -79,7 +98,7 @@ export async function PATCH(
     update.status === "done" &&
     result.recurrence &&
     result.recurrence !== "none" &&
-    result.source !== "birthday" && result.source !== "holiday"
+    !isCareOccasion(result)
   ) {
     const nextValue = nextCareDate(result.dueAt, result.recurrence, result.intervalDays, result.recurrenceAnchorDay);
     if (!nextValue) return NextResponse.json({ data: result });

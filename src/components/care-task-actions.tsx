@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Modal } from "./modal";
 import { CreateActivityButton } from "./create-activity-button";
 import type { CareTask } from "@/lib/types";
+import { isCareOccasion } from "@/lib/care-occasion";
 type Employee = { id: string; name: string };
 const localInput = (value: string) => {
   const date = new Date(value);
@@ -23,6 +24,7 @@ export function CareTaskActions({
 }) {
   const [loading, setLoading] = useState(false),
     [open, setOpen] = useState(false),
+    [completing, setCompleting] = useState(false),
     router = useRouter();
   async function patch(body: Record<string, unknown>) {
     setLoading(true);
@@ -34,6 +36,7 @@ export function CareTaskActions({
     setLoading(false);
     if (response.ok) {
       setOpen(false);
+      setCompleting(false);
       router.refresh();
     } else alert((await response.json()).error || "Không thể cập nhật lịch.");
   }
@@ -65,10 +68,11 @@ export function CareTaskActions({
   }
   return (
     <div className="care-actions">
+      {task.status === "missed" ? null : <>
       <button
         className="secondary-button"
         disabled={loading || task.status === "done"}
-        onClick={() => patch({ status: "done" })}
+        onClick={() => isCareOccasion(task) ? setCompleting(true) : patch({ status: "done" })}
       >
         <CheckCircle2 size={15} />
         {task.status === "done" ? "Đã hoàn thành" : "Hoàn thành"}
@@ -93,6 +97,16 @@ export function CareTaskActions({
       <button className="icon-action danger" title="Xóa lịch" onClick={remove}>
         <Trash2 size={15} />
       </button>
+      </>}
+      {completing && <Modal title="Hoàn thành lịch dịp lễ" description="Nhập ghi chú ngắn hoặc để trống nếu đã ghi nhận cuộc gọi hay tin nhắn trong ngày." onClose={() => setCompleting(false)}>
+        <form className="entity-form" onSubmit={event => {
+          event.preventDefault();
+          void patch({ status: "done", completionNote: new FormData(event.currentTarget).get("completionNote") });
+        }}>
+          <label>Ghi chú<textarea name="completionNote" maxLength={500} /></label>
+          <button className="primary-button" disabled={loading}>Xác nhận hoàn thành</button>
+        </form>
+      </Modal>}
       {open && (
         <Modal
           title="Sửa lịch chăm sóc"

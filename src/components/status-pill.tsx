@@ -5,6 +5,7 @@ export function StatusPill({ status }: { status: CareStatus | "paused" }) {
     due: "Sắp đến hạn",
     overdue: "Quá hạn",
     done: "Đã hoàn thành",
+    missed: "Bỏ lỡ",
     paused: "Đã ngưng chăm sóc",
   };
   return (

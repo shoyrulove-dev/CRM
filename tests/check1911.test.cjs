@@ -122,14 +122,18 @@ test('daily grouping combines holiday follow-up with order care and preserves di
 });
 
 test('treatment sheet uses shipping rules, HH007 repeat milestones, and exact alert thresholds', () => {
-  const { treatmentStart, treatmentPlan, treatmentAlert } = load('sku-treatment-plan');
+  const { treatmentStart, treatmentPlan, treatmentAlert, rescheduleTreatment } = load('sku-treatment-plan');
   for (const order of [{ channel: 'POS' }, { shippingCarrier: 'Ahamove' }, { shippingCarrier: 'Khác' }])
     assert.equal(treatmentStart({ ...order, orderDate: '2026-12-01' }), '2026-12-01');
   assert.equal(treatmentStart({ shippingCarrier: 'J&T', orderDate: '2026-12-01' }), '2026-12-04');
   const start = '2026-12-14';
   assert.equal(treatmentPlan('HH007', start, '2026-12-29', 1, true, false).map(x => x.day).join(','), '2026-12-28');
-  assert.equal(treatmentPlan('HH007', start, '2027-01-13', 2, true, false).map(x => x.day).join(','), '2027-01-13');
-  assert.equal(treatmentPlan('HH007', start, '2027-02-12', 4, true, false).map(x => x.day).join(','), '2027-01-13,2027-02-12');
+  assert.equal(treatmentPlan('HH007', start, '2027-01-13', 2, true, false).map(x => x.day).join(','), '2027-01-11');
+  assert.equal(treatmentPlan('HH007', start, '2027-02-12', 4, true, false).map(x => x.day).join(','), '2027-02-08');
+  assert.equal(treatmentPlan('HH007', start, '2027-03-12', 6, true, false).map(x => x.step).join(','), 'LT-30,LT-60,B3');
+  assert.equal(treatmentPlan('HH010', start, '2027-03-12', 3, true, true).map(x => x.day).join(','), '2026-12-28,2027-01-13,2027-02-12,2027-03-12');
+  const original = treatmentPlan('HH010', start, '2027-03-08', 3, true, false);
+  assert.equal(rescheduleTreatment(original, '2027-01-01', '2027-03-18').map(x => x.day).join(','), '2027-01-23,2027-02-22,2027-03-18');
   assert.equal(treatmentAlert('2026-01-01', '2026-01-30'), undefined);
   assert.equal(treatmentAlert('2026-01-01', '2026-01-31'), 30);
   assert.equal(treatmentAlert('2026-01-01', '2026-06-30'), 180);
@@ -208,6 +212,19 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   await reconcileSkuCare([], customers, now);
   assert.equal(writes.find(row => row.filter.id === b3[0].id).update.$set.skuCareClosedByPurchase, false);
   writes.length = 0;
+  configs[1].daysPerBox = 14;
+  const newOrder = { ...order, id: 'current', channel: 'POS', orderDate: '2026-12-08', deliveredOn: '2026-12-08',
+    products: [{ sku: 'A', name: 'A', quantity: 1 }, { sku: 'B', name: 'B', quantity: 1 }] };
+  await reconcileSkuCare([{ ...order, products: order.products.slice(0, 1) }, newOrder], customers, new Date('2026-12-15T03:00:00Z'));
+  const newTasks = writes.flatMap(row => row.update.$setOnInsert ? [row.update.$setOnInsert] : []);
+  assert.equal(newTasks.length, 2);
+  assert.equal(newTasks[0].orderId, newOrder.id);
+  assert.equal(newTasks[0].productSku, 'B');
+  assert.equal(newTasks[0].skuCareStep, 'LT-7');
+  assert.equal(newTasks[1].skuCareStep, 'B3');
+  assert.equal(treatment.treatmentScheduleLimit('2026-12-22'), '2027-06-20');
+  assert.equal(writes.find(row => row.filter.id === b3[0].id).update.$set.skuCareClosedByPurchase, true);
+  writes.length = 0;
   staff.push({ name: 'An' }, { name: 'Linh' });
   const unassigned = '\u0043h\u01b0a ph\u00e2n c\u00f4ng';
   customers.set('x', { name: 'X', owner: unassigned });
@@ -251,8 +268,9 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   writes.length = 0;
   await reconcileSkuCare([bundle, replacementOrder], customers, now);
   assert.equal(writes.find(row => row.filter.id === original.id).update.$set.status, 'paused');
-  const replacement = writes.find(row => row.update.$setOnInsert?.skuCareStep === 'B3');
+  const replacement = writes.find(row => row.update.$setOnInsert?.productSku === 'B');
   assert.equal(replacement.update.$setOnInsert.skuCareItems[0].endsOn, '2027-01-21');
+  assert.equal(writes.filter(row => row.update.$setOnInsert?.productSku === 'B').length, 1);
   assert.ok(preview.treatmentException({ mode: 'issue', reportedOn: '2026-12-07' }, '2026-12-08'));
 });
 
