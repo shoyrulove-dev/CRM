@@ -6,9 +6,11 @@ import { reportDay } from "./report-filters";
 
 export async function sendHealthAlertDigest(now = new Date()) {
   if (!hasDatabase()) return;
-  const day = reportDay(now.toISOString());
-  const cutoff = new Date(`${day}T17:00:00+07:00`);
-  if (now < cutoff) return;
+  const today = reportDay(now.toISOString());
+  const todayCutoff = new Date(`${today}T17:00:00+07:00`);
+  // If the scheduler was unavailable at the cutoff, retry that window the next morning.
+  const cutoff = now >= todayCutoff ? todayCutoff : new Date(todayCutoff.getTime() - 86400000);
+  const day = reportDay(cutoff.toISOString());
   const db = await getDatabase();
   const settings = await db.collection(collections.settings).findOne({ id: "health_alert_recipients" });
   const ids = Array.isArray(settings?.emailUserIds) ? settings.emailUserIds : [];

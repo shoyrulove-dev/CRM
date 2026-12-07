@@ -5,7 +5,7 @@ const fs = require('node:fs'), vm = require('node:vm'), ts = require('typescript
 function load(file, deps = {}) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/' + file + '.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
-    { exports, Date, Object, Math, Number, String, Map, Set, console, require: name => name === 'server-only' ? {} : name in deps ? deps[name] : require(name) });
+    { exports, Date, Object, Math, Number, String, Map, Set, console, process: { env: {} }, require: name => name === 'server-only' ? {} : name in deps ? deps[name] : require(name) });
   return exports;
 }
 const recurrence = load('care-recurrence');
@@ -90,6 +90,38 @@ test('B3 report counts same-SKU repurchases through day 14 and waits for a full 
   assert.equal(measured.get('A').onCycle, 1);
   assert.equal(measured.get('B').cycles, 1);
   assert.equal(measured.get('B').onCycle, 0);
+});
+
+test('health digest retries the previous evening and sends once for its reporting day', async () => {
+  const sent = [], deliveries = new Set();
+  let fail = true;
+  let window;
+  const db = { collection(name) { return {
+    async findOne(query) { return name === 'settings' ? { emailUserIds: ['va'] } : deliveries.has(query._id); },
+    find(query) {
+      if (name === 'tickets') window = query.createdAt;
+      return { sort() { return this; }, async toArray() {
+        return name === 'tickets' ? [{ id: 'test-case' }] : [{ id: 'va', email: 'va@example.test' }];
+      } };
+    },
+    async updateOne(query) { deliveries.add(query._id); },
+  }; } };
+  const { sendHealthAlertDigest } = load('health-alert-digest', {
+    'server-only': {}, './data-store': { collections: { settings: 'settings', tickets: 'tickets', users: 'users' } },
+    './mongodb': { hasDatabase: () => true, getDatabase: async () => db },
+    './report-filters': load('report-filters', { './month-range': load('month-range') }),
+    './email': { sendEmail: async (...args) => { if (fail) throw Error('test failure'); sent.push(args); } },
+  });
+  await assert.rejects(sendHealthAlertDigest(new Date('2026-12-06T10:01:00Z')), /test failure/);
+  assert.equal(deliveries.size, 0);
+  fail = false;
+  const nextMorning = new Date('2026-12-07T02:00:00Z');
+  await sendHealthAlertDigest(nextMorning);
+  await sendHealthAlertDigest(nextMorning);
+  assert.equal(window.$gte, '2026-12-05T10:00:00.000Z');
+  assert.equal(window.$lt, '2026-12-06T10:00:00.000Z');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][3], 'crm-health-digest/2026-12-06/va');
 });
 
 test('SKU scheduler groups B3 and retires old reminders after a later purchase or return', async () => {
