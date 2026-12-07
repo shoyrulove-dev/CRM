@@ -2,10 +2,10 @@ import type { Db, AnyBulkWriteOperation, Document } from "mongodb";
 import { collections } from "./data-store";
 import { reportDay } from "./report-filters";
 
-export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>) {
+export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>, anonymousCustomerIds = new Set<string>()) {
   const tasks = db.collection(collections.careTasks);
   const rows = await tasks.find({
-    source: { $in: ["order-rule", "sku-cycle"] }, customerId: { $type: "string", $ne: "" },
+    source: { $in: ["order-rule", "sku-cycle", "holiday", "birthday"] }, customerId: { $type: "string", $ne: "" },
     deletedAt: { $exists: false },
     $or: [{ status: { $in: ["due", "overdue"] }, scheduleCustomized: { $ne: true } },
       { status: "paused", groupedInto: { $type: "string" }, scheduleCustomized: { $ne: true } }, { status: "done" }],
@@ -17,7 +17,8 @@ export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>) {
     if (deletedParents.has(row.groupedInto)) continue;
     const day = reportDay(row.dueAt || "");
     if (!day) continue;
-    const key = JSON.stringify([row.customerId, day, shopeeOrderIds.has(row.orderId)]);
+    const key = JSON.stringify([row.customerId, day, shopeeOrderIds.has(row.orderId),
+      anonymousCustomerIds.has(row.customerId) ? row.orderId || row.id : ""]);
     const bucket = grouped.get(key) ?? [];
     bucket.push(row);
     grouped.set(key, bucket);
@@ -25,7 +26,7 @@ export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>) {
   const writes: AnyBulkWriteOperation<Document>[] = [];
   const today = reportDay(new Date().toISOString());
   for (const bucket of grouped.values()) {
-    const score = (row: typeof rows[number]) => row.status === "done" ? -1 : row.skuCareStep === "B3" ? 0 : row.skuCareStep ? 1 : 2;
+    const score = (row: typeof rows[number]) => row.status === "done" ? -1 : row.skuCareStep === "B3" ? 0 : row.skuCareStep ? 1 : row.orderId ? 2 : 3;
     bucket.sort((a, b) => score(a) - score(b) || a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
     const [main, ...extras] = bucket;
     const purposes = [...new Set(extras.map(row => row.purpose).filter(purpose => purpose && purpose !== main.purpose))];

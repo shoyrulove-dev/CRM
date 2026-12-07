@@ -81,6 +81,7 @@ export default async function CarePage({
     [JSON.stringify([order.customerId, order.id]), String(order.channel || "")] as const,
     [JSON.stringify([order.customerId, order.code]), String(order.channel || "")] as const,
   ]));
+  const orderLabels = new Map(linkedOrders.map(order => [JSON.stringify([order.customerId, order.id]), order.code]));
   const holds = await openHealthHolds([...new Set(displayedTasks.flatMap(task => task.customerId && repurchaseSku(task) ? [task.customerId] : []))]);
   const taskActivities = await getCareTaskActivities(displayedTasks.map(task => task.id), user);
   const employees = allUsers
@@ -274,7 +275,8 @@ export default async function CarePage({
                   {!!item.groupedPurposes?.length && <small>Chăm cùng lượt: {item.groupedPurposes.join(" · ")}</small>}
                   <p>
                     {item.customer} · {item.phone}
-                    {item.orderCode ? ` · Đơn ${item.orderCode}` : ""}
+                    {item.orderCode || orderLabels.get(JSON.stringify([item.customerId, item.orderId]))
+                      ? ` · Đơn ${item.orderCode || orderLabels.get(JSON.stringify([item.customerId, item.orderId]))}` : ""}
                     {` · Kênh mua: ${item.orderId || item.orderCode ? salesChannelLabel(channelMap,
                       orderChannels.get(JSON.stringify([item.customerId, item.orderId])) ||
                       orderChannels.get(JSON.stringify([item.customerId, item.orderCode])) || "") : "Chưa gắn đơn"}`}

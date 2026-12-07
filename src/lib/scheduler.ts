@@ -275,11 +275,12 @@ export async function runScheduler() {
       runBulk(birthdayOperations),
       runBulk(holidayOperations),
     ]);
-    const skuCareCreated = automation.orders ? await reconcileSkuCare(salesOrders, customerMap, now) : 0;
+    const anonymousCustomerIds = new Set(customers.filter(customer => customer.name?.trim() === "Khách Haravan" && !customer.phone?.trim()).map(customer => customer.id));
+    const skuCareCreated = automation.orders ? await reconcileSkuCare(salesOrders.filter(order => !anonymousCustomerIds.has(order.customerId)), customerMap, now) : 0;
     await db.collection(collections.careTasks).updateMany({ skuCareStep: "B1", source: "order-rule", scheduleCustomized: { $ne: true },
       orderId: { $nin: salesOrders.map(order => order.id) }, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },
       { $set: { status: "paused", pauseReason: "Đơn không còn đủ điều kiện chăm sóc" }, $unset: { groupedInto: "", groupedPurposes: "" } });
-    await groupDailyOrderCare(db, new Set(salesOrders.filter(order => isShopeeOrder(order.channel)).map(order => order.id)));
+    await groupDailyOrderCare(db, new Set(salesOrders.filter(order => isShopeeOrder(order.channel)).map(order => order.id)), anonymousCustomerIds);
     created += birthdayCreated + holidayCreated + skuCareCreated;
     const overdueResult = await db
       .collection(collections.careTasks)
