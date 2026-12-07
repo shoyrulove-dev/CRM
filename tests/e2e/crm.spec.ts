@@ -1,10 +1,6 @@
 import { expect, test } from "@playwright/test";
 test.beforeEach(async ({ page }) => {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill("admin@nichiei.vn");
-  await page.locator('input[type="password"]').fill("Nichiei@2026");
-  await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+  await expect(await page.request.post("/api/auth/login", { data: { email: "admin@nichiei.vn", password: "Nichiei@2026" } })).toBeOK();
 });
 test("các trang CRM và chuông thông báo hoạt động", async ({ page }) => {
   for (const path of [

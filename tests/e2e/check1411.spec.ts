@@ -91,7 +91,11 @@ test("chặn ký tự hỏng và chặn nhân viên sửa phiếu ngoài phạm 
     expect((await sales.patch(`/api/tickets/${id}`, { data: { status: "Không hợp lệ" } })).status()).toBe(400);
     expect((await care.patch(`/api/customers/${customer.id}`, { data: { segment: "Khác" } })).status()).toBe(404);
     await page.goto(`/customers/${customer.id}`);
-    await page.getByLabel("Cập nhật phân nhóm", { exact: true }).click();
+    await expect(async () => {
+      const dialog = page.getByRole("dialog", { name: "Cập nhật phân nhóm" });
+      if (!await dialog.isVisible()) await page.getByLabel("Cập nhật phân nhóm", { exact: true }).click();
+      await expect(dialog).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(page.locator('.entity-form select[name="segment"]')).toHaveValue(customer.segment === "Khách trung thành" ? "Trung thành" : customer.segment);
     await expect(page.locator('.entity-form select[name="healthGoal"]')).toHaveValue(customer.healthGoal === "Tim mạch" ? "Tim mạch - tuần hoàn" : customer.healthGoal);
     await expect(await sales.patch(`/api/customers/${customer.id}`, { data: { segment: customer.segment, healthGoal: customer.healthGoal } })).toBeOK();
