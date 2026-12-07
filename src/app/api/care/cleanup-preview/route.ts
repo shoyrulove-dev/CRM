@@ -2,12 +2,12 @@ import { NextRequest } from "next/server";
 import { previewCareCleanup } from "@/lib/care-cleanup-preview";
 import { getCurrentUser } from "@/lib/current-user";
 import { createExcelFile, excelResponse } from "@/lib/excel";
-import { hasPermission } from "@/lib/session";
+import { canSeeAll, hasPermission } from "@/lib/session";
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
-  if (!user || user.mustChangePassword || user.role !== "super_admin" || !hasPermission(user, "care"))
-    return new Response("Chỉ Super Admin được xuất bản xem trước dọn lịch.", { status: 403 });
+  if (!user || user.mustChangePassword || !canSeeAll(user) || !hasPermission(user, "care"))
+    return new Response("Chỉ quản trị viên được xuất bản xem trước dọn lịch.", { status: 403 });
   const params = request.nextUrl.searchParams;
   const preview = await previewCareCleanup({
     owner: params.get("owner")?.trim().slice(0, 120),

@@ -9,7 +9,7 @@ import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
 import { LazyCreateButton } from "@/components/lazy-create-button";
 import { CareTaskActions } from "@/components/care-task-actions";
 import { getCurrentUser } from "@/lib/current-user";
-import { hasPermission } from "@/lib/session";
+import { canSeeAll, hasPermission } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { listUsers } from "@/lib/users";
 import { BulkCareButton } from "@/components/bulk-care-button";
@@ -86,7 +86,7 @@ export default async function CarePage({
     .map((item) => ({ id: item.id, name: item.name }));
   const products = productCatalog.map((item) => item.name);
   const formEmployees = ["admin", "super_admin"].includes(user.role) ? employees : employees.filter(employee => employee.id === user.id);
-  const canPreviewCleanup = user.role === "super_admin" && !user.mustChangePassword;
+  const canPreviewCleanup = canSeeAll(user) && !user.mustChangePassword;
   const cleanup = canPreviewCleanup && params.cleanup === "1"
     ? await previewCareCleanup({ owner: params.cleanupOwner, segment: params.cleanupSegment }) : null;
   const cleanupSize = 25;
