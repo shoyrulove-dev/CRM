@@ -28,6 +28,11 @@ docker exec nichieicrm-mongodb-1 mongodump \
     amazon/aws-cli:2.27.41 \
     s3 cp - "s3://${R2_BUCKET}/${KEY}" --endpoint-url "$R2_ENDPOINT" --only-show-errors
 
+if [[ "${1:-}" == "--upload-only" ]]; then
+  echo "Backup uploaded: s3://${R2_BUCKET}/${KEY}"
+  exit 0
+fi
+
 # Delete daily backups older than seven days (R2 tokens commonly do not allow
 # bucket-lifecycle changes, so retention is enforced explicitly after upload).
 CUTOFF_EPOCH="$(date -u -d '7 days ago' +%s)"
@@ -37,7 +42,7 @@ docker run --rm \
   amazon/aws-cli:2.27.41 s3api list-objects-v2 \
   --bucket "$R2_BUCKET" --prefix mongodb/daily/ --endpoint-url "$R2_ENDPOINT" \
   --query 'Contents[].[Key,LastModified]' --output text \
-| while IFS=$'\\t' read -r old_key old_date; do
+| while IFS=$'\t' read -r old_key old_date; do
     [ -z "$old_key" ] && continue
     old_epoch="$(date -u -d "$old_date" +%s 2>/dev/null || echo 0)"
     if [ "$old_epoch" -gt 0 ] && [ "$old_epoch" -lt "$CUTOFF_EPOCH" ]; then
