@@ -48,14 +48,14 @@ export function groupSkuReminderPreview(rows: { sku: string; endsOn: string; rem
   return groups;
 }
 
-export function previewSkuCare(input: { lastOrder: string; deliveredOn?: string; endsOn: string; firstPurchase: boolean; longTerm: boolean; followUpDays?: number }, steps = skuCareDefaults, holidays: string[] = []) {
+export function previewSkuCare(input: { lastOrder: string; deliveredOn?: string; endsOn: string; longTerm: boolean; followUpDays?: number }, steps = skuCareDefaults, holidays: string[] = []) {
   const delivery = validDay(input.deliveredOn ?? "") || addDays(input.lastOrder, 3);
   const daysOff = new Set(holidays);
   const businessDay = (day: string) => {
     while (new Date(day).getUTCDay() === 0 || daysOff.has(day)) day = addDays(day, -1);
     return day;
   };
-  return steps.filter(step => (step.step !== "B1" || input.firstPurchase) && (step.step !== "B2" || input.longTerm))
+  return steps.filter(step => step.step !== "B2" || input.longTerm)
     .map(step => ({ ...step, day: businessDay(addDays(step.step === "B1" || step.step === "B2" ? delivery : input.endsOn,
       step.step === "B2" ? input.followUpDays ?? step.offset : step.offset)) }));
 }

@@ -69,7 +69,7 @@ test('SKU care preview shows conditional steps and moves Sundays back to Saturda
   assert.equal(steps.find(row => row.step === 'B3').day, '2026-11-21');
   assert.equal(previewSkuCare({ ...input, deliveredOn: '2026-11-02', followUpDays: 10 }).find(row => row.step === 'B2').day, '2026-11-12');
   assert.equal(previewSkuCare(input, undefined, ['2026-11-21', '2026-11-20']).find(row => row.step === 'B3').day, '2026-11-19');
-  assert.equal(previewSkuCare({ ...input, firstPurchase: false, longTerm: false }).map(row => row.step).join(','), 'B3,B4,B5');
+  assert.equal(previewSkuCare({ ...input, longTerm: false }).map(row => row.step).join(','), 'B1,B3,B4,B5');
 });
 test('advanced reports calculate SKU intervals, mature LTV and select the latest eligible contact', () => {
   const filters = load('report-filters', { './month-range': load('month-range') });

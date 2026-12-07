@@ -139,9 +139,15 @@ export async function runScheduler() {
         const id = `AUTO-${order.id}-${rule.offset}-${rule.purpose.slice(0, 8).replace(/\s/g, "")}`;
         if (customizedTasks.has(id)) continue;
         if (repeatSameSku && rule.offset === 7 && /khảo sát|hỏi thăm/i.test(rule.purpose)) {
-          orderOperations.push({ updateOne: { filter: { id, status: { $in: ["due", "overdue"] } },
-            update: { $set: { status: "paused", pauseReason: "Khách mua lại cùng SKU" } } } });
-          continue;
+          // The new policy applies to purchases from December 7 onward.
+          const pauseReason = "Khách mua lại cùng SKU";
+          if (order.orderDate < "2026-12-07") {
+            orderOperations.push({ updateOne: { filter: { id, status: { $in: ["due", "overdue"] } },
+              update: { $set: { status: "paused", pauseReason } } } });
+            continue;
+          }
+          orderOperations.push({ updateOne: { filter: { id, status: "paused", pauseReason, source: "order-rule" },
+            update: { $set: { status: "due" }, $unset: { pauseReason: "" } } } });
         }
         orderOperations.push({
           updateOne: {
