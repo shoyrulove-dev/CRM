@@ -139,6 +139,16 @@ test('treatment sheet uses shipping rules, HH007 repeat milestones, and exact al
   assert.equal(treatmentAlert('2026-01-01', '2026-06-30'), 180);
 });
 
+test('occasion expiry starts exactly at 24 hours and its report labels legacy and manual occasions', () => {
+  const { isOccasionExpired, isCareOccasion, careOccasionName } = load('care-occasion');
+  const due = '2026-12-25T02:00:00.000Z';
+  assert.equal(isOccasionExpired(due, Date.parse('2026-12-26T01:59:59.999Z')), false);
+  assert.equal(isOccasionExpired(due, Date.parse('2026-12-26T02:00:00.000Z')), true);
+  assert.equal(isCareOccasion({ source: 'manual', occasion: 'Sinh nhật' }), true);
+  assert.equal(careOccasionName({ source: 'holiday', purpose: 'Chúc mừng ngày Quốc tế Phụ nữ' }), '8/3');
+  assert.equal(careOccasionName({ source: 'manual', purpose: 'Gọi khách', occasion: 'Giáng sinh' }), 'Giáng sinh');
+});
+
 test('health digest retries the previous evening and sends once for its reporting day', async () => {
   const sent = [], deliveries = new Set();
   let fail = true;
@@ -223,6 +233,12 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   assert.equal(newTasks[0].skuCareStep, 'LT-7');
   assert.equal(newTasks[1].skuCareStep, 'B3');
   assert.equal(treatment.treatmentScheduleLimit('2026-12-22'), '2027-06-20');
+  writes.length = 0;
+  await reconcileSkuCare([newOrder], customers, new Date('2026-12-16T03:00:00Z'));
+  assert.equal(writes.find(row => row.update.$setOnInsert?.skuCareStep === 'LT-7').update.$setOnInsert.status, 'overdue');
+  writes.length = 0;
+  await reconcileSkuCare([newOrder], customers, new Date('2026-12-24T03:00:00Z'));
+  assert.equal(writes.some(row => row.update.$setOnInsert?.skuCareStep === 'LT-7'), false);
   assert.equal(writes.find(row => row.filter.id === b3[0].id).update.$set.skuCareClosedByPurchase, true);
   writes.length = 0;
   staff.push({ name: 'An' }, { name: 'Linh' });

@@ -115,6 +115,8 @@ export async function POST(request: NextRequest) {
   };
   if (customer.carePausedReason)
     return NextResponse.json({ error: "Khách đã ngưng chăm sóc." }, { status: 409 });
+  if (customer.careCallSuppressed && document.channel === "Gọi điện")
+    return NextResponse.json({ error: "Khách đang tạm dừng gọi điện. Vui lòng chọn kênh nhắn tin." }, { status: 409 });
   if (isHealthHeld(document, await openHealthHolds([customer.id])))
     return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
   await db.collection(collections.careTasks).insertOne(document);

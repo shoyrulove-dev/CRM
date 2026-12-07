@@ -2,6 +2,8 @@ import type { CareTask } from "./types";
 
 export const careOccasions = ["Sinh nhật", "Giáng sinh", "Năm mới", "8/3", "30/4", "1/5", "2/9", "20/10", "Tết", "Ngày lễ khác"] as const;
 export const occasionSources = ["birthday", "holiday"] as const;
+export const occasionExpirationCutoff = (now: number) => new Date(now - 86400000).toISOString();
+export const isOccasionExpired = (dueAt: string, now: number) => Date.parse(dueAt) <= Date.parse(occasionExpirationCutoff(now));
 export const isCareOccasion = (task: Pick<CareTask, "source" | "occasion">) =>
   Boolean(task.occasion || occasionSources.some(source => source === task.source));
 

@@ -11,7 +11,7 @@ import { skuAfterDeliveryDay, skuCareDefaults, skuCareSettingsId, skuCycleCollec
 import { treatmentPlanStart, treatmentScheduleLimit } from "./sku-treatment-plan";
 import { summarizeSkuPurchases } from "./customer-sku-preview";
 import { reportDay } from "./report-filters";
-import { occasionSources } from "./care-occasion";
+import { occasionExpirationCutoff, occasionSources } from "./care-occasion";
 
 
 const fixedHolidays = [
@@ -198,6 +198,7 @@ export async function runScheduler() {
               purpose: useB1 ? b1.purpose : rule.purpose,
               owner: isShopeeOrder(order.channel) ? order.reportAdjustment?.owner || "Chưa phân công" : order.owner || customer.owner,
               dueAt: due.toISOString(),
+              scheduleLimit: limit,
               channel: useB1 ? b1.channel : rule.channel,
               ...(useB1 ? { skuCareStep: "B1" } : {}),
               orderId: order.id,
@@ -325,7 +326,7 @@ export async function runScheduler() {
     await groupDailyOrderCare(db, new Set(salesOrders.filter(order => isShopeeOrder(order.channel)).map(order => order.id)), anonymousCustomerIds);
     created += birthdayCreated + holidayCreated + skuCareCreated;
     await db.collection(collections.careTasks).updateMany(
-      { dueAt: { $lte: new Date(now.getTime() - 86400000).toISOString() }, $and: [
+      { dueAt: { $lte: occasionExpirationCutoff(now.getTime()) }, $and: [
         { $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } }] },
         { $or: [{ source: { $in: occasionSources } }, { occasion: { $type: "string" } }] },
       ] },

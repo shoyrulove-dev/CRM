@@ -676,17 +676,33 @@ export async function getDashboardData(user?: SessionUser | null) {
     user && !["admin", "super_admin"].includes(user.role)
       ? { orderDate: { $regex: `^${month}` }, $or: [{ owner: user.name }, { salesperson: user.name }] }
       : { orderDate: { $regex: `^${month}` } };
-  const [customerData, taskData, doneCount, activityData, orderData, openCount, overdueCount, todayCount, states] =
+  const [customerData, queue, doneCount, activityData, orderData, states] =
     await Promise.all([
       db.collection(collections.customers).find(ownerFilter, {
         projection: { _id: 0, id: 1, status: 1, owner: 1 },
       }).toArray(),
-      db.collection(collections.careTasks).aggregate([
+      db.collection(collections.careTasks).aggregate<{
+        tasks: CareTask[];
+        counts: Array<{ openCount: number; overdueCount: number; todayCount: number }>;
+      }>([
         { $match: { ...ownerFilter, ...openCare, deletedAt: { $exists: false } } },
         ...rollingCareQueue(dayBounds(today)!.$gte),
-        { $sort: { dueAt: 1, id: 1 } }, { $limit: 7 },
-        { $project: { _id: 0, id: 1, customer: 1, phone: 1, purpose: 1, channel: 1, dueAt: 1, status: 1 } },
-      ]).toArray(),
+        { $facet: {
+          tasks: [{ $sort: { dueAt: 1, id: 1 } }, { $limit: 7 },
+            { $project: { _id: 0, id: 1, customer: 1, phone: 1, purpose: 1, channel: 1, dueAt: 1, status: 1 } }],
+          counts: [{ $group: {
+            _id: null, openCount: { $sum: 1 },
+            overdueCount: { $sum: { $cond: [{ $and: [
+              { $lt: ["$dueAt", dayBounds(today)!.$gte] },
+              { $not: [{ $in: [{ $ifNull: ["$source", ""] }, ["birthday", "holiday"]] }] },
+              { $not: [{ $ifNull: ["$occasion", false] }] },
+            ] }, 1, 0] } },
+            todayCount: { $sum: { $cond: [{ $or: [{ $eq: ["$dueAt", today] }, { $and: [
+              { $gte: ["$dueAt", dayBounds(today)!.$gte] }, { $lte: ["$dueAt", dayBounds(today)!.$lte] },
+            ] }] }, 1, 0] } },
+          } }],
+        } },
+      ]).next(),
       db.collection(collections.careTasks).countDocuments({ ...ownerFilter, status: "done" }),
       db.collection(collections.careActivities).find(activityFilter, {
         projection: { _id: 0, occurredAt: 1, contactStatus: 1, result: 1, adverseReaction: 1 },
@@ -694,19 +710,16 @@ export async function getDashboardData(user?: SessionUser | null) {
       db.collection(collections.orders).find(orderFilter, {
         projection: { _id: 0, orderDate: 1, status: 1, total: 1, purchaseType: 1 },
       }).toArray(),
-      db.collection(collections.careTasks).countDocuments({ ...ownerFilter, ...openCare }),
-      db.collection(collections.careTasks).countDocuments({ $and: [ownerFilter, overdueCare(today)] }),
-      db.collection(collections.careTasks).countDocuments({ ...ownerFilter, ...openCare, dueAt: { $gte: new Date(`${today}T00:00:00+07:00`).toISOString(), $lte: new Date(`${today}T23:59:59+07:00`).toISOString() } }),
       customerCareStates(),
     ]);
   return {
     customers: (customerData as unknown as Customer[]).map(item => ({ ...item, status: states.get(item.id)?.status === "overdue" ? "overdue" as const : item.status === "overdue" ? "due" as const : item.status })),
-    tasks: taskData as unknown as CareTask[],
+    tasks: queue?.tasks ?? [],
     activities: activityData as unknown as CareActivity[],
     orders: orderData as unknown as SalesOrder[],
     tickets: [] as ServiceTicket[],
     doneCount,
-    openCount, overdueCount, todayCount,
+    ...(queue?.counts[0] ?? { openCount: 0, overdueCount: 0, todayCount: 0 }),
   };
 }
 

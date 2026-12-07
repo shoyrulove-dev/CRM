@@ -8,8 +8,9 @@ import { hasBrokenText, oneOf, validDate } from "@/lib/validation";
 import { nextCareDate } from "@/lib/care-recurrence";
 import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
 import { writeAudit } from "@/lib/audit";
-import { isCareOccasion } from "@/lib/care-occasion";
+import { isCareOccasion, isOccasionExpired } from "@/lib/care-occasion";
 import { reportDay } from "@/lib/report-filters";
+import { treatmentScheduleLimit } from "@/lib/sku-treatment-plan";
 
 export async function PATCH(
   request: NextRequest,
@@ -55,13 +56,21 @@ export async function PATCH(
     );
   const db = await getDatabase();
   const now = new Date().toISOString();
+  const scope = { id, ...(canSeeAll(user) ? {} : { owner: user?.name }) };
+  const task = await db.collection<CareTask>(collections.careTasks).findOne(scope);
+  if (!task) return NextResponse.json({ error: "Không tìm thấy nhiệm vụ." }, { status: 404 });
+  const endsOn = task.skuCareItems?.map(item => item.endsOn).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort()[0];
+  const limit = task.scheduleLimit || (endsOn ? treatmentScheduleLimit(endsOn) : undefined);
+  if (update.dueAt && limit && reportDay(String(update.dueAt)) > limit)
+    return NextResponse.json({ error: "Ngày hẹn không được vượt quá 180 ngày sau khi hết liệu trình." }, { status: 400 });
+  if (task.customerId && update.channel === "Gọi điện" && await db.collection(collections.customers).findOne({ id: task.customerId, careCallSuppressed: true }))
+    return NextResponse.json({ error: "Khách đang tạm dừng gọi điện. Vui lòng chọn kênh nhắn tin." }, { status: 409 });
   let completionNote = "";
   if (update.status === "done") {
-    const task = await db.collection<CareTask>(collections.careTasks).findOne({ id, ...(canSeeAll(user) ? {} : { owner: user?.name }) });
     if (task?.customerId && isHealthHeld(task, await openHealthHolds([task.customerId])))
       return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
     if (task && isCareOccasion(task)) {
-      if (Date.parse(task.dueAt) + 86400000 <= Date.parse(now))
+      if (isOccasionExpired(task.dueAt, Date.parse(now)))
         return NextResponse.json({ error: "Đã hết thời gian hoàn thành lịch dịp lễ." }, { status: 409 });
       completionNote = typeof body?.completionNote === "string" ? body.completionNote.trim() : "";
       if (completionNote.length > 500 || hasBrokenText([completionNote]))
@@ -77,7 +86,7 @@ export async function PATCH(
     }
   }
   const result = (await db.collection(collections.careTasks).findOneAndUpdate(
-    { id, status: { $nin: ["paused", "missed"] }, ...(canSeeAll(user) ? {} : { owner: user?.name }) },
+    { ...scope, status: { $nin: ["paused", "missed"] }, ...(update.status === "done" ? { dueAt: task.dueAt } : {}) },
     {
       $set: {
         ...update,
@@ -101,7 +110,7 @@ export async function PATCH(
     !isCareOccasion(result)
   ) {
     const nextValue = nextCareDate(result.dueAt, result.recurrence, result.intervalDays, result.recurrenceAnchorDay);
-    if (!nextValue) return NextResponse.json({ data: result });
+    if (!nextValue || (limit && reportDay(nextValue) > limit)) return NextResponse.json({ data: result });
     const nextDue = new Date(nextValue);
     const nextId = `${result.id}-R-${nextDue.toISOString().slice(0, 10)}`;
     await db.collection(collections.careTasks).updateOne(

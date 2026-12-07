@@ -18,6 +18,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
   const db = await getDatabase();
   const tasks = db.collection(collections.careTasks);
   const today = reportDay(now.toISOString());
+  const catchUpFrom = reportDay(new Date(now.getTime() - 7 * 86400000).toISOString());
   const [configs, settings, existing, staff, groups] = await Promise.all([
     db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
     db.collection(collections.settings).findOne({ id: skuCareSettingsId }),
@@ -137,7 +138,8 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     function plan(step: string, items: typeof pending, createUpcoming = false) {
       const lead = [...items].sort((a, b) => a.remindOn.localeCompare(b.remindOn))[0];
       if (customer!.careCallSuppressed && lead.channel === "Gọi điện") return;
-      if (lead.remindOn > treatmentScheduleLimit(lead.endsOn)) return;
+      const scheduleLimit = treatmentScheduleLimit(lead.endsOn);
+      if (lead.remindOn > scheduleLimit) return;
       const id = `SKU-${createHash("sha256").update(JSON.stringify([customerId, step, items.map(item => [item.sku, item.orderId]).sort()])).digest("hex").slice(0, 32)}`;
       const previous = existingById.get(id);
       if (lead.remindOn > today && !createUpcoming) {
@@ -147,18 +149,19 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       desired.add(id);
       if (previous?.status === "done") return;
       if (previous?.scheduleCustomized ||
-          (previous?.status === "paused" && !previous.groupedInto && previous.pauseReason !== obsoleteReason) || (!previous && lead.remindOn < today)) return;
+          (previous?.status === "paused" && !previous.groupedInto && previous.pauseReason !== obsoleteReason) ||
+          (!previous && (lead.remindOn < catchUpFrom || (lead.remindOn < today && !usesCurrentCycle)))) return;
       const dueAt = step.startsWith("LT-tin-nhan-") && previous?.dueAt
         ? previous.dueAt : new Date(`${lead.remindOn}T09:00:00+07:00`).toISOString();
       if (customer!.careResumedAt && dueAt < customer!.careResumedAt) return;
       const sourceOrder = purchasesById.get(lead.orderId);
       const shopee = isShopeeOrder(sourceOrder?.channel);
       const owner = shopee ? sourceOrder?.reportAdjustment?.owner || "Chưa phân công" : customer!.owner || "Chưa phân công";
-      const values = { customerId, customer: customer!.name, phone: customer!.phone, owner, source, dueAt,
+      const values = { customerId, customer: customer!.name, phone: customer!.phone, owner, source, dueAt, scheduleLimit,
         channel: lead.channel, purpose: lead.purpose, ...(lead.title ? { title: lead.title } : {}), skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
         orderId: lead.orderId, skuCareItems: items.map(({ sku, endsOn, orderId }) => ({ sku, endsOn, orderId })) };
       if (!previous) {
-        const insert = { id, ...values, status: "due", createdAt: now.toISOString() };
+        const insert = { id, ...values, status: lead.remindOn < today ? "overdue" : "due", createdAt: now.toISOString() };
         if (!shopee) taskUpdates.push(insert);
         updates.push({ updateOne: { filter: { id }, update: { $setOnInsert: insert }, upsert: true } });
       } else {

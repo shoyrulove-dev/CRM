@@ -90,6 +90,7 @@ export interface CareTask {
   skuCareClosedByPurchase?: boolean;
   skuCareItems?: Array<{ sku: string; endsOn: string; orderId: string }>;
   scheduleCustomized?: boolean;
+  scheduleLimit?: string;
 }
 
 export interface CareActivity {
