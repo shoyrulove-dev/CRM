@@ -9,7 +9,7 @@ import { reportInRange, reportPeriod } from "@/lib/report-filters";
 import { isCustomerReportView, customerReportViews } from "@/lib/customer-report-metrics";
 import { getCustomerReport, reviewPeriods } from "@/lib/customer-report-data";
 import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
-import { automaticGiftUnits, confirmedGiftUnits } from "@/lib/order-gift-split";
+import { automaticGiftUnits, confirmedGiftUnits, giftReportLineDiscount } from "@/lib/order-gift-split";
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -50,14 +50,15 @@ export async function GET(request: NextRequest) {
       const customer = customerById.get(item.customerId);
       const products = item.products.length ? item.products : [null];
       return products.map((product, index) => {
-        const lineTotal = product ? product.unitPrice * product.quantity - (product.discount ?? 0) : "";
         const confirmed = product ? confirmedGiftUnits(item, index) : null;
         const automatic = product && confirmed === null ? automaticGiftUnits(item, index) : null;
+        const lineDiscount = product ? giftReportLineDiscount(item, index, automatic) : "";
+        const lineTotal = product ? product.unitPrice * product.quantity - Number(lineDiscount) : "";
         const gifts = confirmed ?? automatic;
         return [
           item.orderDate, item.orderDate.slice(0, 7), salesChannelLabel(channelMap, item.channel), item.code, customer?.name || "", customer?.phone || "",
           item.status, product?.name ?? "", product?.sku ?? "", product?.quantity ?? "", product?.unitPrice ?? "",
-          product?.discount ?? "", lineTotal, index === 0 ? item.total : "", item.owner, item.salesperson,
+          lineDiscount, lineTotal, index === 0 ? item.total : "", item.owner, item.salesperson,
           index === 0 ? item.shippingFee ?? "" : "",
           product && gifts !== null ? product.quantity - gifts : "", gifts ?? "",
           confirmed !== null ? "Admin xác nhận" : automatic !== null ? "CTKM2026" : "",

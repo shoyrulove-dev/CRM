@@ -1,6 +1,8 @@
 import type { SalesOrder } from "./types";
 
 type Line = SalesOrder["products"][number];
+const standaloneGiftSkus = new Set(["HT002", "HT003", "HT004", "HH028"]);
+const skuKey = (line: Line) => line.sku?.trim().toUpperCase();
 
 export function readHaravanGiftPromotion(note?: string | null, codes?: Array<{ code?: string; amount?: number | string; type?: string }> | null) {
   const entries = Array.isArray(codes) ? codes : [];
@@ -18,12 +20,38 @@ export function readHaravanGiftPromotion(note?: string | null, codes?: Array<{ c
 
 export function automaticGiftUnits(order: SalesOrder, index: number) {
   const promotion = order.haravanGiftPromotion;
-  if (!promotion || savedGiftSplit(order, index)) return null;
-  const candidates = order.products.filter((line) => line.sku?.trim() && line.unitPrice > 0 && (
-    promotion.paidUnits ? line.quantity === promotion.paidUnits + 1
-      : order.products.length === 1 && [6, 7].includes(line.quantity) && line.unitPrice === promotion.discount
-  ));
-  return candidates.length === 1 && candidates[0] === order.products[index] ? 1 : null;
+  const line = order.products[index];
+  if (!promotion || !line || savedGiftSplit(order, index)) return null;
+  const paid = order.products.filter(item => item.unitPrice > 0);
+  const standaloneGift = (item: Line) => item.unitPrice === 0 && standaloneGiftSkus.has(skuKey(item));
+  const candidates = paid.filter(item => skuKey(item) && (promotion.paidUnits
+    ? item.quantity === promotion.paidUnits + 1
+    : paid.length === 1 && order.products.every(other => other === item || standaloneGift(other)) &&
+      [6, 7].includes(item.quantity) && item.unitPrice === promotion.discount));
+  if (candidates.length === 1) {
+    if (candidates[0] === line) return 1;
+    if (standaloneGift(line)) return line.quantity;
+  }
+  if (!promotion.paidUnits && paid.length === 2 && order.products.every(item => item.unitPrice > 0 || standaloneGift(item))) {
+    const primary = paid.find(item => skuKey(item) === "HH007" && item.quantity === 3);
+    const gift = paid.find(item => skuKey(item) === "HH024" && item.quantity === 2 && item.unitPrice === promotion.discount);
+    if (primary && gift) {
+      if (line === gift) return 1;
+      if (line === primary) return 0;
+      if (standaloneGift(line)) return line.quantity;
+    }
+  }
+  return null;
+}
+
+// The report passes an order total that already excludes shipping.
+export function giftReportLineDiscount(order: SalesOrder, index: number, automatic: number | null) {
+  const line = order.products[index];
+  const recorded = line.discount ?? 0;
+  const discount = order.haravanGiftPromotion?.discount;
+  if (automatic !== 1 || !discount || line.unitPrice !== discount || recorded) return recorded;
+  const lineSum = order.products.reduce((total, item) => total + item.quantity * item.unitPrice - (item.discount ?? 0), 0);
+  return lineSum - order.total === discount ? discount : recorded;
 }
 export function giftSplitSignature(line: Line) {
   return JSON.stringify([line.sku, line.quantity, line.unitPrice, line.discount]);

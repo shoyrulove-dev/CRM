@@ -41,6 +41,25 @@ test("CTKM2026 reads notes and discount codes, rejects ambiguity and respects ma
   assert.equal(automaticGiftUnits({ products: [eligible], haravanGiftPromotion: explicit, giftSplits: { 0: { signature: giftSplitSignature(eligible), giftUnits: 0 } } }, 0), null);
   assert.equal(readHaravanGiftPromotion("CTKM2026 (5+1)", [{ code: "CTKM2026 (6+1)" }]), null);
 });
+test("three Haravan acceptance samples split gifts and reconcile exported line totals", () => {
+  const { automaticGiftUnits, giftReportLineDiscount } = modules["./order-gift-split"];
+  const line = (sku, quantity, unitPrice) => ({ sku, quantity, unitPrice, discount: 0 });
+  const samples = [
+    { products: [line("HH024", 2, 990000), line("HH007", 3, 1290000)], discount: 990000, total: 4860000, gifts: [1, 0], net: [990000, 3870000] },
+    { products: [line("HT003", 2, 0), line("HH027", 6, 2290000)], discount: 2290000, total: 11450000, gifts: [2, 1], net: [0, 11450000] },
+    { products: [line("HH010", 7, 1990000)], discount: 1990000, total: 11940000, gifts: [1], net: [11940000] },
+  ];
+  for (const sample of samples) {
+    const order = { ...sample, haravanGiftPromotion: { discount: sample.discount } };
+    sample.products.forEach((product, index) => {
+      const gifts = automaticGiftUnits(order, index);
+      assert.equal(gifts, sample.gifts[index]);
+      assert.equal(product.quantity * product.unitPrice - giftReportLineDiscount(order, index, gifts), sample.net[index]);
+    });
+  }
+  const unrelated = { products: [line("OTHER", 1, 0), line("HH027", 6, 2290000)], haravanGiftPromotion: { discount: 2290000 } };
+  assert.equal(automaticGiftUnits(unrelated, 1), null);
+});
 test("confirmed gifts follow the Haravan line ID after reordering and legacy duplicates are ambiguous", () => {
   const { confirmedGiftUnits, giftSplitKey, giftSplitSignature } = modules["./order-gift-split"];
   const first = { haravanLineId: "101", sku: "HH007", quantity: 6, unitPrice: 100, discount: 100 };
