@@ -18,7 +18,9 @@ test("gift suggestions require confirmation and a changed line invalidates a sav
   const line = { sku: "HH007", quantity: 6, unitPrice: 100, discount: 100 };
   const order = { products: [line] };
   assert.equal(suggestedGiftUnits(line), 1);
-  assert.equal(suggestedGiftUnits({ ...line, sku: "HH010" }), null);
+  assert.equal(suggestedGiftUnits({ ...line, sku: "HH010" }), 1);
+  assert.equal(suggestedGiftUnits({ ...line, sku: "HH010", quantity: 7 }), null);
+  assert.equal(suggestedGiftUnits({ ...line, sku: "HH003" }), null);
   assert.equal(suggestedGiftUnits({ ...line, discount: 0 }), null);
   assert.equal(confirmedGiftUnits(order, 0), null);
   order.giftSplits = { 0: { signature: giftSplitSignature(line), giftUnits: 1 } };

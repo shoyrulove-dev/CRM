@@ -6,8 +6,20 @@ export function giftSplitSignature(line: Line) {
 }
 
 export function suggestedGiftUnits(line: Line) {
-  return line.sku?.trim().toUpperCase() === "HH007" && line.quantity === 6 &&
+  const sku = line.sku?.trim().toUpperCase();
+  return (sku === "HH007" || sku === "HH010") && line.quantity === 6 &&
     line.unitPrice > 0 && line.unitPrice === line.discount ? 1 : null;
+}
+
+export function giftSplitGuidance(order: SalesOrder, index: number) {
+  const line = order.products[index];
+  const sku = line.sku?.trim().toUpperCase();
+  if (sku === "HH010" && suggestedGiftUnits(line) === 1) {
+    return "CTKM HH010: mua 5, tặng 1 HH010. Nếu khách đã mua Sụn cá mập trước 01/12/2026, kiểm tra thêm 3 hộp HH003 tặng trên đơn.";
+  }
+  if (sku === "HH003" && order.products.some((product) => product.sku?.trim().toUpperCase() === "HH010" && suggestedGiftUnits(product) === 1)) {
+    return "Chỉ xác nhận 3 hộp HH003 là quà khi đơn thực tế có tặng và lịch sử khách có mua Sụn cá mập trước 01/12/2026.";
+  }
 }
 
 export function confirmedGiftUnits(order: SalesOrder, index: number) {
