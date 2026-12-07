@@ -6,16 +6,18 @@ const skuKey = (line: Line) => line.sku?.trim().toUpperCase();
 
 export function readHaravanGiftPromotion(note?: string | null, codes?: Array<{ code?: string; amount?: number | string; type?: string }> | null) {
   const entries = Array.isArray(codes) ? codes : [];
+  const marker = /\bCTKM2026\s*(?:\(\s*([56])\s*\+\s*1\s*\)|:\s*MUA\s+([56])\s+TẶNG\s+1\b)/gi;
   const variants = new Set([note ?? "", ...entries.filter((item) => item?.type !== "shipping").map((item) => item?.code ?? "")]
-    .flatMap((value) => [...value.matchAll(/\bCTKM2026\s*\(\s*([56])\s*\+\s*1\s*\)/gi)].map((match) => Number(match[1]))));
+    .flatMap((value) => [...value.matchAll(marker)].map((match) => Number(match[1] ?? match[2]))));
   if (variants.size > 1) return null;
-  if (variants.has(5)) return { paidUnits: 5 as const };
-  if (variants.has(6)) return { paidUnits: 6 as const };
-
-  const legacy = entries.filter((item) => item?.type !== "shipping" && item?.code?.trim().toUpperCase() === "CTKM2026");
+  const legacy = entries.filter((item) => item?.type !== "shipping" && item?.code &&
+    (item.code.trim().toUpperCase() === "CTKM2026" || [...item.code.matchAll(marker)].length > 0));
+  const amount = legacy.length === 1 ? Number(legacy[0].amount) : 0;
+  const discount = Number.isFinite(amount) && amount > 0 ? amount : undefined;
+  if (variants.has(5)) return { paidUnits: 5 as const, ...(discount ? { discount } : {}) };
+  if (variants.has(6)) return { paidUnits: 6 as const, ...(discount ? { discount } : {}) };
   if (legacy.length !== 1) return null;
-  const discount = Number(legacy[0].amount);
-  return discount > 0 ? { discount } : null;
+  return discount ? { discount } : null;
 }
 
 export function automaticGiftUnits(order: SalesOrder, index: number) {
@@ -33,9 +35,12 @@ export function automaticGiftUnits(order: SalesOrder, index: number) {
     if (standaloneGift(line)) return line.quantity;
   }
   if (!promotion.paidUnits && paid.length === 2 && order.products.every(item => item.unitPrice > 0 || standaloneGift(item))) {
-    const primary = paid.find(item => skuKey(item) === "HH007" && item.quantity === 3);
-    const gift = paid.find(item => skuKey(item) === "HH024" && item.quantity === 2 && item.unitPrice === promotion.discount);
-    if (primary && gift) {
+    const primary = paid.find(item => ["HH007", "HH010"].includes(skuKey(item)) && item.quantity === 3);
+    if (!primary) return null;
+    const gift = paid.find(item => item.unitPrice === promotion.discount && (
+      (skuKey(primary) === "HH007" && skuKey(item) === "HH024" && [1, 2].includes(item.quantity)) ||
+      (skuKey(primary) === "HH010" && skuKey(item) === "HH023_ACT6" && item.quantity === 1)));
+    if (gift) {
       if (line === gift) return 1;
       if (line === primary) return 0;
       if (standaloneGift(line)) return line.quantity;
