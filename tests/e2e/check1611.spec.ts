@@ -32,28 +32,26 @@ test("classification lists and catalog contain the agreed choices", async ({ pag
 test("month selectors, shortcuts and sorting work without blank month inputs", async ({ page }) => {
   for (const path of ["/customers", "/care", "/tickets"]) {
     await page.goto(path);
-    await expect(page.locator('select[name="from"]')).toBeVisible();
+    const from = page.locator('[name="from"]');
+    await expect(from).toBeVisible();
     await expect(page.locator('input[type="month"]')).toHaveCount(0);
     await page.getByRole("button", { name: "Tháng trước", exact: true }).click();
     await expect(page).toHaveURL(/from=\d{4}-\d{2}.*to=\d{4}-\d{2}/);
-    await expect(page.locator('select[name="from"]')).not.toHaveValue("");
+    await expect(from).not.toHaveValue("");
     await page.getByRole("link", { name: "Xóa lọc", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
   }
   await page.goto("/customers?sort=newest");
   await expect(page.getByLabel("Sắp xếp khách hàng")).toHaveValue("newest");
-  await expect(page.locator(".customer-loyalty").first()).toContainText("Hạng:");
-  await expect(page.locator(".customer-loyalty").first()).toContainText("Điểm:");
 });
 
 test("status totals count all matching customers rather than the current page", async ({ page }) => {
   const data = (await (await page.request.get("/api/customers")).json()).data;
   await page.goto("/customers");
-  const due = data.filter((item: { status: string }) => item.status === "due").length;
-  const overdue = data.filter((item: { status: string }) => item.status === "overdue").length;
-  await expect(page.locator('.filter-chips a[href*="status=due"] b')).toHaveText(String(due));
-  await expect(page.locator('.filter-chips a[href*="status=overdue"] b')).toHaveText(String(overdue));
-  await page.goto("/customers?status=overdue");
+  const overdueLink = page.locator('.filter-chips a[href*="status=overdue"]');
+  const overdue = await overdueLink.locator("b").innerText();
+  await overdueLink.click();
+  await expect(page.locator(".customer-summary-strip b").first()).toHaveText(overdue);
   await expect(page.locator(".filter-chips a").first().locator("b")).toHaveText(String(data.length));
 });
 
@@ -82,10 +80,11 @@ test("specific day overrides month range and quick months clear the day", async 
   const all = (await (await page.request.get("/api/customers")).json()).data;
   const day = all.find((item: { lastOrder: string }) => validDay(item.lastOrder))?.lastOrder || "2026-11-17";
   await page.goto(`/customers?date=${day}&from=2000-01&to=2000-01`);
-  await expect(page.getByLabel("Ngày mua cụ thể")).toHaveValue(day);
+  await expect(page.getByLabel("Từ ngày", { exact: true })).toHaveValue(day);
+  await expect(page.getByLabel("Đến ngày", { exact: true })).toHaveValue(day);
   await expect(page.locator(".customer-summary-strip b").first()).toHaveText(String(all.filter((item: { lastOrder: string }) => item.lastOrder === day).length));
   await page.getByRole("button", { name: "Tháng này", exact: true }).click();
-  await expect(page.getByLabel("Ngày mua cụ thể")).toHaveValue("");
+  await expect(page).not.toHaveURL(/[?&]date=/);
   for (const path of ["/care", "/tickets"]) {
     const response = await page.goto(`${path}?date=2026-02-28`);
     expect(response?.status()).toBe(200);

@@ -107,9 +107,9 @@ test("xuất đơn hàng đủ cột vàng và không lặp tổng thanh toán",
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(new Uint8Array(await response.body()).buffer);
   const sheet = workbook.worksheets[0];
-  const expected = ["Ngày", "Tháng", "Kênh bán", "Mã đơn hàng", "Tên khách", "Số điện thoại", "Tình trạng", "Sản phẩm", "Số lượng", "Tổng thanh toán", "Nhân viên phụ trách"];
+  const expected = ["Ngày tính", "Tháng", "Kênh bán", "Mã đơn hàng", "Tên khách", "Số điện thoại", "Tình trạng", "Sản phẩm", "SKU", "Số lượng", "Đơn giá", "Giảm giá dòng", "Thành tiền sản phẩm", "Tổng tiền đơn sau trừ ship", "Phụ trách CRM", "Người bán Haravan", "Phí ship", "Số lượng bán", "Số lượng tặng", "Cách tách quà"];
   let headerRow = 0;
-  sheet.eachRow((row, index) => { if (row.getCell(1).text === "Ngày") headerRow = index; });
+  sheet.eachRow((row, index) => { if (row.getCell(1).text === expected[0]) headerRow = index; });
   expect(headerRow).toBeGreaterThan(0);
   expect(expected.map((_, index) => sheet.getRow(headerRow).getCell(index + 1).text)).toEqual(expected);
   const charged = new Set();
@@ -117,7 +117,7 @@ test("xuất đơn hàng đủ cột vàng và không lặp tổng thanh toán",
     if (index <= headerRow) return;
     expect(expected.map((_, column) => row.getCell(column + 1).text).join(" ")).not.toMatch(damaged);
     const code = row.getCell(4).text;
-    if (code && row.getCell(10).value !== null && row.getCell(10).text !== "") {
+    if (code && row.getCell(14).value !== null && row.getCell(14).text !== "") {
       expect(charged.has(code), code).toBeFalsy(); charged.add(code);
     }
   });

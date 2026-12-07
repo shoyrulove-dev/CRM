@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
     email?: string;
     password?: string;
   } | null;
-  if (!body?.email || !body.password)
+  if (typeof body?.email !== "string" || !body.email.trim() || typeof body.password !== "string" || !body.password)
     return NextResponse.json(
       { error: "Vui lòng nhập email và mật khẩu." },
       { status: 400 },

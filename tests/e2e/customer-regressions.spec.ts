@@ -19,6 +19,7 @@ test("create can be reopened after success without leaving the submit button loc
     await expect(form.getByRole("button", { name: "Tạo khách hàng", exact: true })).toBeEnabled();
     await form.locator('[name="name"]').fill("Kiểm thử giả lập, không lưu dữ liệu");
     await form.locator('[name="phone"]').fill("0900000000");
+    await form.getByLabel("Nguồn khách").selectOption({ index: 1 });
     await form.getByRole("button", { name: "Tạo khách hàng", exact: true }).click();
     await expect(form).toBeHidden();
   }
@@ -38,6 +39,7 @@ test("failed requests keep the content and allow retry", async ({ page }) => {
   const form = page.locator(".modal-card form");
   await form.locator('[name="name"]').fill("Kiểm thử giữ nội dung");
   await form.locator('[name="phone"]').fill("0900000000");
+  await form.getByLabel("Nguồn khách").selectOption({ index: 1 });
   const submit = form.getByRole("button", { name: "Tạo khách hàng", exact: true });
   await submit.click();
   await expect(form.locator(".form-error")).toContainText("Chưa nhận được xác nhận lưu");

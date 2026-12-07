@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
 
+test("login rejects malformed credentials without a server error", async ({ request }) => {
+  for (const data of [{ email: 123, password: "example" }, { email: "example@example.test", password: [] }, { email: " ", password: "example" }]) {
+    expect((await request.post("/api/auth/login", { data })).status()).toBe(400);
+  }
+});
+
 test("modern workspace navigation and accessible drawer", async ({ page, isMobile }) => {
   await page.request.post("/api/auth/login", { data: { email: "admin@nichiei.vn", password: "Nichiei@2026" } });
   await page.goto("/");

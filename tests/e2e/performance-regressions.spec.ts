@@ -29,6 +29,8 @@ test("ticket order loading failures are retryable and prevent saving an incomple
   });
   await page.goto("/tickets"); await page.getByRole("button", { name: "Tạo phiếu yêu cầu", exact: true }).click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Tìm khách hàng").fill(customers[0].phone);
+  await dialog.getByRole("button", { name: /Khách A/ }).click();
   await expect(dialog.getByRole("button", { name: "Tạo phiếu", exact: true })).toBeDisabled();
   await dialog.getByRole("button", { name: "Tải lại đơn" }).click();
   await expect(dialog.getByRole("button", { name: "Tạo phiếu", exact: true })).toBeEnabled();

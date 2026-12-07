@@ -40,7 +40,7 @@ test("hồ sơ khách hàng có đủ bốn tab", async ({ page }) => {
 test("quản trị thấy các công cụ nâng cấp mới", async ({ page }) => {
   await page.goto("/customers");
   await expect(page.getByRole("button", { name: "Xuất Excel" })).toBeVisible();
-  await expect(page.getByLabel("Đơn gần nhất từ tháng")).toBeVisible();
+  await expect(page.getByLabel("Từ ngày", { exact: true })).toBeVisible();
   await page.goto("/care");
   await expect(
     page.getByRole("button", { name: "Tạo hàng loạt" }),
@@ -77,7 +77,7 @@ test("danh sách khách và bộ lọc tháng hiển thị đúng yêu cầu", a
   await expect(
     page.getByText("LẦN CHĂM GẦN NHẤT", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel("Đơn gần nhất từ tháng")).toHaveJSProperty("tagName", "SELECT");
+  await expect(page.getByLabel("Từ ngày", { exact: true })).toHaveAttribute("type", "date");
   await page.goto("/care");
   await expect(page.getByLabel("Từ tháng", { exact: true })).toHaveJSProperty("tagName", "SELECT");
   await page.goto("/tickets");
