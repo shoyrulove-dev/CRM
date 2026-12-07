@@ -252,12 +252,14 @@ export default async function ReportsPage({
   const dueForRepurchase = activities.filter(
       (item) => item.productEndDate && inRange(item.productEndDate, from, to),
     ).length,
-    timelyReminders = activities.filter(
-      (item) => item.purpose.includes("Nhắc tái mua") && item.repurchaseTimely,
-    ).length,
-    totalReminders = activities.filter((item) =>
-      item.purpose.includes("Nhắc tái mua"),
-    ).length;
+    reminderTasks = tasks.filter(item => item.skuCareStep === "B3" && reportDay(item.dueAt) <= reportDay(new Date().toISOString())),
+    timelyReminders = reminderTasks.filter(item => {
+      if (item.status !== "done" || !item.completedAt || !item.skuCareItems?.length) return false;
+      const completed = Date.parse(reportDay(item.completedAt));
+      const firstEnd = Math.min(...item.skuCareItems.map(row => Date.parse(row.endsOn)));
+      return completed >= firstEnd - 10 * 86400000 && completed <= firstEnd;
+    }).length,
+    totalReminders = reminderTasks.length;
   const taskCompletion = tasks.length
       ? tasks.filter((item) => item.status === "done").length / tasks.length
       : 0,

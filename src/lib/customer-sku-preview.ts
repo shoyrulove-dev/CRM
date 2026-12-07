@@ -35,8 +35,8 @@ export async function customerSkuPreview(customerId: string) {
   }).sort((a, b) => b.last.localeCompare(a.last) || a.sku.localeCompare(b.sku));
 }
 
-function summarizeSkuPurchases(orders: (SalesOrder & { _id: unknown })[], configured: Map<string, SkuCycleConfig>) {
-  const bySku = new Map<string, { name: string; orders: Set<string>; last: string; deliveredOn?: string; purchases: Parameters<typeof skuUsageCycle>[0] }>();
+export function summarizeSkuPurchases(orders: (SalesOrder & { _id?: unknown })[], configured: Map<string, SkuCycleConfig>) {
+  const bySku = new Map<string, { name: string; orders: Set<string>; last: string; lastOrderId: string; deliveredOn?: string; purchases: Parameters<typeof skuUsageCycle>[0] }>();
   for (const order of orders) {
     const day = reportDay(order.orderDate);
     if (!day) continue;
@@ -45,10 +45,11 @@ function summarizeSkuPurchases(orders: (SalesOrder & { _id: unknown })[], config
       if (!sku || !(line.quantity > 0)) continue;
       const components = configured.get(sku)?.components;
       for (const part of components?.length ? components : [{ sku, quantity: 1 }]) {
-        const row = bySku.get(part.sku) ?? { name: part.sku === sku ? line.name : part.sku, orders: new Set<string>(), last: "", purchases: [] };
-        row.orders.add(String(order._id));
-        if (day > row.last || (day === row.last && (order.deliveredOn ?? "") > (row.deliveredOn ?? ""))) {
+        const row = bySku.get(part.sku) ?? { name: part.sku === sku ? line.name : part.sku, orders: new Set<string>(), last: "", lastOrderId: "", purchases: [] };
+        row.orders.add(String(order.id ?? order._id));
+        if (day >= row.last) {
           row.last = day;
+          row.lastOrderId = order.id || String(order._id);
           row.deliveredOn = order.deliveredOn;
         }
         const config = configured.get(part.sku);

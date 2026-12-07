@@ -4,7 +4,7 @@ import { loadPurchaseHistory } from "./purchase-history";
 import { collections, getReportData } from "./data-store";
 import { canSeeAll, hasPermission, type SessionUser } from "./session";
 import { reportDay, reportInRange } from "./report-filters";
-import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows } from "./advanced-customer-reports";
+import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows, skuReminderOutcomes } from "./advanced-customer-reports";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "./sales-channel-map";
@@ -55,9 +55,9 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   const settings = isAttribution && hasDatabase()
     ? await (await getDatabase()).collection(collections.settings).findOne({ id: attributionSettingsId }) : null;
   const attributionDays = Number.isInteger(settings?.days) && settings!.days >= 1 && settings!.days <= 90 ? Number(settings!.days) : 7;
-  const { orders: sourceOrders, customers, activities, tickets } = await getReportData(user, {
+  const { orders: sourceOrders, customers, activities, tickets, tasks } = await getReportData(user, {
     sections: ["orders", "customers", ...(view === "sales-attribution" || view === "sales-care-summary" ? ["activities" as const] : []),
-      ...(showHealthCount ? ["tickets" as const] : [])], purchaseReport: true,
+      ...(showHealthCount ? ["tickets" as const] : []), ...(view === "sku-cycle" ? ["tasks" as const] : [])], purchaseReport: true,
   });
   const orders = effectiveReportOrders(sourceOrders);
   const channels = [...new Set([...orders.map(order => order.channel), channel || ""].filter(Boolean))].sort();
@@ -172,6 +172,9 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     })() : ltv12Rows(orders, await loadPurchaseHistory(orders.map(order => order.customerId)),
       order => matches(order) && sourceMatches(order.customerId) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
     const healthCounts = new Map<string, number>();
+    const reminderOutcomes = view === "sku-cycle" ? skuReminderOutcomes(orders,
+      tasks.filter(task => (!owner || task.owner === owner) && includesText([task.customerId, names.get(task.customerId ?? "")], customer)),
+      from, to, reportDay(new Date().toISOString())) : null;
     if (showHealthCount) for (const ticket of tickets) {
       const sku = ticket.health?.sku?.trim().toUpperCase();
       if (!sku || !inRange(ticket.createdAt) || (owner && ticket.owner !== owner) ||
@@ -180,10 +183,15 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     }
     return {
       headers: view === "sku-cycle" ? ["SKU", "Sản phẩm", "Khách mua", "Doanh thu theo dòng", "Khách đủ 90 ngày", "Tái mua cùng SKU (%)",
-        "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết", ...(showHealthCount ? ["Phiếu sức khỏe trong kỳ"] : [])]
+        "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết", "Lịch B3 đủ 14 ngày", "Mua lại sau B3 (%)", ...(showHealthCount ? ["Phiếu sức khỏe trong kỳ"] : [])]
         : ["SKU đơn đầu", "Sản phẩm", "Khách đủ 12 tháng", "Khách chưa đủ 12 tháng", "Doanh thu 12 tháng", "LTV trung bình"],
       rows: rows.filter(row => includesText(row.slice(0, 2), product))
-        .map(row => showHealthCount ? [...row, healthCounts.get(String(row[0])) ?? 0] : row), employees, channels, sourceOptions,
+        .map(row => {
+          if (!reminderOutcomes) return row;
+          const outcome = reminderOutcomes.get(String(row[0]));
+          return [...row, outcome?.reminders ?? 0, outcome ? Number((100 * outcome.repurchases / outcome.reminders).toFixed(2)) : "",
+            ...(showHealthCount ? [healthCounts.get(String(row[0])) ?? 0] : [])];
+        }), employees, channels, sourceOptions,
     };
   }
   if (view === "sales-review" || view === "sales-orders") {

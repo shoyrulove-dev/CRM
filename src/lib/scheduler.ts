@@ -4,6 +4,7 @@ import type { Customer, SalesOrder } from "./types";
 import type { AnyBulkWriteOperation, Document } from "mongodb";
 import { runCarePrograms } from "./care-programs";
 import { defaultCareAutomation } from "./care-automation-defaults";
+import { reconcileSkuCare } from "./sku-care-scheduler";
 
 
 const fixedHolidays = [
@@ -256,7 +257,8 @@ export async function runScheduler() {
       runBulk(birthdayOperations),
       runBulk(holidayOperations),
     ]);
-    created += birthdayCreated + holidayCreated;
+    const skuCareCreated = automation.orders ? await reconcileSkuCare(salesOrders, customerMap, now) : 0;
+    created += birthdayCreated + holidayCreated + skuCareCreated;
     const overdueResult = await db
       .collection(collections.careTasks)
       .updateMany(
@@ -269,6 +271,7 @@ export async function runScheduler() {
       created,
       birthdayCreated,
       holidayCreated,
+      skuCareCreated,
       overdue: overdueResult.modifiedCount,
       customersUpdated: reconciliation.updated,
     };

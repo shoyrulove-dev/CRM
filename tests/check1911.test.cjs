@@ -71,6 +71,53 @@ test('SKU care preview shows conditional steps and moves Sundays back to Saturda
   assert.equal(previewSkuCare(input, undefined, ['2026-11-21', '2026-11-20']).find(row => row.step === 'B3').day, '2026-11-19');
   assert.equal(previewSkuCare({ ...input, longTerm: false }).map(row => row.step).join(','), 'B1,B3,B4,B5');
 });
+test('B3 report counts same-SKU repurchases through day 14 and waits for a full observation window', () => {
+  const { skuReminderOutcomes } = load('advanced-customer-reports', { './report-filters': load('report-filters', { './month-range': load('month-range') }) });
+  const task = { customerId: 'c', skuCareStep: 'B3', status: 'paused', skuCareClosedByPurchase: true,
+    dueAt: '2026-11-01', skuCareItems: [{ sku: 'A' }, { sku: 'B' }] };
+  const orders = [{ customerId: 'c', orderDate: '2026-11-15', status: 'Mua hàng', products: [{ sku: 'A', quantity: 1 }] },
+    { customerId: 'c', orderDate: '2026-11-16', status: 'Mua hàng', products: [{ sku: 'B', quantity: 1 }] }];
+  assert.equal(skuReminderOutcomes(orders, [task], '2026-11-01', '2026-11-30', '2026-11-14').size, 0);
+  const result = skuReminderOutcomes(orders, [task], '2026-11-01', '2026-11-30', '2026-11-16');
+  assert.equal(result.get('A').repurchases, 1);
+  assert.equal(result.get('B').repurchases, 0);
+});
+
+test('SKU scheduler groups B3 and retires old reminders after a later purchase or return', async () => {
+  const monthRange = load('month-range');
+  const filters = load('report-filters', { './month-range': monthRange });
+  const cycle = load('sku-usage-cycle', { './month-range': monthRange });
+  const held = new Set();
+  const existing = [];
+  const writes = [];
+  const configs = ['A', 'B'].map(_id => ({ _id, daysPerBox: 30, category: 'Mỹ phẩm' }));
+  const db = { collection(name) { return {
+    find() { return { sort() { return this; }, async toArray() { return name === 'tasks' ? existing : name === 'sku_usage_cycles' ? configs : []; } }; },
+    async findOne() { return null; },
+    async bulkWrite(rows) { writes.push(...rows.map(row => row.updateOne)); return { upsertedCount: rows.filter(row => row.updateOne.upsert).length }; },
+  }; } };
+  const preview = load('customer-sku-preview', { 'server-only': {}, './mongodb': {}, './report-filters': filters, './sku-usage-cycle': cycle, './health-care-hold': {} });
+  const { reconcileSkuCare } = load('sku-care-scheduler', {
+    'node:crypto': require('node:crypto'), './data-store': { collections: { careTasks: 'tasks', settings: 'settings' } }, './mongodb': { getDatabase: async () => db },
+    './health-care-hold': { openHealthHolds: async () => held }, './customer-sku-preview': preview, './report-filters': filters, './sku-usage-cycle': cycle,
+  });
+  const order = { id: 'first', customerId: 'c', orderDate: '2026-12-01', deliveredOn: '2026-12-03',
+    products: ['A', 'B'].map(sku => ({ sku, name: sku, quantity: 1 })) };
+  const customers = new Map([['c', { name: 'Customer', owner: 'Sales' }]]);
+  const now = new Date('2026-12-07T00:00:00Z');
+  await reconcileSkuCare([order], customers, now);
+  const b3 = writes.map(row => row.update.$setOnInsert).filter(row => row?.skuCareStep === 'B3');
+  assert.equal(b3.length, 1);
+  assert.equal(b3[0].skuCareItems.length, 2);
+  existing.push(b3[0]);
+  writes.length = 0;
+  await reconcileSkuCare([order, { ...order, id: 'second', orderDate: '2026-12-06', deliveredOn: '2026-12-06' }], customers, now);
+  assert.equal(writes.find(row => row.filter.id === b3[0].id).update.$set.skuCareClosedByPurchase, true);
+  writes.length = 0;
+  await reconcileSkuCare([], customers, now);
+  assert.equal(writes.find(row => row.filter.id === b3[0].id).update.$set.skuCareClosedByPurchase, false);
+});
+
 test('advanced reports calculate SKU intervals, mature LTV and select the latest eligible contact', () => {
   const filters = load('report-filters', { './month-range': load('month-range') });
   const { skuCycleRows, ltv12Rows, attributeOrders } = load('advanced-customer-reports', { './report-filters': filters });

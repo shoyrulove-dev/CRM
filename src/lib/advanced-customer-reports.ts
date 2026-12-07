@@ -1,9 +1,39 @@
 import { reportDay } from "./report-filters";
-import type { CareActivity, SalesOrder } from "./types";
+import type { CareActivity, CareTask, SalesOrder } from "./types";
 import type { PurchaseBaseline } from "./customer-report-metrics";
 
 const dayMs = 86400000;
 const skuKey = (value?: string) => value?.trim().toUpperCase() || "";
+
+export function skuReminderOutcomes(orders: SalesOrder[], tasks: CareTask[], from: string, to: string, asOf: string) {
+  const dates = new Map<string, number[]>();
+  const key = (id: string, sku: string) => JSON.stringify([id, sku]);
+  for (const order of orders) {
+    if (!order.customerId || order.status !== "Mua hàng") continue;
+    const day = Date.parse(reportDay(order.orderDate));
+    if (!Number.isFinite(day) || day > Date.parse(asOf)) continue;
+    for (const sku of new Set(order.products.filter(line => line.quantity > 0).map(line => skuKey(line.sku)))) {
+      const pair = key(order.customerId, sku);
+      const days = dates.get(pair) ?? [];
+      days.push(day);
+      dates.set(pair, days);
+    }
+  }
+  const outcome = new Map<string, { reminders: number; repurchases: number }>();
+  for (const task of tasks) {
+    if (task.skuCareStep !== "B3" || !task.customerId || (!task.skuCareClosedByPurchase && !["due", "overdue", "done"].includes(task.status))) continue;
+    const day = reportDay(task.dueAt);
+    const start = Date.parse(day), end = start + 14 * dayMs;
+    if (!day || day < from || day > to || end > Date.parse(asOf)) continue;
+    for (const { sku } of task.skuCareItems ?? []) {
+      const entry = outcome.get(sku) ?? { reminders: 0, repurchases: 0 };
+      entry.reminders++;
+      if (dates.get(key(task.customerId, sku))?.some(day => day > start && day <= end)) entry.repurchases++;
+      outcome.set(sku, entry);
+    }
+  }
+  return outcome;
+}
 const median = (values: number[]) => {
   values.sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);

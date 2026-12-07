@@ -618,7 +618,7 @@ export async function getReportData(user?: SessionUser | null, options: {
   const read = async <T>(name: string, enabled: boolean, filter: Record<string, unknown>, projection: Record<string, number>) =>
     enabled ? await db.collection(name).find(filter, { projection: options.summary || options.purchaseReport ? projection : { _id: 0 } }).toArray() as unknown as T[] : [] as T[];
   const [taskData, activityData, orderData, ticketData] = await Promise.all([
-    read<CareTask>(collections.careTasks, sections.has("tasks"), owner, { _id: 0, owner: 1, dueAt: 1, status: 1, customerId: 1, completedAt: 1 }),
+    read<CareTask>(collections.careTasks, sections.has("tasks"), owner, { _id: 0, owner: 1, dueAt: 1, status: 1, customerId: 1, completedAt: 1, skuCareStep: 1, skuCareItems: 1, skuCareClosedByPurchase: 1 }),
     read<CareActivity>(collections.careActivities, sections.has("activities"), restricted ? {
       $or: [{ employee: user!.name }, { customerId: { $in: customerData.map(item => item.id) } }],
     } : {}, { _id: 0, id: 1, customerId: 1, occurredAt: 1, employee: 1, channel: 1, purpose: 1,

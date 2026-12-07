@@ -80,7 +80,10 @@ export interface CareTask {
   recurrenceAnchorDay?: number;
   offsetDays?: number;
   completedAt?: string;
-  source?: "manual" | "order-rule" | "birthday" | "holiday";
+  source?: "manual" | "order-rule" | "birthday" | "holiday" | "sku-cycle";
+  skuCareStep?: string;
+  skuCareClosedByPurchase?: boolean;
+  skuCareItems?: Array<{ sku: string; endsOn: string; orderId: string }>;
   scheduleCustomized?: boolean;
 }
 

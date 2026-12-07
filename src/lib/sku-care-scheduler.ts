@@ -1,0 +1,92 @@
+import type { AnyBulkWriteOperation, Document } from "mongodb";
+import { createHash } from "node:crypto";
+import { collections } from "./data-store";
+import { stockReportsCollection, summarizeSkuPurchases, type StockReport } from "./customer-sku-preview";
+import { openHealthHolds } from "./health-care-hold";
+import { getDatabase } from "./mongodb";
+import { reportDay } from "./report-filters";
+import { groupSkuReminderPreview, previewSkuCare, skuCareSettingsId, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
+import type { Customer, SalesOrder } from "./types";
+
+const source = "sku-cycle";
+const obsoleteReason = "Chu kỳ sản phẩm đã thay đổi";
+
+export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<string, Customer>, now: Date) {
+  const db = await getDatabase();
+  const tasks = db.collection(collections.careTasks);
+  const today = reportDay(now.toISOString());
+  const [configs, settings, existing] = await Promise.all([
+    db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
+    db.collection(collections.settings).findOne({ id: skuCareSettingsId }),
+    tasks.find({ source }, { projection: { id: 1, status: 1, customerId: 1, dueAt: 1, scheduleCustomized: 1, skuCareItems: 1 } }).toArray(),
+  ]);
+  const configured = new Map(configs.map(row => [row._id, row]));
+  const existingById = new Map(existing.map(task => [task.id, task]));
+  const ordersByCustomer = new Map<string, SalesOrder[]>();
+  for (const order of orders) {
+    const list = ordersByCustomer.get(order.customerId) ?? [];
+    list.push(order);
+    ordersByCustomer.set(order.customerId, list);
+  }
+  const ids = [...ordersByCustomer.keys()];
+  const [holds, reports] = await Promise.all([
+    openHealthHolds(ids),
+    db.collection<StockReport>(stockReportsCollection).find({ customerId: { $in: ids } }).sort({ recordedAt: 1, _id: 1 }).toArray(),
+  ]);
+  const stock = new Map(reports.map(row => [JSON.stringify([row.customerId, row.sku]), row]));
+  const desired = new Set<string>();
+  const latestByCustomer = new Map<string, Map<string, string>>();
+  const updates: AnyBulkWriteOperation<Document>[] = [];
+  for (const [customerId, purchases] of ordersByCustomer) {
+    const customer = customers.get(customerId);
+    if (!customer || customer.doNotContact || customer.carePausedReason) continue;
+    const pending: Array<{ sku: string; name: string; endsOn: string; orderId: string; remindOn: string; channel: string; purpose: string }> = [];
+    const skuPurchases = summarizeSkuPurchases(purchases, configured);
+    latestByCustomer.set(customerId, new Map(skuPurchases.map(([sku, row]) => [sku, row.lastOrderId])));
+    for (const [sku, row] of skuPurchases) {
+      if (holds.has(JSON.stringify([customerId, sku]))) continue;
+      const config = configured.get(sku);
+      if (!config || config.daysPerBox <= 0) continue;
+      const cycle = skuUsageCycle(row.purchases, stock.get(JSON.stringify([customerId, sku])));
+      if (!cycle) continue;
+      const steps = previewSkuCare({ lastOrder: row.last, deliveredOn: row.deliveredOn, endsOn: cycle.endsOn,
+        longTerm: config.category === "Liệu trình dài hạn", followUpDays: config.followUpDays }, settings?.steps, settings?.holidays);
+      for (const step of steps) {
+        const item = { sku, name: row.name, endsOn: cycle.endsOn, orderId: row.lastOrderId, remindOn: step.day, channel: step.channel, purpose: step.purpose };
+        if (step.step === "B3") pending.push(item);
+        else if (step.step !== "B1") plan(step.step, [item]);
+      }
+    }
+    const bySku = new Map(pending.map(item => [item.sku, item]));
+    for (const group of groupSkuReminderPreview(pending)) plan("B3", group.skus.map(sku => bySku.get(sku)!));
+
+    function plan(step: string, items: typeof pending) {
+      const lead = [...items].sort((a, b) => a.remindOn.localeCompare(b.remindOn))[0];
+      const id = `SKU-${createHash("sha256").update(JSON.stringify([customerId, step, items.map(item => [item.sku, item.orderId]).sort()])).digest("hex").slice(0, 32)}`;
+      const previous = existingById.get(id);
+      desired.add(id);
+      if (previous?.status === "done" || previous?.scheduleCustomized || (!previous && lead.remindOn < today)) return;
+      const dueAt = new Date(`${lead.remindOn}T09:00:00+07:00`).toISOString();
+      if (customer!.careResumedAt && dueAt < customer!.careResumedAt) return;
+      const values = { customerId, customer: customer!.name, phone: customer!.phone, owner: customer!.owner || "Chưa phân công", source, dueAt,
+        channel: lead.channel, purpose: lead.purpose, skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
+        orderId: lead.orderId, skuCareItems: items.map(({ sku, endsOn, orderId }) => ({ sku, endsOn, orderId })) };
+      if (!previous) updates.push({ updateOne: { filter: { id }, update: { $setOnInsert: { id, ...values, status: "due", createdAt: now.toISOString() } }, upsert: true } });
+      else updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }] },
+        update: { $set: { ...values, status: dueAt < now.toISOString() ? "overdue" : "due" }, $unset: { pauseReason: "", skuCareClosedByPurchase: "" } } } });
+    }
+  }
+  for (const task of existing) {
+    if (desired.has(task.id) || task.scheduleCustomized || !["due", "overdue"].includes(task.status)) continue;
+    const latest = latestByCustomer.get(task.customerId);
+    const closedByPurchase = Boolean(latest && task.skuCareItems?.some(({ sku, orderId }: { sku: string; orderId: string }) =>
+      latest.has(sku) && latest.get(sku) !== orderId && ordersByCustomer.get(task.customerId)?.some(order => order.id === orderId)));
+    updates.push({ updateOne: { filter: { id: task.id, status: { $in: ["due", "overdue"] }, scheduleCustomized: { $ne: true } },
+      update: { $set: { status: "paused", pauseReason: obsoleteReason, skuCareClosedByPurchase: closedByPurchase, updatedAt: now.toISOString() } } } });
+  }
+  let created = 0;
+  for (let offset = 0; offset < updates.length; offset += 500) {
+    created += (await tasks.bulkWrite(updates.slice(offset, offset + 500), { ordered: false })).upsertedCount;
+  }
+  return created;
+}
