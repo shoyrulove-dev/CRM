@@ -62,7 +62,9 @@ test('SKU cycle covers replenishment, bundles, returns, correction and delivery 
   assert.equal(skuUsageCycle([{ ...first, deliveredOn: undefined }]).remindOn, '2026-12-24');
 });
 test('SKU care preview shows conditional steps and moves Sundays back to Saturday', () => {
-  const { previewSkuCare } = load('sku-usage-cycle', { './month-range': load('month-range') });
+  const { previewSkuCare, skuAfterDeliveryDay } = load('sku-usage-cycle', { './month-range': load('month-range') });
+  assert.equal(skuAfterDeliveryDay('2026-12-07', undefined, 3, new Set()), '2026-12-12');
+  assert.equal(skuAfterDeliveryDay('2026-12-07', '2026-12-10', 3, new Set(['2026-12-12'])), '2026-12-11');
   const input = { lastOrder: '2026-11-02', endsOn: '2026-11-29', firstPurchase: true, longTerm: true };
   const steps = previewSkuCare(input);
   assert.equal(steps.map(row => row.step).join(','), 'B1,B2,B3,B4,B5');

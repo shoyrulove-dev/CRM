@@ -34,6 +34,16 @@ export const skuCareDefaults = [
 ];
 export const skuCareSettingsId = "sku_care_steps";
 
+export function skuCareWorkday(day: string, holidays: Set<string>) {
+  while (new Date(day).getUTCDay() === 0 || holidays.has(day)) day = addDays(day, -1);
+  return day;
+}
+
+export function skuAfterDeliveryDay(orderedOn: string, deliveredOn: string | undefined, offset: number, holidays: Set<string>) {
+  const delivery = validDay(deliveredOn ?? "") || addDays(orderedOn, 3);
+  return skuCareWorkday(addDays(delivery, offset), holidays);
+}
+
 export function groupSkuReminderPreview(rows: { sku: string; endsOn: string; remindOn: string }[]) {
   const groups: { firstEnd: string; day: string; skus: string[] }[] = [];
   for (const row of [...rows].sort((a, b) => a.endsOn.localeCompare(b.endsOn) || a.sku.localeCompare(b.sku))) {
@@ -49,15 +59,11 @@ export function groupSkuReminderPreview(rows: { sku: string; endsOn: string; rem
 }
 
 export function previewSkuCare(input: { lastOrder: string; deliveredOn?: string; endsOn: string; longTerm: boolean; followUpDays?: number }, steps = skuCareDefaults, holidays: string[] = []) {
-  const delivery = validDay(input.deliveredOn ?? "") || addDays(input.lastOrder, 3);
   const daysOff = new Set(holidays);
-  const businessDay = (day: string) => {
-    while (new Date(day).getUTCDay() === 0 || daysOff.has(day)) day = addDays(day, -1);
-    return day;
-  };
   return steps.filter(step => step.step !== "B2" || input.longTerm)
-    .map(step => ({ ...step, day: businessDay(addDays(step.step === "B1" || step.step === "B2" ? delivery : input.endsOn,
-      step.step === "B2" ? input.followUpDays ?? step.offset : step.offset)) }));
+    .map(step => ({ ...step, day: step.step === "B1" || step.step === "B2"
+      ? skuAfterDeliveryDay(input.lastOrder, input.deliveredOn, step.step === "B2" ? input.followUpDays ?? step.offset : step.offset, daysOff)
+      : skuCareWorkday(addDays(input.endsOn, step.offset), daysOff) }));
 }
 
 /** Computes one customer's cycle for one SKU. Combo lines must already be expanded. */

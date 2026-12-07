@@ -6,6 +6,7 @@ import { runCarePrograms } from "./care-programs";
 import { defaultCareAutomation } from "./care-automation-defaults";
 import { reconcileSkuCare } from "./sku-care-scheduler";
 import { groupDailyOrderCare } from "./care-daily-group";
+import { skuAfterDeliveryDay, skuCareDefaults, skuCareSettingsId } from "./sku-usage-cycle";
 
 
 const fixedHolidays = [
@@ -90,9 +91,17 @@ export async function runScheduler() {
     holidayCreated = 0;
   try {
     await runCarePrograms();
-    const savedAutomation = await db.collection(collections.settings).findOne({ id: "care_automation" });
+    const settings = db.collection(collections.settings);
+    const [savedAutomation, skuCareSettings] = await Promise.all([
+      settings.findOne({ id: "care_automation" }), settings.findOne({ id: skuCareSettingsId }),
+    ]);
     const automation = { ...defaultCareAutomation, ...savedAutomation };
     const activeRules = automation.orders ? automation.orderRules as Array<{ offset: number; purpose: string; channel: string }> : [];
+    const b1 = (skuCareSettings?.steps as typeof skuCareDefaults | undefined)?.find(step => step.step === "B1") ?? skuCareDefaults[0];
+    const b1Holidays = new Set<string>(skuCareSettings?.holidays ?? []);
+    const isLegacyFollowUp = (rule: typeof activeRules[number]) => rule.offset === 7 && /khảo sát|hỏi thăm/i.test(rule.purpose);
+    const legacyFollowUp = activeRules.find(isLegacyFollowUp);
+    const newOrderRules = automation.orders && !legacyFollowUp ? [...activeRules, b1] : activeRules;
     // All customers share the same calendar dates; construct them once per run.
     const localYear = Number(new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Asia/Bangkok" }).format(now));
     const sharedHolidays = fixedHolidays.flatMap((holiday) => upcomingDates(holiday.month, holiday.day, now).map((due) => ({ due, purpose: holiday.purpose as string, key: `${holiday.month}-${holiday.day}` })));
@@ -112,7 +121,7 @@ export async function runScheduler() {
       .toArray()) as unknown as Customer[];
     const customerMap = new Map(customers.map((customer) => [customer.id, customer]));
     const customizedTasks = new Set((await db.collection(collections.careTasks)
-      .find({ scheduleCustomized: true }, { projection: { id: 1 } }).toArray()).map((task) => task.id));
+      .find({ $or: [{ scheduleCustomized: true }, { skuCareStep: "B1", status: "done" }] }, { projection: { id: 1 } }).toArray()).map((task) => task.id));
     const orderOperations: AnyBulkWriteOperation<Document>[] = [];
     const birthdayOperations: AnyBulkWriteOperation<Document>[] = [];
     const holidayOperations: AnyBulkWriteOperation<Document>[] = [];
@@ -133,13 +142,19 @@ export async function runScheduler() {
       for (const sku of skus) if (sku) seen.add(sku);
       previouslyBought.set(order.customerId, seen);
       if (order.orderDate < recentOrderDate) continue;
-      for (const rule of activeRules) {
-        const due = new Date(`${order.orderDate}T09:00:00+07:00`);
-        due.setUTCDate(due.getUTCDate() + rule.offset);
+      const newFollowUp = order.orderDate >= "2026-12-07";
+      for (const rule of newFollowUp ? newOrderRules : activeRules) {
+        const useB1 = newFollowUp && (rule === legacyFollowUp || rule === b1);
+        const due = useB1
+          ? new Date(`${skuAfterDeliveryDay(order.orderDate, order.deliveredOn, b1.offset, b1Holidays)}T09:00:00+07:00`)
+          : new Date(`${order.orderDate}T09:00:00+07:00`);
+        if (!useB1) due.setUTCDate(due.getUTCDate() + rule.offset);
         if (automation.activeFrom && due.toISOString() < automation.activeFrom) continue;
         if (customer.careResumedAt && due.toISOString() < customer.careResumedAt) continue;
         const id = `AUTO-${order.id}-${rule.offset}-${rule.purpose.slice(0, 8).replace(/\s/g, "")}`;
         if (customizedTasks.has(id)) continue;
+        if (useB1) orderOperations.push({ updateOne: { filter: { id, status: "paused", pauseReason: "Đơn không còn đủ điều kiện chăm sóc" },
+          update: { $set: { status: "due" }, $unset: { pauseReason: "" } } } });
         if (repeatSameSku && rule.offset === 7 && /khảo sát|hỏi thăm/i.test(rule.purpose)) {
           // The new policy applies to purchases from December 7 onward.
           const pauseReason = "Khách mua lại cùng SKU";
@@ -159,10 +174,11 @@ export async function runScheduler() {
               customerId: order.customerId,
               customer: customer.name,
               phone: customer.phone,
-              purpose: rule.purpose,
+              purpose: useB1 ? b1.purpose : rule.purpose,
               owner: order.owner || customer.owner,
               dueAt: due.toISOString(),
-              channel: rule.channel,
+              channel: useB1 ? b1.channel : rule.channel,
+              ...(useB1 ? { skuCareStep: "B1" } : {}),
               orderId: order.id,
               updatedAt: now.toISOString(),
             },
@@ -259,6 +275,9 @@ export async function runScheduler() {
       runBulk(holidayOperations),
     ]);
     const skuCareCreated = automation.orders ? await reconcileSkuCare(salesOrders, customerMap, now) : 0;
+    await db.collection(collections.careTasks).updateMany({ skuCareStep: "B1", source: "order-rule", scheduleCustomized: { $ne: true },
+      orderId: { $nin: salesOrders.map(order => order.id) }, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },
+      { $set: { status: "paused", pauseReason: "Đơn không còn đủ điều kiện chăm sóc" }, $unset: { groupedInto: "", groupedPurposes: "" } });
     await groupDailyOrderCare(db);
     created += birthdayCreated + holidayCreated + skuCareCreated;
     const overdueResult = await db

@@ -18,7 +18,7 @@ import { MonthFilter } from "@/components/month-filter";
 import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CareProgramManager } from "@/components/care-program-manager";
 import { recurrenceOptions } from "@/lib/care-recurrence";
-import { previewCareCleanup } from "@/lib/care-cleanup-preview";
+import { listCareReactivation, previewCareCleanup } from "@/lib/care-cleanup-preview";
 import { CareCleanupApproval } from "@/components/care-cleanup-approval";
 import { healthHoldMessage, isHealthHeld, openHealthHolds, repurchaseSku } from "@/lib/health-care-hold";
 import "../care-import.css";
@@ -55,6 +55,7 @@ export default async function CarePage({
     cleanupOwner?: string;
     cleanupSegment?: string;
     cleanupPage?: string;
+    reactivationPage?: string;
   }>;
 }) {
   const params = await searchParams,
@@ -92,6 +93,8 @@ export default async function CarePage({
     ? await previewCareCleanup({ owner: params.cleanupOwner, segment: params.cleanupSegment }) : null;
   const cleanupApproval = cleanup ? await (await getDatabase()).collection(collections.settings)
     .findOne({ id: `care_cleanup_${cleanup.revision}` }, { projection: { approvedBy: 1 } }) : null;
+  const reactivation = canPreviewCleanup && params.reactivationPage ? await listCareReactivation(
+    Math.min(100000, Math.max(1, Math.floor(Number(params.reactivationPage)) || 1)), 25) : null;
   const cleanupSize = 25;
   const cleanupPage = Math.min(Math.max(1, Math.ceil((cleanup?.changes.length ?? 0) / cleanupSize)),
     Math.max(1, Math.floor(Number(params.cleanupPage) || 1)));
@@ -150,6 +153,21 @@ export default async function CarePage({
           <div className="panel-head"><p>Số liệu xem trước đến {cleanup.today}. Các lịch hiện tại chưa thay đổi.</p></div>
           <CareCleanupApproval revision={cleanup.revision} owner={params.cleanupOwner || ""} segment={params.cleanupSegment || ""}
             approvedBy={cleanupApproval?.approvedBy} canApply={canApplyCareCleanup(user)} changeCount={cleanup.counts.archive + cleanup.counts.reschedule} />
+        </>}
+      </section>}
+      {canPreviewCleanup && <section id="care-reactivation" className="panel list-panel">
+        <div className="panel-head"><h2>Khách cần tái kích hoạt</h2>
+          {!reactivation && <Link className="secondary-button" href="/care?reactivationPage=1#care-reactivation">Xem danh sách</Link>}
+        </div>
+        {reactivation && <>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Khách hàng</th><th>Số điện thoại</th><th>Phụ trách</th><th>Ngày lưu trữ lịch</th></tr></thead>
+            <tbody>{reactivation.rows.map(row => <tr key={row._id}>
+              <td><Link href={`/customers/${encodeURIComponent(row._id)}`}>{row.name}</Link></td>
+              <td>{row.phone || "—"}</td><td>{row.owner || "Chưa phân công"}</td><td>{row.archivedAt.slice(0, 10).split("-").reverse().join("/")}</td>
+            </tr>)}{!reactivation.total && <tr><td colSpan={4}>Chưa có khách cần tái kích hoạt từ lịch đã lưu trữ.</td></tr>}</tbody>
+          </table></div>
+          <Pagination page={reactivation.page} size={25} total={reactivation.total} pathname="/care" params={{}} pageKey="reactivationPage" anchor="#care-reactivation" />
         </>}
       </section>}
       <section className="calendar-summary">
