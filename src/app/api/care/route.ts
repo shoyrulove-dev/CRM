@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { careOccasions } from "@/lib/care-occasion";
+import { orderCareLimit } from "@/lib/customer-sku-preview";
+import { reportDay } from "@/lib/report-filters";
+import type { SalesOrder } from "@/lib/types";
 import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
 import { collections, listCareTasks } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
@@ -55,7 +58,7 @@ export async function POST(request: NextRequest) {
       { status: 403 },
     );
   const relatedOrder = body.orderId
-    ? await db.collection(collections.orders).findOne({ id: body.orderId, customerId: customer.id })
+    ? await db.collection<SalesOrder>(collections.orders).findOne({ id: body.orderId, customerId: customer.id })
     : null;
   if (body.orderId && !relatedOrder)
     return NextResponse.json({ error: "Đơn hàng không thuộc khách hàng đã chọn." }, { status: 400 });
@@ -76,6 +79,10 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   dueAt = new Date(dueAt).toISOString();
+  const occasion = careOccasions.find(value => value === body.occasion);
+  const scheduleLimit = relatedOrder && !occasion ? await orderCareLimit(relatedOrder, relatedProduct?.sku) : undefined;
+  if (scheduleLimit && reportDay(dueAt) > scheduleLimit)
+    return NextResponse.json({ error: "Ngày hẹn không được vượt quá 180 ngày sau khi hết liệu trình." }, { status: 400 });
   const owner =
     canSeeAll(user)
       ? cleanText(body.owner || user!.name, 120)
@@ -110,7 +117,8 @@ export async function POST(request: NextRequest) {
     productName: relatedProduct?.name || "",
     status: "due",
     source: "manual",
-    ...(careOccasions.find(occasion => occasion === body.occasion) ? { occasion: body.occasion } : {}),
+    ...(occasion ? { occasion } : {}),
+    ...(scheduleLimit ? { scheduleLimit } : {}),
     createdAt: new Date().toISOString(),
   };
   if (customer.carePausedReason)

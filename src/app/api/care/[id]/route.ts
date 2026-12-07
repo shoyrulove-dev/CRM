@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { collections } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
-import type { CareTask } from "@/lib/types";
+import type { CareTask, SalesOrder } from "@/lib/types";
+import { orderCareLimit } from "@/lib/customer-sku-preview";
 import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { hasBrokenText, oneOf, validDate } from "@/lib/validation";
@@ -60,7 +61,10 @@ export async function PATCH(
   const task = await db.collection<CareTask>(collections.careTasks).findOne(scope);
   if (!task) return NextResponse.json({ error: "Không tìm thấy nhiệm vụ." }, { status: 404 });
   const endsOn = task.skuCareItems?.map(item => item.endsOn).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort()[0];
-  const limit = task.scheduleLimit || (endsOn ? treatmentScheduleLimit(endsOn) : undefined);
+  const order = !task.scheduleLimit && !endsOn && task.orderId && !isCareOccasion(task) && (update.dueAt || task.recurrence && task.recurrence !== "none")
+    ? await db.collection<SalesOrder>(collections.orders).findOne({ id: task.orderId, customerId: task.customerId })
+    : null;
+  const limit = task.scheduleLimit || (endsOn ? treatmentScheduleLimit(endsOn) : order ? await orderCareLimit(order, task.productSku) : undefined);
   if (update.dueAt && limit && reportDay(String(update.dueAt)) > limit)
     return NextResponse.json({ error: "Ngày hẹn không được vượt quá 180 ngày sau khi hết liệu trình." }, { status: 400 });
   if (task.customerId && update.channel === "Gọi điện" && await db.collection(collections.customers).findOne({ id: task.customerId, careCallSuppressed: true }))
@@ -79,7 +83,7 @@ export async function PATCH(
       const end = new Date(start.getTime() + 86400000);
       const activity = !completionNote && task.customerId && await db.collection(collections.careActivities).findOne({
         customerId: task.customerId, employee: task.owner, channel: { $in: ["Gọi điện", "Zalo", "SMS", "Facebook"] },
-        occurredAt: { $gte: start.toISOString(), $lt: end.toISOString(), $lte: now },
+        $or: [{ occurredAt: reportDay(task.dueAt) }, { occurredAt: { $gte: start.toISOString(), $lt: end.toISOString(), $lte: now } }],
       });
       if (!completionNote && !activity)
         return NextResponse.json({ error: "Nhập ghi chú hoặc ghi nhận cuộc gọi, tin nhắn trong ngày." }, { status: 400 });
@@ -92,6 +96,7 @@ export async function PATCH(
         ...update,
         ...(["dueAt", "purpose", "channel", "owner"].some((field) => field in update) ? { scheduleCustomized: true } : {}),
         updatedAt: now,
+        ...(limit ? { scheduleLimit: limit } : {}),
         ...(update.status === "done" ? { completedAt: now } : {}),
         ...(completionNote ? { completionNote } : {}),
       },

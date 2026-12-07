@@ -3,7 +3,7 @@ import { getDatabase, hasDatabase } from "./mongodb";
 import { reportDay } from "./report-filters";
 import { previewSkuCare, skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import { isHealthHeld, openHealthHolds } from "./health-care-hold";
-import { rescheduleTreatment, treatmentAlert, treatmentPlan, treatmentPlanStart, treatmentStart } from "./sku-treatment-plan";
+import { rescheduleTreatment, treatmentAlert, treatmentPlan, treatmentPlanStart, treatmentScheduleLimit, treatmentStart } from "./sku-treatment-plan";
 import type { SalesOrder } from "./types";
 import type { Filter } from "mongodb";
 
@@ -26,6 +26,17 @@ export function treatmentStockReports(reports: StockReport[]) {
   return stock;
 }
 const purchaseFilter: Filter<SalesOrder> = { status: "Mua hàng", deliveryState: { $nin: ["returned", "not_shipped"] } };
+
+export async function orderCareLimit(order: SalesOrder, productSku?: string) {
+  const configs = await (await getDatabase()).collection<SkuCycleConfig>(skuCycleCollection).find().toArray();
+  const cycles = summarizeSkuPurchases([order], new Map(configs.map(config => [config._id, config])));
+  const selected = productSku && cycles.some(([sku]) => sku === productSku) ? cycles.filter(([sku]) => sku === productSku) : cycles;
+  const end = selected.flatMap(([, row]) => {
+    const cycle = skuUsageCycle(row.purchases);
+    return cycle ? [cycle.endsOn] : [];
+  }).sort()[0] || reportDay(order.orderDate);
+  return end ? treatmentScheduleLimit(end) : undefined;
+}
 
 export async function customerSkuPreview(customerId: string) {
   if (!hasDatabase()) return [];
