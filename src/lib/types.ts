@@ -31,6 +31,7 @@ export interface Customer {
   rfmGroup?: string;
   doNotContact?: boolean;
   carePausedReason?: string;
+  inactivityArchivedAt?: string;
   careCallSuppressed?: boolean;
   careResumedAt?: string;
   acquisitionSource?: import("./customer-acquisition").AcquisitionSource;

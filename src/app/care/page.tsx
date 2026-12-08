@@ -160,16 +160,16 @@ export default async function CarePage({
         </>}
       </section>}
       {canPreviewCleanup && <section id="care-reactivation" className="panel list-panel">
-        <div className="panel-head"><h2>Khách cần tái kích hoạt</h2>
+        <div className="panel-head"><h2>Khách hàng lưu trữ</h2>
           {!reactivation && <Link className="secondary-button" href="/care?reactivationPage=1#care-reactivation">Xem danh sách</Link>}
         </div>
         {reactivation && <>
           <div className="table-wrap"><table>
-            <thead><tr><th>Khách hàng</th><th>Số điện thoại</th><th>Phụ trách</th><th>Ngày lưu trữ lịch</th></tr></thead>
+            <thead><tr><th>Khách hàng</th><th>Số điện thoại</th><th>Phụ trách</th><th>Ngày lưu trữ</th></tr></thead>
             <tbody>{reactivation.rows.map(row => <tr key={row._id}>
               <td><Link href={`/customers/${encodeURIComponent(row._id)}`}>{row.name}</Link></td>
               <td>{row.phone || "—"}</td><td>{row.owner || "Chưa phân công"}</td><td>{row.archivedAt.slice(0, 10).split("-").reverse().join("/")}</td>
-            </tr>)}{!reactivation.total && <tr><td colSpan={4}>Chưa có khách cần tái kích hoạt từ lịch đã lưu trữ.</td></tr>}</tbody>
+            </tr>)}{!reactivation.total && <tr><td colSpan={4}>Chưa có khách hàng trong danh sách lưu trữ.</td></tr>}</tbody>
           </table></div>
           <Pagination page={reactivation.page} size={25} total={reactivation.total} pathname="/care" params={{}} pageKey="reactivationPage" anchor="#care-reactivation" />
         </>}

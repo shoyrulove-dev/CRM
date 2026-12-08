@@ -55,12 +55,14 @@ export default async function Dashboard({ searchParams }: {
   const to = monthFilter ? monthEnd(monthFilter)! : yearFilter ? `${yearFilter}-12-31` : params.to || from;
   const validRange = validDay(from) && validDay(to) && from <= to &&
     (params.period !== "month" || Boolean(monthFilter)) && (params.period !== "year" || Boolean(yearFilter));
-  const showAttribution = Boolean(showWorkload && canOpenReports && params.attribution === "1" && validRange);
+  const actualTo = to > today ? today : to;
+  const hasActualDays = validRange && from <= actualTo;
+  const showAttribution = Boolean(showWorkload && canOpenReports && params.attribution === "1" && hasActualDays);
   const [overview, workloadRows, attribution, sales] = await Promise.all([
-    user ? getDashboardCareOverview(user, validRange ? from : today, validRange ? to : today, employee, channel, canViewCustomers, canViewCare) : null,
-    showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to, employee, channel) : [],
-    showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: employee, customer: "", product: "", unit: "", includeUnattributed: true, careChannel: channel }, user) : null,
-    user && canOpenReports && !user.mustChangePassword && validRange ? getDashboardSales(user, from, to, employee, channel) : null,
+    user ? getDashboardCareOverview(user, validRange ? from : today, validRange ? actualTo : today, employee, channel, canViewCustomers, canViewCare) : null,
+    showWorkload && user && hasActualDays ? getDashboardCareWorkload(user, from, actualTo, employee, channel) : [],
+    showAttribution ? getCustomerReport("sales-attribution", { from, to: actualTo, owner: employee, customer: "", product: "", unit: "", includeUnattributed: true, careChannel: channel }, user) : null,
+    user && canOpenReports && !user.mustChangePassword && hasActualDays ? getDashboardSales(user, from, actualTo, employee, channel) : null,
   ]);
   const employeeOptions = [...new Set([
     ...workloadRows.map(row => row.owner),
@@ -96,7 +98,7 @@ export default async function Dashboard({ searchParams }: {
     ...expandedParams, sort: column, direction: sort === column && !ascending ? "asc" : "desc",
   })}#care-workload`;
   const isToday = from === today && to === today;
-  const dueCount = overview?.due ?? 0;
+  const dueCount = overview?.pending ?? 0;
   const stats = [
     { label: "Tổng khách hàng trong kỳ", value: overview?.customerCount ?? 0,
       note: channel ? "Khách có lịch hoặc lượt chăm theo kênh đã chọn" : "Khách có đơn mua, lịch hoặc lượt chăm trong kỳ", icon: UsersRound, tone: "blue" },
@@ -158,6 +160,7 @@ export default async function Dashboard({ searchParams }: {
         {validRange && <small>Đang lọc <strong>{dateLabel(from)}{from !== to && ` – ${dateLabel(to)}`}</strong></small>}
         {channel && canOpenReports && <small>Doanh số tính theo kênh bán trùng tên. Đối chiếu đơn và lượt chăm sóc dùng kênh của nhật ký.</small>}
       </form>
+      {validRange && to > today && <p role="status">{hasActualDays ? `Số liệu thực tế đến ${dateLabel(actualTo)}.` : "Kỳ đã chọn chưa đến."}</p>}
       {!validRange && <p role="alert">Khoảng ngày không hợp lệ. Đang hiển thị số liệu chăm sóc hôm nay.</p>}
       <section className="stat-grid dashboard-overview-stats">
         {stats.map((s) => {

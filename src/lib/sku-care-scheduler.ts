@@ -52,7 +52,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
   const updates: AnyBulkWriteOperation<Document>[] = [];
   for (const [customerId, purchases] of ordersByCustomer) {
     const customer = customers.get(customerId);
-    if (!customer || customer.doNotContact || customer.carePausedReason) continue;
+    if (!customer || customer.doNotContact || customer.carePausedReason || customer.inactivityArchivedAt) continue;
     const pending: Array<{ sku: string; name: string; endsOn: string; orderId: string; remindOn: string; channel: string; purpose: string; title?: string }> = [];
     const taskUpdates: Array<{ owner: string }> = [];
     const future: Array<{ step: string; items: typeof pending; day: string }> = [];

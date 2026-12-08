@@ -140,6 +140,43 @@ export async function runScheduler() {
     const skuConfigs = await db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray();
     const configsBySku = new Map(skuConfigs.map(config => [config._id, config]));
     const today = reportDay(now.toISOString());
+    const inactivityCutoff = reportDay(new Date(now.getTime() - 180 * 86400000).toISOString());
+    const latestPurchaseDays = new Map<string, string>();
+    for (const order of salesOrders) {
+      const day = reportDay(order.orderDate);
+      if (day && day <= today && day > (latestPurchaseDays.get(order.customerId) ?? "")) {
+        latestPurchaseDays.set(order.customerId, day);
+      }
+    }
+    const archived = new Set<string>();
+    const archiveIds: string[] = [];
+    const reactivateIds: string[] = [];
+    for (const customer of customers) {
+      const lastPurchase = latestPurchaseDays.get(customer.id);
+      if (lastPurchase && lastPurchase >= inactivityCutoff) {
+        if (customer.inactivityArchivedAt) reactivateIds.push(customer.id);
+        delete customer.inactivityArchivedAt;
+      } else if (lastPurchase || customer.inactivityArchivedAt) {
+        if (!customer.inactivityArchivedAt) archiveIds.push(customer.id);
+        customer.inactivityArchivedAt ||= now.toISOString();
+        archived.add(customer.id);
+      }
+    }
+    const customerCollection = db.collection(collections.customers);
+    if (archiveIds.length) await customerCollection.updateMany(
+      { id: { $in: archiveIds }, inactivityArchivedAt: { $exists: false } },
+      { $set: { inactivityArchivedAt: now.toISOString(), nextCare: "", status: "done" } },
+    );
+    if (reactivateIds.length) await customerCollection.updateMany(
+      { id: { $in: reactivateIds } }, { $unset: { inactivityArchivedAt: "" } },
+    );
+    if (archived.size) await db.collection(collections.careTasks).updateMany(
+      { customerId: { $in: [...archived] }, $or: [
+        { status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } },
+      ] },
+      { $set: { status: "paused", archivedAt: now.toISOString(), pauseReason: "Quá 180 ngày chưa mua lại" },
+        $unset: { groupedInto: "", groupedPurposes: "" } },
+    );
     const timedSkus = new Set(skuConfigs.filter(row => row.daysPerBox > 0).map(row => row._id));
     for (const row of skuConfigs) if (row.components?.some(part => timedSkus.has(part.sku))) timedSkus.add(row._id);
     const anonymousCustomerIds = new Set(customers.filter(customer => customer.name?.trim() === "Khách Haravan" && !customer.phone?.trim()).map(customer => customer.id));
@@ -150,7 +187,7 @@ export async function runScheduler() {
     const currentOrders = new Map(salesOrders.map(order => [order.customerId, order]));
     for (const order of salesOrders) {
       const customer = customerMap.get(order.customerId);
-      if (!customer || customer.doNotContact || customer.carePausedReason) continue;
+      if (!customer || customer.doNotContact || customer.carePausedReason || customer.inactivityArchivedAt) continue;
       const seen = previouslyBought.get(order.customerId) ?? new Set<string>();
       const skus = (order.products ?? []).map(line => line.sku?.trim().toUpperCase());
       const repeatSameSku = skus.length > 0 && skus.every(sku => sku && seen.has(sku));
@@ -217,7 +254,7 @@ export async function runScheduler() {
       }
     }
     for (const customer of customers) {
-      if (customer.doNotContact || customer.carePausedReason) continue;
+      if (customer.doNotContact || customer.carePausedReason || customer.inactivityArchivedAt) continue;
       if (automation.birthdays && customer.birthDate) {
         const match = customer.birthDate.match(/^(?:\d{4})-(\d{2})-(\d{2})$/);
         if (match)

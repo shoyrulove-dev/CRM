@@ -36,6 +36,11 @@ export async function listCareReactivation(page: number, size: number, now = new
     rows: ReactivationRow[];
   }>([
     { $match: { status: "paused", archivedAt: { $type: "string" }, cleanupRevision: { $exists: true }, customerId: { $type: "string" } } },
+    { $project: { customerId: 1, archivedAt: 1 } },
+    { $unionWith: { coll: collections.customers, pipeline: [
+      { $match: { inactivityArchivedAt: { $type: "string" } } },
+      { $project: { customerId: "$id", archivedAt: "$inactivityArchivedAt" } },
+    ] } },
     { $group: { _id: "$customerId", archivedAt: { $max: "$archivedAt" } } },
     { $lookup: { from: collections.customers, localField: "_id", foreignField: "id", as: "customer" } },
     { $unwind: "$customer" },

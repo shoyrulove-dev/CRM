@@ -662,37 +662,39 @@ export async function getDashboardCareOverview(user: SessionUser, from: string, 
   const scope = { ...(owner ? { owner } : {}), ...(channel ? { channel } : {}) };
   const match = (day: string) => day >= from && day <= to;
   const db = hasDatabase() ? await getDatabase() : null;
+  const hasDays = from <= to;
   const inRange = (field: string) => [
     { [field]: { $regex: /^\d{4}-\d{2}-\d{2}$/, $gte: from, $lte: to } },
     { [field]: { $regex: /T/, $gte: dayBounds(from)!.$gte, $lte: dayBounds(to)!.$lte } },
   ];
   const [periodOrders, staff, careTasks, logs] = await Promise.all([
-    !showCustomers || channel ? [] : db ? db.collection<SalesOrder>(collections.orders).find({
+    !hasDays || !showCustomers || channel ? [] : db ? db.collection<SalesOrder>(collections.orders).find({
       $and: [
         { $or: [...inRange("orderDate"), ...inRange("reportAdjustment.date")] },
         ...(owner ? [{ $or: [{ owner }, { "reportAdjustment.owner": owner }] }] : []),
       ],
     }, { projection: { _id: 0, customerId: 1, orderDate: 1, status: 1, owner: 1, channel: 1, deliveryState: 1, reportAdjustment: 1 } }).toArray() : orders,
     db && ["admin", "super_admin"].includes(user.role) ? db.collection(collections.users).distinct<string>("name", { active: true, archivedAt: { $exists: false } }) : [],
-    !showCare ? [] : db ? db.collection<CareTask>(collections.careTasks).find({
+    !hasDays || !showCare ? [] : db ? db.collection<CareTask>(collections.careTasks).find({
       ...scope, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] },
-      dueAt: { $lte: dayBounds(to > today ? to : today)!.$lte },
+      $or: inRange("dueAt"),
     }, { projection: { _id: 0, customerId: 1, dueAt: 1, status: 1, source: 1, occasion: 1 } }).toArray()
       : tasks.filter(row => (!owner || row.owner === owner) && (!channel || row.channel === channel)),
-    !showCare ? [] : db ? db.collection<CareActivity>(collections.careActivities).find({
+    !hasDays || !showCare ? [] : db ? db.collection<CareActivity>(collections.careActivities).find({
       ...(owner ? { employee: owner } : {}), ...(channel ? { channel } : {}),
       $or: [{ occurredAt: { $regex: /^\d{4}-\d{2}-\d{2}$/, $gte: from, $lte: to } },
         { occurredAt: { $gte: dayBounds(from)!.$gte, $lte: dayBounds(to)!.$lte } }],
     }, { projection: { _id: 0, customerId: 1, occurredAt: 1, contactStatus: 1, result: 1, adverseReaction: 1 } }).toArray()
       : activities.filter(row => (!owner || row.employee === owner) && (!channel || row.channel === channel)),
   ]);
-  const dueToday = new Set<string>(), due = new Set<string>(), late = new Set<string>(), scheduled = new Set<string>();
+  const dueToday = new Set<string>(), due = new Set<string>(), pending = new Set<string>(), late = new Set<string>(), scheduled = new Set<string>();
   for (const task of careTasks) {
     if (!task.customerId) continue;
     const day = reportDay(task.dueAt);
     if (!day) continue;
     if (match(day)) scheduled.add(task.customerId);
     if (!pendingCareStatuses.includes(task.status)) continue;
+    if (match(day)) pending.add(task.customerId);
     if (day === today) dueToday.add(task.customerId);
     if (day >= today && match(day)) due.add(task.customerId);
     if (day < today && match(day) && !task.occasion && task.source !== "birthday" && task.source !== "holiday") late.add(task.customerId);
@@ -713,7 +715,7 @@ export async function getDashboardCareOverview(user: SessionUser, from: string, 
     const order = effectiveReportOrder(source);
     if (order.status === "Mua hàng" && (!owner || order.owner === owner) && match(reportDay(order.orderDate))) customersInPeriod.add(order.customerId);
   }
-  return { customerCount: showCustomers ? customersInPeriod.size : 0, staff: staff.filter(Boolean).sort((a, b) => a.localeCompare(b, "vi")), todayCount: dueToday.size, due: due.size, late: late.size,
+  return { customerCount: showCustomers ? customersInPeriod.size : 0, staff: staff.filter(Boolean).sort((a, b) => a.localeCompare(b, "vi")), todayCount: dueToday.size, pending: pending.size, due: due.size, late: late.size,
     cared: cared.size, contacted: contacted.size, result: result.size, unreachable: unreachable.size, adverse: adverse.size,
     scheduled: scheduled.size, caredScheduled: [...cared].filter(id => scheduled.has(id)).length };
 }
@@ -924,7 +926,8 @@ export async function reconcileCustomers() {
       .sort((a, b) => Date.parse(b) - Date.parse(a))[0] || "";
     const upcomingTask = pendingTasks.find((task) => task.dueAt >= now);
     let nextCare = upcomingTask?.dueAt || pendingTasks.at(-1)?.dueAt || "";
-    if (!nextCare && lastCare) {
+    if (customer.inactivityArchivedAt) nextCare = "";
+    if (!nextCare && lastCare && !customer.inactivityArchivedAt) {
       const next = new Date(lastCare);
       next.setDate(next.getDate() + 30);
       nextCare = next.toISOString();
