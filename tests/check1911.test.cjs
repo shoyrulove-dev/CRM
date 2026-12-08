@@ -19,7 +19,10 @@ test('customer day ranges include both endpoints and preserve legacy month links
   assert.equal(range('2026-02-30', undefined).from, undefined);
   const now = new Date('2026-12-07T18:00:00Z');
   assert.equal(range('2026-12-01', '2026-12-08', undefined, now).future, false);
-  assert.equal(range('2026-12-01', '2026-12-31', undefined, now).future, true);
+  const mixed = range('2026-12-01', '2026-12-31', undefined, now);
+  assert.equal(mixed.future, false);
+  assert.equal(mixed.to, '2026-12-08');
+  assert.equal(mixed.truncated, true);
   assert.equal(range('2026-12-09', undefined, undefined, now).future, true);
 });
 test('calendar recurrence clamps month end and restores original day; weekly quarterly yearly custom', () => {

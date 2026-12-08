@@ -22,7 +22,8 @@ export function customerDateRange(from?: string, to?: string, date?: string, now
   const end = exact || validDay(to) || monthEnd(to);
   const invalid = Boolean((date && !exact) || (!exact && ((from && !start) || (to && !end))) || (start && end && start > end));
   const today = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
-  return { from: start, to: end, invalid, future: Boolean((end && end > today) || (start && start > today)) };
+  const truncated = Boolean(end && end > today);
+  return { from: start, to: truncated ? today : end, invalid, future: Boolean(start && start > today), truncated, requestedTo: end };
 }
 export function monthBounds(from?: string, to?: string) {
   const start = monthStart(from), end = monthEnd(to);

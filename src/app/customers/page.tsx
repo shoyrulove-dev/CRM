@@ -149,7 +149,7 @@ export default async function CustomersPage({
             ))}
           </select>
           <label className="month-filter">Đơn gần nhất từ ngày<input className="ghost-select" type="date" name="from" defaultValue={fromDate} aria-label="Từ ngày" /></label>
-          <label className="month-filter">Đến ngày<input className="ghost-select" type="date" name="to" defaultValue={toDate} aria-label="Đến ngày" /></label>
+          <label className="month-filter">Đến ngày<input className="ghost-select" type="date" name="to" defaultValue={range.requestedTo} aria-label="Đến ngày" /></label>
           <select className="ghost-select" name="sort" defaultValue={params.sort || "name"} aria-label="Sắp xếp khách hàng"><option value="name">Tên A–Z</option><option value="newest">Mua gần nhất</option><option value="oldest">Lâu chưa mua</option></select>
           <select
             className="ghost-select"
@@ -181,7 +181,8 @@ export default async function CustomersPage({
           )}
         </form>
         {range.invalid && <p className="form-error" role="alert">Chọn khoảng ngày hợp lệ. Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.</p>}
-        {!range.invalid && range.future && <p role="status">Khoảng ngày có ngày trong tương lai. Chọn đến hôm nay để xem số liệu đã phát sinh.</p>}
+        {!range.invalid && range.future && <p role="status">Khoảng lọc chưa tới, chưa có số liệu phát sinh.</p>}
+        {!range.invalid && !range.future && range.truncated && <p role="status">Số liệu thực tế tính đến {toDate?.split("-").reverse().join("/")}.</p>}
         <div className="filter-chips">
           <Link
             className={`chip ${!params.status ? "active" : ""}`}
