@@ -97,7 +97,8 @@ export default async function Dashboard({ searchParams }: {
   })}#care-workload`;
   const todayCount = overview?.todayCount ?? 0;
   const stats = [
-    { label: "Tổng khách hàng", value: overview?.customerCount ?? 0, note: "Hồ sơ trong phạm vi phụ trách", icon: UsersRound, tone: "blue" },
+    { label: "Tổng khách hàng trong kỳ", value: overview?.customerCount ?? 0,
+      note: channel ? "Khách có lịch hoặc lượt chăm theo kênh đã chọn" : "Khách có đơn mua, lịch hoặc lượt chăm trong kỳ", icon: UsersRound, tone: "blue" },
     { label: "Tổng khách cần chăm hôm nay", value: todayCount, note: "Khách còn lịch cần xử lý hôm nay", icon: CalendarCheck2, tone: "orange" },
   ];
   const metrics = overview ? [

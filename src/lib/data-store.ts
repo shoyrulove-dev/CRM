@@ -13,6 +13,7 @@ import { monthStart, monthEnd, monthBounds, dayBounds } from "./month-range";
 import { escapeSearch } from "./query-utils";
 import { reportDay } from "./report-filters";
 import { pendingCareStatuses, rollingCareQueue } from "./care-queue";
+import { effectiveReportOrder, reportSalesEligible } from "./order-report-adjustment";
 
 export function customerPhoneKey(value: string) {
   if (!/^[+\d\s().-]+$/.test(value)) return "";
@@ -659,9 +660,17 @@ export async function getDashboardCareOverview(user: SessionUser, from: string, 
   const scope = { ...(owner ? { owner } : {}), ...(channel ? { channel } : {}) };
   const match = (day: string) => day >= from && day <= to;
   const db = hasDatabase() ? await getDatabase() : null;
-  const [customerCount, staff, careTasks, logs] = await Promise.all([
-    !showCustomers ? 0 : db ? db.collection(collections.customers).countDocuments(owner ? { owner } : {})
-      : customers.filter(row => !owner || row.owner === owner).length,
+  const inRange = (field: string) => [
+    { [field]: { $regex: /^\d{4}-\d{2}-\d{2}$/, $gte: from, $lte: to } },
+    { [field]: { $regex: /T/, $gte: dayBounds(from)!.$gte, $lte: dayBounds(to)!.$lte } },
+  ];
+  const [periodOrders, staff, careTasks, logs] = await Promise.all([
+    !showCustomers || channel ? [] : db ? db.collection<SalesOrder>(collections.orders).find({
+      $and: [
+        { $or: [...inRange("orderDate"), ...inRange("reportAdjustment.date")] },
+        ...(owner ? [{ $or: [{ owner }, { "reportAdjustment.owner": owner }] }] : []),
+      ],
+    }, { projection: { _id: 0, customerId: 1, orderDate: 1, status: 1, owner: 1, channel: 1, deliveryState: 1, reportAdjustment: 1 } }).toArray() : orders,
     db && ["admin", "super_admin"].includes(user.role) ? db.collection(collections.users).distinct<string>("name", { active: true, archivedAt: { $exists: false } }) : [],
     !showCare ? [] : db ? db.collection<CareTask>(collections.careTasks).find({
       ...scope, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] },
@@ -696,7 +705,13 @@ export async function getDashboardCareOverview(user: SessionUser, from: string, 
     if (activity.result === "Không liên lạc được" || ["Không nghe máy", "Không phản hồi tin nhắn", "Thuê bao / Sai số"].includes(activity.contactStatus)) unreachable.add(id);
     if (activity.adverseReaction) adverse.add(id);
   }
-  return { customerCount, staff: staff.filter(Boolean).sort((a, b) => a.localeCompare(b, "vi")), todayCount: dueToday.size, due: due.size, late: late.size,
+  const customersInPeriod = new Set([...scheduled, ...cared]);
+  for (const source of periodOrders) {
+    if (!source.customerId || !reportSalesEligible(source)) continue;
+    const order = effectiveReportOrder(source);
+    if (order.status === "Mua hàng" && (!owner || order.owner === owner) && match(reportDay(order.orderDate))) customersInPeriod.add(order.customerId);
+  }
+  return { customerCount: showCustomers ? customersInPeriod.size : 0, staff: staff.filter(Boolean).sort((a, b) => a.localeCompare(b, "vi")), todayCount: dueToday.size, due: due.size, late: late.size,
     cared: cared.size, contacted: contacted.size, result: result.size, unreachable: unreachable.size, adverse: adverse.size,
     scheduled: scheduled.size, caredScheduled: [...cared].filter(id => scheduled.has(id)).length };
 }
