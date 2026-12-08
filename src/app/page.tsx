@@ -235,10 +235,10 @@ export default async function Dashboard({ searchParams }: {
               {canOpenReports && <Link className="secondary-button" href={`/reports/customer-insights?${new URLSearchParams({ view: "sales-attribution", from, to })}`}>Xem thời gian từ chăm sóc đến mua</Link>}
             </div>
             <div className="table-wrap"><table>
-              <thead><tr><th>Nhân viên</th><th>Liên hệ được</th><th>Mua lại</th><th>Chờ phản hồi</th><th>Hẹn mua</th><th>Khác</th><th>Phản ứng bất thường</th><th>Không liên hệ được</th></tr></thead>
+              <thead><tr><th>Nhân viên</th><th>Liên hệ được</th><th>Mua lại</th><th>Chờ phản hồi</th><th>Hẹn mua</th><th>Phản ứng bất thường</th><th>Không liên hệ được</th></tr></thead>
               <tbody>{workload.map(row => <tr key={row.owner}>
-                <td>{row.owner}</td><td>{row.contacted}</td><td>{row.repurchased}</td><td>{row.awaitingFeedback}</td><td>{row.promised}</td><td>{row.other}</td><td>{row.adverse}</td><td>{row.unreachable}</td>
-              </tr>)}{!workload.length && <tr><td colSpan={8}>Chưa có nhật ký chăm sóc phù hợp.</td></tr>}</tbody>
+                <td>{row.owner}</td><td>{row.contacted}</td><td>{row.repurchased}</td><td>{row.awaitingFeedback}</td><td>{row.promised}</td><td>{row.adverse}</td><td>{row.unreachable}</td>
+              </tr>)}{!workload.length && <tr><td colSpan={7}>Chưa có nhật ký chăm sóc phù hợp.</td></tr>}</tbody>
             </table></div></>
           )}
         </section>

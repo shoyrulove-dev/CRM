@@ -661,7 +661,7 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
     return day >= from && day <= to;
   };
   const empty = { pendingInPeriod: 0, totalPending: 0, completed: 0, scheduled: 0, monthly: 0, customers: 0,
-    contacted: 0, repurchased: 0, awaitingFeedback: 0, promised: 0, other: 0, adverse: 0, unreachable: 0 };
+    contacted: 0, repurchased: 0, awaitingFeedback: 0, promised: 0, adverse: 0, unreachable: 0 };
   const results = new Map<string, typeof empty & { owner: string }>();
   function row(owner: string) {
     const name = owner || "Chưa phân công";
@@ -677,7 +677,6 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
     else if (activity.result === "Hẹn mua") current.promised++;
     else if (activity.contactStatus === "Không phản hồi tin nhắn") current.awaitingFeedback++;
     else if (activity.result === "Không liên lạc được") current.unreachable++;
-    else current.other++;
   }
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
   const month = today.slice(0, 7);
