@@ -693,7 +693,7 @@ export async function getDashboardCareOverview(user: SessionUser, from: string, 
     if (!pendingCareStatuses.includes(task.status)) continue;
     if (day === today) dueToday.add(task.customerId);
     if (day >= today && match(day)) due.add(task.customerId);
-    if (day < today && day <= to && !task.occasion && task.source !== "birthday" && task.source !== "holiday") late.add(task.customerId);
+    if (day < today && match(day) && !task.occasion && task.source !== "birthday" && task.source !== "holiday") late.add(task.customerId);
   }
   const cared = new Set<string>(), contacted = new Set<string>(), result = new Set<string>(), unreachable = new Set<string>(), adverse = new Set<string>();
   for (const activity of logs) {

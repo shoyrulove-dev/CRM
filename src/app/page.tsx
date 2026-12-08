@@ -191,7 +191,7 @@ export default async function Dashboard({ searchParams }: {
         <section className="panel focus-card dashboard-care-attention">
           <div className="panel-head"><h2>Cần chú ý xử lý</h2></div>
           <div><Headphones size={18} /><span>Khách có phản ứng bất thường</span><strong>{overview?.adverse ?? 0}</strong></div>
-          <div><CalendarCheck2 size={18} /><span>Khách quá hạn <small>Lịch đã qua ngày và chưa hoàn thành</small></span><strong>{overview?.late ?? 0}</strong></div>
+          <div><CalendarCheck2 size={18} /><span>Khách quá hạn <small>Lịch trong kỳ đã qua ngày hẹn và chưa hoàn thành</small></span><strong>{overview?.late ?? 0}</strong></div>
           <div><ShoppingBag size={18} /><span>Khách đến hạn trong kỳ</span><strong>{overview?.due ?? 0}</strong></div>
         </section>
       </div>}
