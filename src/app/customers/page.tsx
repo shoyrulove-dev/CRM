@@ -61,7 +61,7 @@ export default async function CustomersPage({
         status: params.status,
         from: fromDate,
         to: toDate,
-        invalidDateRange: range.invalid,
+        invalidDateRange: range.invalid || range.future,
         page: requestedPage,
         size,
         sort: params.sort,
@@ -162,7 +162,7 @@ export default async function CustomersPage({
             <option value="none">Không có lịch</option>
           </select>
           <button className="secondary-button">Lọc</button>
-          <MonthShortcuts resetPath="/customers" />
+          <MonthShortcuts resetPath="/customers" currentMonthThroughToday />
           {user && ["admin", "super_admin"].includes(user.role) && (
             <ExportCustomersButton
               query={{
@@ -181,6 +181,7 @@ export default async function CustomersPage({
           )}
         </form>
         {range.invalid && <p className="form-error" role="alert">Chọn khoảng ngày hợp lệ. Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.</p>}
+        {!range.invalid && range.future && <p role="status">Khoảng ngày có ngày trong tương lai. Chọn đến hôm nay để xem số liệu đã phát sinh.</p>}
         <div className="filter-chips">
           <Link
             className={`chip ${!params.status ? "active" : ""}`}

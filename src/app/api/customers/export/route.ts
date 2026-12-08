@@ -37,9 +37,9 @@ export async function GET(request: NextRequest) {
       status: 403,
     });
   const p = request.nextUrl.searchParams;
-  const { from, to, invalid } = customerDateRange(p.get("from") || undefined, p.get("to") || undefined, p.get("date") || undefined);
+  const { from, to, invalid, future } = customerDateRange(p.get("from") || undefined, p.get("to") || undefined, p.get("date") || undefined);
   if (invalid) return new Response("Chọn khoảng ngày hợp lệ. Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.", { status: 400 });
-  const [all, states, skuCustomers] = await Promise.all([listCustomers(p.get("q") || undefined, user), customerCareStates(),
+  const [all, states, skuCustomers] = future ? [[], new Map(), null] as const : await Promise.all([listCustomers(p.get("q") || undefined, user), customerCareStates(),
     customersBySkuDepletion(p.get("depletion"), p.get("sku")).then(ids => ids ?? customersWhoBoughtSku(p.get("sku") || undefined))]);
   const skuIds = skuCustomers && new Set(skuCustomers);
   const purchaseCount = purchaseCountFilter(p.get("purchases"));

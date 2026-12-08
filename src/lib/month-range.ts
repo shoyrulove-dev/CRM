@@ -16,12 +16,13 @@ export function dayBounds(value?: string) {
   return day ? { $gte: new Date(`${day}T00:00:00+07:00`).toISOString(), $lte: new Date(`${day}T23:59:59.999+07:00`).toISOString() } : undefined;
 }
 // Accept old bookmarked month filters as well as exact calendar dates.
-export function customerDateRange(from?: string, to?: string, date?: string) {
+export function customerDateRange(from?: string, to?: string, date?: string, now = new Date()) {
   const exact = validDay(date);
   const start = exact || validDay(from) || monthStart(from);
   const end = exact || validDay(to) || monthEnd(to);
   const invalid = Boolean((date && !exact) || (!exact && ((from && !start) || (to && !end))) || (start && end && start > end));
-  return { from: start, to: end, invalid };
+  const today = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
+  return { from: start, to: end, invalid, future: Boolean((end && end > today) || (start && start > today)) };
 }
 export function monthBounds(from?: string, to?: string) {
   const start = monthStart(from), end = monthEnd(to);
