@@ -155,11 +155,12 @@ test('dashboard attention excludes new buyers and separates archive from the 180
   }
   const data = {
     careTasks: [
-      { id: '1', customerId: 'recent', dueAt: '2026-12-07' },
-      { id: '2', customerId: 'recent', dueAt: '2026-12-08' },
-      { id: '3', customerId: 'rebought', dueAt: '2026-12-07' },
-      { id: '4', customerId: 'old', dueAt: '2026-12-07' },
+      { id: '1', orderId: 'order-1', customerId: 'recent', dueAt: '2026-12-07' },
+      { id: '2', orderId: 'order-2', customerId: 'recent', dueAt: '2026-12-08' },
+      { id: '3', orderId: 'order-3', customerId: 'rebought', dueAt: '2026-12-07' },
+      { id: '4', orderId: 'order-4', customerId: 'old', dueAt: '2026-12-07' },
       { id: '5', customerId: 'occasion', dueAt: '2026-12-08', source: 'birthday' },
+      { id: '6', customerId: 'manual', dueAt: '2026-12-08' },
     ],
     orders: [
       { customerId: 'recent', orderDate: '2026-11-20' },
