@@ -27,6 +27,14 @@ const workloadSorts = {
   totalPending: "Tổng đang chờ",
   completion: "Tỷ lệ hoàn thành",
 } as const;
+const careOutcomeColumns = [
+  ["contacted", "Liên hệ được"],
+  ["repurchased", "Mua lại"],
+  ["awaitingFeedback", "Chờ phản hồi"],
+  ["promised", "Hẹn mua"],
+  ["adverse", "Phản ứng bất thường"],
+  ["unreachable", "Không liên hệ được"],
+] as const;
 
 export default async function Dashboard({ searchParams }: {
   searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string; attributionEmployee?: string }>;
@@ -274,10 +282,17 @@ export default async function Dashboard({ searchParams }: {
               <div><h3>Kết quả chăm sóc trong kỳ</h3><p>Số liệu theo nhật ký liên hệ. Một lượt có thể đồng thời ghi nhận kết quả và phản ứng bất thường.</p></div>
             </div>
             <div className="table-wrap"><table>
-              <thead><tr><th>Nhân viên</th><th>Liên hệ được</th><th>Mua lại</th><th>Chờ phản hồi</th><th>Hẹn mua</th><th>Phản ứng bất thường</th><th>Không liên hệ được</th></tr></thead>
-              <tbody>{workload.map(row => <tr key={row.owner}>
-                <td>{row.owner}</td><td>{row.contacted}</td><td>{row.repurchased}</td><td>{row.awaitingFeedback}</td><td>{row.promised}</td><td>{row.adverse}</td><td>{row.unreachable}</td>
-              </tr>)}{!workload.length && <tr><td colSpan={7}>Chưa có nhật ký chăm sóc phù hợp.</td></tr>}</tbody>
+              <thead><tr><th scope="col">Nhân viên</th>{careOutcomeColumns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}</tr></thead>
+              <tbody>
+                <tr className="dashboard-outcome-total">
+                  <th scope="row">Tổng cộng</th>
+                  {careOutcomeColumns.map(([key]) => <td key={key}>{workload.reduce((total, row) => total + row[key], 0).toLocaleString("vi-VN")}</td>)}
+                </tr>
+                {workload.map(row => <tr key={row.owner}>
+                  <td>{row.owner}</td>{careOutcomeColumns.map(([key]) => <td key={key}>{row[key].toLocaleString("vi-VN")}</td>)}
+                </tr>)}
+                {!workload.length && <tr><td colSpan={careOutcomeColumns.length + 1}>Chưa có nhật ký chăm sóc phù hợp.</td></tr>}
+              </tbody>
             </table></div>
             {canOpenReports && <section id="care-attribution" className="dashboard-workload">
               <div className="panel-head">
