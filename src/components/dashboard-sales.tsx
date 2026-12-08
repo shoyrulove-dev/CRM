@@ -69,15 +69,15 @@ export function DashboardSales({ sales }: {
           <div><dt>Số lượng bán</dt><dd>{number.format(sales.units)}</dd></div></dl>
       </section>
       <section className="panel dashboard-sales-card">
-        <h2>Sản phẩm bán chạy</h2>
-        <p>{current} · Xếp theo số lượng bán</p>
+        <h2>Sản phẩm mua lại nhiều nhất</h2>
+        <p>{current} · Xếp theo doanh số mua lại cùng SKU</p>
         {sales.top.length ? <ol className="dashboard-top-products">
           {sales.top.map(product => <li key={product.sku || product.name}>
             <div><strong>{product.name}</strong>{product.sku && <small>{product.sku}</small>}</div>
-            <b>{number.format(product.quantity)}</b>
-            <span aria-hidden="true" style={{ width: `${100 * product.quantity / sales.top[0].quantity}%` }} />
+            <b>{money.format(product.revenue)}</b>
+            <span aria-hidden="true" style={{ width: `${100 * product.revenue / sales.top[0].revenue}%` }} />
           </li>)}
-        </ol> : <p>Chưa có sản phẩm bán trong kỳ.</p>}
+        </ol> : <p>Chưa ghi nhận doanh số mua lại cùng SKU trong kỳ.</p>}
       </section>
     </div>
   </section>;
