@@ -88,6 +88,12 @@ export default async function Dashboard({ searchParams }: {
   const dateLabel = (day: string) => day.split("-").reverse().join("/");
   const value = (row: typeof workloadRows[number]) => sort === "completion" ? (row.scheduled ? row.completed / row.scheduled : -1) : row[sort];
   const workload = [...workloadRows].sort((a, b) => (ascending ? value(a) - value(b) : value(b) - value(a)) || a.owner.localeCompare(b.owner, "vi"));
+  const countColumns = ["customers", "scheduled", "pendingInPeriod", "totalPending"] as const;
+  const totalScheduled = workload.reduce((total, row) => total + row.scheduled, 0);
+  const totalCompleted = workload.reduce((total, row) => total + row.completed, 0);
+  const completionLabel = (completed: number, scheduled: number) => scheduled
+    ? `${(100 * completed / scheduled).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}% (${completed}/${scheduled})`
+    : "—";
   const sortHref = (column: keyof typeof workloadSorts) => `/?${new URLSearchParams({
     ...expandedParams, sort: column, direction: sort === column && !ascending ? "asc" : "desc",
   })}#care-workload`;
@@ -265,15 +271,20 @@ export default async function Dashboard({ searchParams }: {
           </form>
           {!validRange ? <p className="dashboard-empty" role="alert">Chọn ngày hợp lệ. Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p> : (
             <><div className="table-wrap"><table>
-              <thead><tr><th>Nhân viên</th>{(["customers", "scheduled", "pendingInPeriod", "totalPending", "completion"] as const).map(column => (
+              <thead><tr><th>Nhân viên</th>{([...countColumns, "completion"] as const).map(column => (
                 <th key={column} aria-sort={sort === column ? (ascending ? "ascending" : "descending") : undefined}>
                   <Link className="dashboard-workload-sort" href={sortHref(column)}>{workloadSorts[column]}{sort === column && <span aria-hidden>{ascending ? " ↑" : " ↓"}</span>}</Link>
                 </th>
               ))}</tr></thead>
               <tbody>
+                <tr className="dashboard-outcome-total">
+                  <th scope="row">Tổng cộng</th>
+                  {countColumns.map(column => <td key={column}>{workload.reduce((total, row) => total + row[column], 0).toLocaleString("vi-VN")}</td>)}
+                  <td>{completionLabel(totalCompleted, totalScheduled)}</td>
+                </tr>
                 {workload.map(row => <tr key={row.owner}>
-                  <td>{row.owner}</td><td>{row.customers}</td><td>{row.scheduled}</td><td>{row.pendingInPeriod}</td><td>{row.totalPending}</td>
-                  <td>{row.scheduled ? `${(100 * row.completed / row.scheduled).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}% (${row.completed}/${row.scheduled})` : "—"}</td>
+                  <td>{row.owner}</td>{countColumns.map(column => <td key={column}>{row[column].toLocaleString("vi-VN")}</td>)}
+                  <td>{completionLabel(row.completed, row.scheduled)}</td>
                 </tr>)}
                 {!workload.length && <tr><td colSpan={6}>Chưa có lịch chăm sóc phù hợp.</td></tr>}
               </tbody>
