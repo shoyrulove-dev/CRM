@@ -99,10 +99,11 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .dashboard-sales-card p { margin: 8px 0; }
 .dashboard-sales-card .dashboard-sales-value { font-size: clamp(1.35rem, 3vw, 2rem); font-weight: 750; }
 .dashboard-sales-figure { margin: 20px 0 12px; }
-.dashboard-sales-chart { display: flex; height: 160px; gap: 2px; background: repeating-linear-gradient(to top, var(--line) 0 1px, transparent 1px 25%); }
-.dashboard-sales-chart > div { display: flex; align-items: end; justify-content: center; gap: 1px; flex: 1; min-width: 0; }
-.dashboard-sales-chart i { display: block; width: 42%; background: #9a7018; border-radius: 2px 2px 0 0; }
-.dashboard-sales-chart i + i { background: #729e97; }
+.dashboard-sales-chart { display: block; width: 100%; height: 160px; border-radius: 10px; background: repeating-linear-gradient(to top, var(--line) 0 1px, transparent 1px 25%); }
+.dashboard-sales-area { fill: #9a7018; opacity: .12; }
+.dashboard-sales-current, .dashboard-sales-previous { fill: none; stroke-width: 2.5px; stroke-linecap: round; stroke-linejoin: round; }
+.dashboard-sales-current { stroke: #9a7018; }
+.dashboard-sales-previous { stroke: #5c8d84; stroke-dasharray: 3 5; }
 .dashboard-sales-axis, .dashboard-sales-figure figcaption { display: flex; justify-content: space-between; gap: 8px; font-size: .8em; margin-top: 8px; }
 .dashboard-sales-figure figcaption { flex-wrap: wrap; justify-content: flex-start; gap: 16px; }
 .dashboard-sales-figure figcaption span::before { content: ""; display: inline-block; width: 9px; height: 9px; background: #9a7018; margin-right: 6px; border-radius: 2px; }
