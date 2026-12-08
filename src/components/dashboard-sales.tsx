@@ -13,19 +13,19 @@ export function DashboardSales({ sales, days, query }: {
   days: number;
   query: Record<string, string>;
 }) {
-  const max = Math.max(1, ...sales.points.map(point => Math.max(point.current, point.previous)));
-  const change = sales.previousTotal ? (sales.total / sales.previousTotal - 1) * 100 : null;
+  const max = Math.max(1, ...sales.points.map(point => point.total));
   const current = dateRange(sales.period.from, sales.period.to);
-  const previous = dateRange(sales.period.previousFrom, sales.period.previousTo);
-  const curve = (series: "current" | "previous") => sales.points.map((point, index) => {
-    const step = 600 / Math.max(1, sales.points.length - 1);
+  const single = sales.points.length === 1;
+  const yAt = (value: number) => 151 - 141 * value / max;
+  const curve = (series: "total" | "repeat") => sales.points.map((point, index) => {
+    const step = 600 / (sales.points.length - 1);
     const x = index * step;
-    const y = 156 - 150 * point[series] / max;
+    const y = yAt(point[series]);
     if (!index) return `M 0 ${y}`;
-    const before = 156 - 150 * sales.points[index - 1][series] / max;
+    const before = yAt(sales.points[index - 1][series]);
     return `C ${x - step / 2} ${before}, ${x - step / 2} ${y}, ${x} ${y}`;
   }).join(" ");
-  const currentPath = curve("current");
+  const currentPath = single ? "" : curve("total");
   return <section id="dashboard-sales" className="dashboard-sales">
     <div className="dashboard-sales-filters" aria-label="Kỳ doanh số">
       {[[1, "Hôm nay"], [7, "7 ngày"], [30, "30 ngày"]].map(([length, label]) =>
@@ -36,25 +36,29 @@ export function DashboardSales({ sales, days, query }: {
     <div className="dashboard-workload-panels-inner">
       <section className="panel dashboard-sales-card">
         <h2>Doanh số</h2>
-        <p className="dashboard-sales-value">{money.format(sales.total)}</p>
-        <p>{change === null ? "Kỳ trước chưa có doanh số" : `${change > 0 ? "+" : ""}${number.format(change)}% so với kỳ trước`}</p>
+        <dl className="dashboard-sales-counts"><div><dt>Doanh số tổng</dt><dd>{money.format(sales.total)}</dd></div>
+          <div><dt>Doanh số mua lại</dt><dd>{money.format(sales.repeatTotal)}</dd></div></dl>
         <figure className="dashboard-sales-figure">
           <svg className="dashboard-sales-chart" viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
-            <path className="dashboard-sales-area" d={`${currentPath} L 600 156 L 0 156 Z`} />
-            <path className="dashboard-sales-previous" d={curve("previous")} vectorEffect="non-scaling-stroke" />
-            <path className="dashboard-sales-current" d={currentPath} vectorEffect="non-scaling-stroke" />
+            {single ? <>
+              <circle cx="300" cy={yAt(sales.points[0].total)} r="6" fill="#9a7018" />
+              <circle cx="300" cy={yAt(sales.points[0].repeat)} r="3.5" fill="#5c8d84" />
+            </> : <>
+              <path className="dashboard-sales-area" d={`${currentPath} L 600 151 L 0 151 Z`} />
+              <path className="dashboard-sales-current" d={currentPath} vectorEffect="non-scaling-stroke" />
+              <path className="dashboard-sales-repeat" d={curve("repeat")} vectorEffect="non-scaling-stroke" />
+            </>}
           </svg>
-          <div className="dashboard-sales-axis" aria-hidden="true">
-            {sales.points.filter((_, index) => index === 0 || index === sales.points.length - 1 || index % Math.ceil(sales.points.length / 5) === 0)
-              .map(point => <span key={point.label}>{point.label}</span>)}
+          <div className="dashboard-sales-axis" aria-hidden="true" style={single ? { justifyContent: "center" } : undefined}>
+            {sales.points.map((point, index) => index === 0 || index === sales.points.length - 1 || index % Math.ceil(sales.points.length / 5) === 0
+              ? <span key={point.label}>{point.label}</span> : null)}
           </div>
-          <figcaption><span>{current}</span><span>{previous}</span></figcaption>
+          <figcaption><span>Doanh số tổng</span><span>Doanh số mua lại</span></figcaption>
         </figure>
-        {sales.missingHours > 0 && <p>{sales.missingHours} đơn thiếu giờ tạo. Doanh số các đơn này vẫn nằm trong tổng.</p>}
         <details><summary>Xem số liệu biểu đồ</summary>
           <div className="table-wrap"><table>
-            <thead><tr><th scope="col">Mốc</th><th scope="col">{current}</th><th scope="col">{previous}</th></tr></thead>
-            <tbody>{sales.points.map(point => <tr key={point.label}><th scope="row">{point.label}</th><td>{money.format(point.current)}</td><td>{money.format(point.previous)}</td></tr>)}</tbody>
+            <thead><tr><th scope="col">Ngày</th><th scope="col">Doanh số tổng</th><th scope="col">Doanh số mua lại</th></tr></thead>
+            <tbody>{sales.points.map(point => <tr key={point.label}><th scope="row">{point.label}</th><td>{money.format(point.total)}</td><td>{money.format(point.repeat)}</td></tr>)}</tbody>
           </table></div>
         </details>
         <dl className="dashboard-sales-counts"><div><dt>Đơn mua</dt><dd>{number.format(sales.orderCount)}</dd></div>
