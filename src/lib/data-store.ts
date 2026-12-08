@@ -276,9 +276,11 @@ export async function getCustomersPage(
     page?: number;
     size?: number;
     sort?: string;
+    invalidDateRange?: boolean;
   },
   user?: SessionUser | null,
 ) {
+  if (input.invalidDateRange) return { page: 1, items: [], allCount: 0, dueCount: 0, overdueCount: 0, noneCount: 0, total: 0, totalRevenue: 0, totalOrders: 0 };
   const requestedPage = Number.isFinite(input.page) ? Math.max(1, Math.floor(input.page!)) : 1,
     size = Math.min(100, Math.max(1, input.size || 20));
   const [states, skuCustomers] = await Promise.all([customerCareStates(), customersWhoBoughtSku(input.sku)]);

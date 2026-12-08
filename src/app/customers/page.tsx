@@ -61,6 +61,7 @@ export default async function CustomersPage({
         status: params.status,
         from: fromDate,
         to: toDate,
+        invalidDateRange: range.invalid,
         page: requestedPage,
         size,
         sort: params.sort,
@@ -179,7 +180,7 @@ export default async function CustomersPage({
             />
           )}
         </form>
-        {range.invalid && <p className="form-error" role="alert">Ngày kết thúc phải bằng hoặc sau ngày bắt đầu. Vui lòng chọn lại khoảng ngày.</p>}
+        {range.invalid && <p className="form-error" role="alert">Chọn khoảng ngày hợp lệ. Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.</p>}
         <div className="filter-chips">
           <Link
             className={`chip ${!params.status ? "active" : ""}`}

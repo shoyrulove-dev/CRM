@@ -20,7 +20,8 @@ export function customerDateRange(from?: string, to?: string, date?: string) {
   const exact = validDay(date);
   const start = exact || validDay(from) || monthStart(from);
   const end = exact || validDay(to) || monthEnd(to);
-  return { from: start, to: end, invalid: Boolean(start && end && start > end) };
+  const invalid = Boolean((date && !exact) || (!exact && ((from && !start) || (to && !end))) || (start && end && start > end));
+  return { from: start, to: end, invalid };
 }
 export function monthBounds(from?: string, to?: string) {
   const start = monthStart(from), end = monthEnd(to);
