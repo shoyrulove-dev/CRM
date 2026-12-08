@@ -660,7 +660,7 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
     const day = reportDay(dueAt);
     return day >= from && day <= to;
   };
-  const empty = { pendingInPeriod: 0, totalPending: 0, completed: 0, scheduled: 0, monthly: 0, customers: 0,
+  const empty = { pendingInPeriod: 0, totalPending: 0, completed: 0, scheduled: 0, customers: 0,
     contacted: 0, repurchased: 0, awaitingFeedback: 0, promised: 0, adverse: 0, unreachable: 0 };
   const results = new Map<string, typeof empty & { owner: string }>();
   function row(owner: string) {
@@ -679,7 +679,6 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
     else if (activity.result === "Không liên lạc được") current.unreachable++;
   }
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
-  const month = today.slice(0, 7);
   const dateFilter = (field: string, start: string, end: string) => ({ $or: [
     { [field]: { $regex: dateOnly, $gte: start, $lte: end } },
     { [field]: { $gte: dayBounds(start)!.$gte, $lte: dayBounds(end)!.$lte, $regex: /T/ } },
@@ -695,7 +694,6 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
       db.collection(collections.careTasks).aggregate<{
       pending: Array<{ _id: string; total: number; inPeriod: number }>;
       completion: Array<{ _id: string; total: number; done: number }>;
-      monthly: Array<{ _id: string; total: number }>;
     }>([
       { $match: { ...scope, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
       { $facet: {
@@ -712,10 +710,6 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
           { $match: period },
           { $group: { _id: byOwner, total: { $sum: 1 }, done: { $sum: { $cond: [{ $eq: ["$status", "done"] }, 1, 0] } } } },
         ],
-        monthly: [
-          { $match: dateFilter("dueAt", monthStart(month)!, monthEnd(month)!) },
-          { $group: { _id: byOwner, total: { $sum: 1 } } },
-        ],
       } },
     ]).next(),
       db.collection(collections.customers).aggregate<{ _id: string; total: number }>([
@@ -728,7 +722,6 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
     for (const name of staff) if (name) row(name);
     for (const item of stats?.pending ?? []) Object.assign(row(item._id), { totalPending: item.total, pendingInPeriod: item.inPeriod });
     for (const item of stats?.completion ?? []) Object.assign(row(item._id), { scheduled: item.total, completed: item.done });
-    for (const item of stats?.monthly ?? []) row(item._id).monthly = item.total;
     for (const item of customerCounts) row(item._id).customers = item.total;
     for (const activity of activityRows) countActivity(activity);
   } else {
@@ -738,7 +731,6 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
     const active = new Set<string>();
     for (const task of [...scoped].sort((a, b) => a.dueAt.localeCompare(b.dueAt))) {
       const current = row(task.owner);
-      if (reportDay(task.dueAt).startsWith(month)) current.monthly++;
       if (inPeriod(task.dueAt)) {
         current.scheduled++;
         if (task.status === "done") current.completed++;

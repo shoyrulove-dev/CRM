@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 const workloadSorts = {
   pendingInPeriod: "Chưa xử lý trong kỳ",
   customers: "Khách đang phụ trách",
-  monthly: "Nhiệm vụ tháng này",
+  scheduled: "Nhiệm vụ",
   totalPending: "Tổng đang chờ",
   completion: "Tỷ lệ hoàn thành",
 } as const;
@@ -211,7 +211,7 @@ export default async function Dashboard({ searchParams }: {
           <div className="panel-head">
             <div><h2>Công việc theo nhân viên</h2>
               {validRange && <p role="status">Đang xem <strong>{from === to ? dateLabel(from) : `${dateLabel(from)} – ${dateLabel(to)}`}</strong></p>}
-              <p>Bộ lọc áp dụng cho số chưa xử lý, tỷ lệ hoàn thành và kết quả chăm sóc trong kỳ.</p>
+              <p>Bộ lọc áp dụng cho nhiệm vụ, số chưa xử lý, tỷ lệ hoàn thành và kết quả chăm sóc trong kỳ.</p>
             </div>
             <Link href="/#care-workload-toggle" className="secondary-button dashboard-workload-collapse" title="Ẩn chi tiết" aria-label="Ẩn chi tiết">
               <ChevronUp size={18} aria-hidden />
@@ -232,14 +232,14 @@ export default async function Dashboard({ searchParams }: {
           </form>
           {!validRange ? <p className="dashboard-empty" role="alert">Chọn ngày hợp lệ. Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p> : (
             <><div className="table-wrap"><table>
-              <thead><tr><th>Nhân viên</th>{(["customers", "monthly", "pendingInPeriod", "totalPending", "completion"] as const).map(column => (
+              <thead><tr><th>Nhân viên</th>{(["customers", "scheduled", "pendingInPeriod", "totalPending", "completion"] as const).map(column => (
                 <th key={column} aria-sort={sort === column ? (ascending ? "ascending" : "descending") : undefined}>
                   <Link className="dashboard-workload-sort" href={sortHref(column)}>{workloadSorts[column]}{sort === column && <span aria-hidden>{ascending ? " ↑" : " ↓"}</span>}</Link>
                 </th>
               ))}</tr></thead>
               <tbody>
                 {workload.map(row => <tr key={row.owner}>
-                  <td>{row.owner}</td><td>{row.customers}</td><td>{row.monthly}</td><td>{row.pendingInPeriod}</td><td>{row.totalPending}</td>
+                  <td>{row.owner}</td><td>{row.customers}</td><td>{row.scheduled}</td><td>{row.pendingInPeriod}</td><td>{row.totalPending}</td>
                   <td>{row.scheduled ? `${(100 * row.completed / row.scheduled).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}% (${row.completed}/${row.scheduled})` : "—"}</td>
                 </tr>)}
                 {!workload.length && <tr><td colSpan={6}>Chưa có lịch chăm sóc phù hợp.</td></tr>}
