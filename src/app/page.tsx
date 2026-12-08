@@ -45,6 +45,17 @@ export default async function Dashboard({ searchParams }: {
   ]);
   const sort = params.sort && Object.hasOwn(workloadSorts, params.sort) ? params.sort as keyof typeof workloadSorts : "pendingInPeriod";
   const ascending = params.direction === "asc";
+  const month = today.slice(0, 7);
+  const year = today.slice(0, 4);
+  const periods = [
+    { label: "Hôm nay", start: today, end: today },
+    { label: "Tháng này", start: `${month}-01`, end: monthEnd(month)! },
+    { label: "Năm nay", start: `${year}-01-01`, end: `${year}-12-31` },
+  ];
+  const periodHref = (start: string, end: string) => `/?${new URLSearchParams({
+    workload: "1", from: start, to: end, sort, direction: ascending ? "asc" : "desc",
+  })}#care-workload`;
+  const dateLabel = (day: string) => day.split("-").reverse().join("/");
   const value = (row: typeof workloadRows[number]) => sort === "completion" ? (row.scheduled ? row.completed / row.scheduled : -1) : row[sort];
   const workload = [...workloadRows].sort((a, b) => (ascending ? value(a) - value(b) : value(b) - value(a)) || a.owner.localeCompare(b.owner, "vi"));
   const sortHref = (column: keyof typeof workloadSorts) => `/?${new URLSearchParams({
@@ -55,7 +66,6 @@ export default async function Dashboard({ searchParams }: {
     orders: canViewCustomers ? sourceData.orders : [],
     activities: canViewCare ? sourceData.activities : [],
   };
-  const month = today.slice(0, 7);
   const activities = data.activities.filter((x) =>
       x.occurredAt.startsWith(month),
     ),
@@ -199,21 +209,26 @@ export default async function Dashboard({ searchParams }: {
       {showWorkload && (
         <section id="care-workload" className="panel dashboard-workload">
           <div className="panel-head">
-            <div><h2>Công việc theo nhân viên</h2><p>Tỷ lệ hoàn thành tính theo ngày hẹn trong kỳ. Tổng đang chờ tính trên mọi ngày.</p></div>
+            <div><h2>Công việc theo nhân viên</h2>
+              {validRange && <p role="status">Đang xem <strong>{from === to ? dateLabel(from) : `${dateLabel(from)} – ${dateLabel(to)}`}</strong></p>}
+              <p>Bộ lọc áp dụng cho số chưa xử lý, tỷ lệ hoàn thành và kết quả chăm sóc trong kỳ.</p>
+            </div>
             <Link href="/#care-workload-toggle" className="secondary-button dashboard-workload-collapse" title="Ẩn chi tiết" aria-label="Ẩn chi tiết">
               <ChevronUp size={18} aria-hidden />
             </Link>
           </div>
-          <form action="/#care-workload" method="get" className="report-filter">
+          <form key={`${from}/${to}`} action="/#care-workload" method="get" className="report-filter">
             <input type="hidden" name="workload" value="1" />
             <input type="hidden" name="sort" value={sort} />
             <input type="hidden" name="direction" value={ascending ? "asc" : "desc"} />
             <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
             <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
             <button className="primary-button">Áp dụng</button>
-            <Link className="secondary-button" href="/?workload=1#care-workload">Hôm nay</Link>
-            <Link className="secondary-button" href={`/?workload=1&from=${month}-01&to=${monthEnd(month)}#care-workload`}>Tháng này</Link>
-            <Link className="secondary-button" href={`/?workload=1&from=${today.slice(0, 4)}-01-01&to=${today.slice(0, 4)}-12-31#care-workload`}>Năm nay</Link>
+            {periods.map(period => {
+              const selected = from === period.start && to === period.end;
+              return <Link key={period.label} className={selected ? "primary-button" : "secondary-button"}
+                href={periodHref(period.start, period.end)} aria-current={selected ? "true" : undefined}>{period.label}</Link>;
+            })}
           </form>
           {!validRange ? <p className="dashboard-empty" role="alert">Chọn ngày hợp lệ. Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p> : (
             <><div className="table-wrap"><table>
