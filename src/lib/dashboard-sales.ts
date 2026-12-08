@@ -8,10 +8,11 @@ import { reportDay } from "./report-filters";
 import { loadPurchaseHistory } from "./purchase-history";
 import { canSeeAll, type SessionUser } from "./session";
 import type { SalesOrder } from "./types";
+import { salesChannelKey } from "./sales-channel-map";
 
 const dayMs = 86400000;
 
-export async function getDashboardSales(user: SessionUser, from: string, to: string, employee = "") {
+export async function getDashboardSales(user: SessionUser, from: string, to: string, employee = "", channel = "") {
   const owner = canSeeAll(user) ? employee : user.name;
   const db = hasDatabase() ? await getDatabase() : null;
   const projection = { id: 1, code: 1, orderDate: 1, haravanCreatedAt: 1, customerId: 1, purchaseType: 1, status: 1, owner: 1, channel: 1,
@@ -30,7 +31,8 @@ export async function getDashboardSales(user: SessionUser, from: string, to: str
     : (await getReportData(user, { sections: ["orders"], purchaseReport: true })).orders;
   const selected = effectiveReportOrders(source).filter(order => {
     const day = reportDay(order.orderDate);
-    return order.status === "Mua hàng" && (!owner || order.owner === owner) && day >= from && day <= to;
+    return order.status === "Mua hàng" && (!owner || order.owner === owner) &&
+      (!channel || salesChannelKey(order.channel || "") === salesChannelKey(channel)) && day >= from && day <= to;
   });
   const ids = [...new Set(selected.map(order => order.customerId).filter(Boolean))];
   const [history, customerOrders] = await Promise.all([

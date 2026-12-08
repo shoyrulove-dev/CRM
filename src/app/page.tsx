@@ -59,8 +59,8 @@ export default async function Dashboard({ searchParams }: {
   const [overview, workloadRows, attribution, sales] = await Promise.all([
     user ? getDashboardCareOverview(user, validRange ? from : today, validRange ? to : today, employee, channel, canViewCustomers, canViewCare) : null,
     showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to, employee, channel) : [],
-    showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: "", customer: "", product: "", unit: "", includeUnattributed: true }, user) : null,
-    user && canOpenReports && !user.mustChangePassword && validRange ? getDashboardSales(user, from, to, employee) : null,
+    showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: employee, customer: "", product: "", unit: "", includeUnattributed: true, careChannel: channel }, user) : null,
+    user && canOpenReports && !user.mustChangePassword && validRange ? getDashboardSales(user, from, to, employee, channel) : null,
   ]);
   const employeeOptions = [...new Set([
     ...workloadRows.map(row => row.owner),
@@ -95,11 +95,13 @@ export default async function Dashboard({ searchParams }: {
   const sortHref = (column: keyof typeof workloadSorts) => `/?${new URLSearchParams({
     ...expandedParams, sort: column, direction: sort === column && !ascending ? "asc" : "desc",
   })}#care-workload`;
-  const todayCount = overview?.todayCount ?? 0;
+  const isToday = from === today && to === today;
+  const dueCount = overview?.due ?? 0;
   const stats = [
     { label: "Tổng khách hàng trong kỳ", value: overview?.customerCount ?? 0,
       note: channel ? "Khách có lịch hoặc lượt chăm theo kênh đã chọn" : "Khách có đơn mua, lịch hoặc lượt chăm trong kỳ", icon: UsersRound, tone: "blue" },
-    { label: "Tổng khách cần chăm hôm nay", value: todayCount, note: "Khách còn lịch cần xử lý hôm nay", icon: CalendarCheck2, tone: "orange" },
+    { label: isToday ? "Tổng khách cần chăm hôm nay" : "Tổng khách cần chăm trong kỳ", value: dueCount,
+      note: "Khách có lịch đang chờ trong kỳ", icon: CalendarCheck2, tone: "orange" },
   ];
   const metrics = overview ? [
     { label: "Khách đã chăm", count: overview.cared, numerator: overview.caredScheduled, denominator: overview.scheduled, basis: "khách có lịch trong kỳ" },
@@ -120,7 +122,7 @@ export default async function Dashboard({ searchParams }: {
           </p>
           <h1>Tổng quan công việc</h1>
           <span>
-            {todayCount ? `Có ${todayCount} lịch chăm sóc hôm nay.` : `Chào ${user?.name || "bạn"}, hôm nay chưa có lịch chăm sóc đến hạn.`}
+            {dueCount ? `Có ${dueCount} khách cần chăm ${isToday ? "hôm nay" : "trong kỳ"}.` : "Chưa có khách cần chăm trong kỳ."}
           </span>
         </div>
         <div className="welcome-actions">
@@ -140,16 +142,21 @@ export default async function Dashboard({ searchParams }: {
       <form action="/" method="get" className="panel report-filter dashboard-overview-filter" key={`${from}/${to}/${employee}/${channel}`}>
         {showWorkload && <input type="hidden" name="workload" value="1" />}
         {showAttribution && <input type="hidden" name="attribution" value="1" />}
+        {showAttribution && <input type="hidden" name="attributionStatus" value={attributionStatus} />}
+        {attributionEmployee && <input type="hidden" name="attributionEmployee" value={attributionEmployee} />}
+        {showWorkload && <input type="hidden" name="sort" value={sort} />}
+        {showWorkload && <input type="hidden" name="direction" value={ascending ? "asc" : "desc"} />}
         <Link className={from === today && to === today ? "primary-button" : "secondary-button"}
           href={`/?${new URLSearchParams({ ...(showWorkload ? expandedParams : filters), from: today, to: today })}`}>Hôm nay</Link>
         <DashboardPeriodFields from={from} to={to} />
         {canSeeAll(user) && <label>Nhân viên<select name="employee" defaultValue={employee}>
           <option value="">Tất cả nhân viên</option>{[...new Set([...(overview?.staff ?? []), ...(employee ? [employee] : []), "Chưa phân công"])].map(name => <option key={name}>{name}</option>)}
         </select></label>}
-        {canViewCare && <label>Kênh chăm sóc<select name="channel" defaultValue={channel}><option value="">Tất cả kênh</option>
+        {canViewCare && <label>Kênh<select name="channel" defaultValue={channel}><option value="">Tất cả kênh</option>
           {channels.map(item => <option key={item}>{item}</option>)}</select></label>}
         <button className="primary-button">Lọc</button>
         {validRange && <small>Đang lọc <strong>{dateLabel(from)}{from !== to && ` – ${dateLabel(to)}`}</strong></small>}
+        {channel && canOpenReports && <small>Doanh số tính theo kênh bán trùng tên. Đối chiếu đơn và lượt chăm sóc dùng kênh của nhật ký.</small>}
       </form>
       {!validRange && <p role="alert">Khoảng ngày không hợp lệ. Đang hiển thị số liệu chăm sóc hôm nay.</p>}
       <section className="stat-grid dashboard-overview-stats">

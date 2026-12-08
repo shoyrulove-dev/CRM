@@ -34,6 +34,7 @@ export function validatedRfmThresholds(input: Record<string, unknown>) {
 export type CustomerReportFilters = {
   from: string; to: string; owner: string; customer: string; product: string; unit: string; channel?: string; source?: string;
   includeUnattributed?: boolean;
+  careChannel?: string;
 };
 
 export async function getCustomerReport(view: CustomerReportView, filters: CustomerReportFilters, user: SessionUser | null) {
@@ -161,6 +162,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
         includesText((order.products ?? []).flatMap(line => [line.sku, line.name]), product));
       const linked = new Map(attributeOrders(eligible, activities, attributionDays)
         .filter(({ activity }) => !user || canSeeAll(user) || activity.employee === user.name)
+        .filter(({ activity }) => !filters.careChannel || activity.channel === filters.careChannel)
         .map(({ order, activity }) => [order.id, activity]));
       const staff = new Map<string, { employee: string; orders: number; linked: number; credited: number; creditedDays: number }>();
       const daysToPurchase = (order: typeof eligible[number], activity: typeof activities[number]) =>
