@@ -161,11 +161,11 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
         channel: lead.channel, purpose: lead.purpose, ...(lead.title ? { title: lead.title } : {}), skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
         orderId: lead.orderId, skuCareItems: items.map(({ sku, endsOn, orderId }) => ({ sku, endsOn, orderId })) };
       if (!previous) {
-        const insert = { id, ...values, status: lead.remindOn < today ? "overdue" : "due", createdAt: now.toISOString() };
+        const insert = { id, ...values, status: "due", createdAt: now.toISOString() };
         if (!shopee) taskUpdates.push(insert);
         updates.push({ updateOne: { filter: { id }, update: { $setOnInsert: insert }, upsert: true } });
       } else {
-        const update = { ...values, status: previous.groupedInto ? "paused" : dueAt < now.toISOString() ? "overdue" : "due" };
+        const update = { ...values, status: previous.groupedInto ? "paused" : "due" };
         if (!shopee) taskUpdates.push(update);
         updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }, { status: "paused", groupedInto: { $type: "string" } }] },
           update: { $set: update, $unset: { pauseReason: "", skuCareClosedByPurchase: "" } } } });

@@ -24,7 +24,6 @@ export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>, a
     grouped.set(key, bucket);
   }
   const writes: AnyBulkWriteOperation<Document>[] = [];
-  const today = reportDay(new Date().toISOString());
   for (const bucket of grouped.values()) {
     const score = (row: typeof rows[number]) => row.status === "done" ? -1 : row.skuCareStep === "B3" ? 0 : row.skuCareStep ? 1 : row.orderId ? 2 : 3;
     bucket.sort((a, b) => score(a) - score(b) || a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
@@ -32,7 +31,7 @@ export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>, a
     const purposes = [...new Set(extras.map(row => row.purpose).filter(purpose => purpose && purpose !== main.purpose))];
     if (main.status !== "done" && (main.groupedInto || JSON.stringify(main.groupedPurposes ?? []) !== JSON.stringify(purposes))) {
       writes.push({ updateOne: { filter: { _id: main._id, status: main.status, scheduleCustomized: { $ne: true } }, update: {
-        $set: { groupedPurposes: purposes, status: reportDay(main.dueAt) < today ? "overdue" : "due" }, $unset: { groupedInto: "" },
+        $set: { groupedPurposes: purposes, status: "due" }, $unset: { groupedInto: "" },
       } } });
     }
     for (const row of extras) {

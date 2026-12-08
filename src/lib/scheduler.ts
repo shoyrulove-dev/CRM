@@ -332,12 +332,6 @@ export async function runScheduler() {
       ] },
       { $set: { status: "missed", updatedAt: now.toISOString() }, $unset: { groupedInto: "", groupedPurposes: "" } },
     );
-    const overdueResult = await db
-      .collection(collections.careTasks)
-      .updateMany(
-        { status: "due", dueAt: { $lt: now.toISOString() }, source: { $nin: occasionSources }, occasion: { $exists: false } },
-        { $set: { status: "overdue", updatedAt: now.toISOString() } },
-      );
     const reconciliation = await reconcileCustomers();
     const outcome = {
       source: "mongodb",
@@ -345,7 +339,7 @@ export async function runScheduler() {
       birthdayCreated,
       holidayCreated,
       skuCareCreated,
-      overdue: overdueResult.modifiedCount,
+      overdue: 0,
       customersUpdated: reconciliation.updated,
     };
     await db.collection(collections.jobRuns).insertOne({

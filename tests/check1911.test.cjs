@@ -235,7 +235,7 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   assert.equal(treatment.treatmentScheduleLimit('2026-12-22'), '2027-06-20');
   writes.length = 0;
   await reconcileSkuCare([newOrder], customers, new Date('2026-12-16T03:00:00Z'));
-  assert.equal(writes.find(row => row.update.$setOnInsert?.skuCareStep === 'LT-7').update.$setOnInsert.status, 'overdue');
+  assert.equal(writes.find(row => row.update.$setOnInsert?.skuCareStep === 'LT-7').update.$setOnInsert.status, 'due');
   writes.length = 0;
   await reconcileSkuCare([newOrder], customers, new Date('2026-12-24T03:00:00Z'));
   assert.equal(writes.some(row => row.update.$setOnInsert?.skuCareStep === 'LT-7'), false);

@@ -95,12 +95,6 @@ export default async function ReportsPage({
     );
   const tasks = data.tasks.filter((item) => !isCareOccasion(item) && ["due", "overdue", "done"].includes(item.status) && inRange(item.dueAt, from, to) && employeeMatches(item.owner));
   const currentDay = reportDay(new Date().toISOString());
-  const overdueByEmployee = new Map<string, number>();
-  for (const task of data.tasks) {
-    const due = reportDay(task.dueAt);
-    if (!isCareOccasion(task) && (task.status === "due" || task.status === "overdue") && due && due < currentDay)
-      overdueByEmployee.set(task.owner, (overdueByEmployee.get(task.owner) ?? 0) + 1);
-  }
   const lastCareByEmployee = new Map<string, string>();
   for (const activity of data.activities) {
     const day = reportDay(activity.occurredAt);
@@ -146,7 +140,6 @@ export default async function ReportsPage({
         ? satisfaction.reduce((a, b) => a + b, 0) / satisfaction.length
         : 0,
       done: assigned.filter((item) => item.status === "done").length,
-      overdue: overdueByEmployee.get(name) ?? 0,
       outsideSchedule: care.filter(item => !item.taskId).length,
       lastCare: lastCareByEmployee.get(name),
       onTimeRate: assigned.length ? assigned.filter(item => {
@@ -471,7 +464,6 @@ export default async function ReportsPage({
                 <th>LƯỢT CHĂM</th>
                 <th>SỐ KHÁCH</th>
                 <th>ĐÃ CHĂM / CẦN CHĂM</th>
-                <th>VIỆC QUÁ HẠN HIỆN TẠI</th>
                 <th>HOÀN THÀNH ĐÚNG HẠN</th>
                 <th>CHĂM NGOÀI LỊCH</th>
                 <th>CHĂM GẦN NHẤT</th>
@@ -496,8 +488,6 @@ export default async function ReportsPage({
                   <td>{row.care}</td>
                   <td>{row.customers}</td>
                   <td>{row.coverage.rate === null ? "—" : `${row.coverage.reached}/${row.coverage.due} (${(row.coverage.rate * 100).toFixed(1)}%)`}</td>
-                  <td>{row.overdue && hasPermission(user, "care")
-                    ? <Link href={`/care?${new URLSearchParams({ owner: row.name, status: "overdue" })}`}>{row.overdue}</Link> : row.overdue}</td>
                   <td>{row.onTimeRate === null ? "—" : `${(row.onTimeRate * 100).toFixed(1)}%`}</td>
                   <td>{row.outsideSchedule}</td>
                   <td>{row.lastCare?.split("-").reverse().join("/") || "—"}</td>
@@ -578,13 +568,6 @@ export default async function ReportsPage({
               <b>
                 {tasks.filter((item) => item.status === "done").length} (
                 {(taskCompletion * 100).toFixed(1)}%)
-              </b>
-            </p>
-            <p>
-              <AlertTriangle />
-              <span>Đang quá hạn</span>
-              <b className="danger-text">
-                {tasks.filter((item) => item.status === "overdue").length}
               </b>
             </p>
             <p>
