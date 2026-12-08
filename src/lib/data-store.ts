@@ -653,9 +653,58 @@ export async function getReportData(user?: SessionUser | null, options: {
   return { customers: sections.has("customers") ? customerData as unknown as Customer[] : [], tasks: taskData, activities: activityData, orders: orderData, tickets: ticketData };
 }
 
-export async function getDashboardCareWorkload(user: SessionUser, from: string, to: string) {
+export async function getDashboardCareOverview(user: SessionUser, from: string, to: string, employee: string, channel: CareActivity["channel"] | "", showCustomers: boolean, showCare: boolean) {
   const today = reportDay(new Date().toISOString());
-  const scope = ["admin", "super_admin"].includes(user.role) ? {} : { owner: user.name };
+  const owner = ["admin", "super_admin"].includes(user.role) ? employee : user.name;
+  const scope = { ...(owner ? { owner } : {}), ...(channel ? { channel } : {}) };
+  const match = (day: string) => day >= from && day <= to;
+  const db = hasDatabase() ? await getDatabase() : null;
+  const [customerCount, staff, careTasks, logs] = await Promise.all([
+    !showCustomers ? 0 : db ? db.collection(collections.customers).countDocuments(owner ? { owner } : {})
+      : customers.filter(row => !owner || row.owner === owner).length,
+    db && ["admin", "super_admin"].includes(user.role) ? db.collection(collections.users).distinct<string>("name", { active: true, archivedAt: { $exists: false } }) : [],
+    !showCare ? [] : db ? db.collection<CareTask>(collections.careTasks).find({
+      ...scope, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] },
+      dueAt: { $lte: dayBounds(to > today ? to : today)!.$lte },
+    }, { projection: { _id: 0, customerId: 1, dueAt: 1, status: 1, source: 1, occasion: 1 } }).toArray()
+      : tasks.filter(row => (!owner || row.owner === owner) && (!channel || row.channel === channel)),
+    !showCare ? [] : db ? db.collection<CareActivity>(collections.careActivities).find({
+      ...(owner ? { employee: owner } : {}), ...(channel ? { channel } : {}),
+      $or: [{ occurredAt: { $regex: /^\d{4}-\d{2}-\d{2}$/, $gte: from, $lte: to } },
+        { occurredAt: { $gte: dayBounds(from)!.$gte, $lte: dayBounds(to)!.$lte } }],
+    }, { projection: { _id: 0, customerId: 1, occurredAt: 1, contactStatus: 1, result: 1, adverseReaction: 1 } }).toArray()
+      : activities.filter(row => (!owner || row.employee === owner) && (!channel || row.channel === channel)),
+  ]);
+  const dueToday = new Set<string>(), due = new Set<string>(), late = new Set<string>(), scheduled = new Set<string>();
+  for (const task of careTasks) {
+    if (!task.customerId) continue;
+    const day = reportDay(task.dueAt);
+    if (!day) continue;
+    if (match(day)) scheduled.add(task.customerId);
+    if (!pendingCareStatuses.includes(task.status)) continue;
+    if (day === today) dueToday.add(task.customerId);
+    if (day >= today && match(day)) due.add(task.customerId);
+    if (day < today && day <= to && !task.occasion && task.source !== "birthday" && task.source !== "holiday") late.add(task.customerId);
+  }
+  const cared = new Set<string>(), contacted = new Set<string>(), result = new Set<string>(), unreachable = new Set<string>(), adverse = new Set<string>();
+  for (const activity of logs) {
+    const id = activity.customerId;
+    if (!id || !match(reportDay(activity.occurredAt))) continue;
+    cared.add(id);
+    if (activity.contactStatus === "Liên lạc được") contacted.add(id);
+    if (["Mua lại", "Hẹn mua"].includes(activity.result)) result.add(id);
+    if (activity.result === "Không liên lạc được" || ["Không nghe máy", "Không phản hồi tin nhắn", "Thuê bao / Sai số"].includes(activity.contactStatus)) unreachable.add(id);
+    if (activity.adverseReaction) adverse.add(id);
+  }
+  return { customerCount, staff: staff.filter(Boolean).sort((a, b) => a.localeCompare(b, "vi")), todayCount: dueToday.size, due: due.size, late: late.size,
+    cared: cared.size, contacted: contacted.size, result: result.size, unreachable: unreachable.size, adverse: adverse.size,
+    scheduled: scheduled.size, caredScheduled: [...cared].filter(id => scheduled.has(id)).length };
+}
+
+export async function getDashboardCareWorkload(user: SessionUser, from: string, to: string, employee = "", channel: CareActivity["channel"] | "" = "") {
+  const today = reportDay(new Date().toISOString());
+  const owner = ["admin", "super_admin"].includes(user.role) ? employee : user.name;
+  const scope = owner ? { owner } : {};
   const inPeriod = (dueAt: string) => {
     const day = reportDay(dueAt);
     return day >= from && day <= to;
@@ -695,7 +744,7 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
       pending: Array<{ _id: string; total: number; inPeriod: number }>;
       completion: Array<{ _id: string; total: number; done: number }>;
     }>([
-      { $match: { ...scope, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
+      { $match: { ...scope, ...(channel ? { channel } : {}), deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
       { $facet: {
         pending: [
           { $match: openCare }, ...rollingCareQueue(dayBounds(today)!.$gte),
@@ -716,7 +765,7 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
         { $match: scope }, { $group: { _id: byOwner, total: { $sum: 1 } } },
       ]).toArray(),
       db.collection<CareActivity>(collections.careActivities).find({
-        ...(scope.owner ? { employee: scope.owner } : {}), ...dateFilter("occurredAt", from, to),
+        ...(scope.owner ? { employee: scope.owner } : {}), ...(channel ? { channel } : {}), ...dateFilter("occurredAt", from, to),
       }, { projection: { _id: 0, employee: 1, contactStatus: 1, result: 1, adverseReaction: 1 } }).toArray(),
     ]);
     for (const name of staff) if (name) row(name);
@@ -726,8 +775,8 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
     for (const activity of activityRows) countActivity(activity);
   } else {
     for (const customer of customers) if (!scope.owner || customer.owner === scope.owner) row(customer.owner).customers++;
-    for (const activity of activities) if ((!scope.owner || activity.employee === scope.owner) && inPeriod(activity.occurredAt)) countActivity(activity);
-    const scoped = tasks.filter(task => !scope.owner || task.owner === scope.owner);
+    for (const activity of activities) if ((!scope.owner || activity.employee === scope.owner) && (!channel || activity.channel === channel) && inPeriod(activity.occurredAt)) countActivity(activity);
+    const scoped = tasks.filter(task => (!scope.owner || task.owner === scope.owner) && (!channel || task.channel === channel));
     const active = new Set<string>();
     for (const task of [...scoped].sort((a, b) => a.dueAt.localeCompare(b.dueAt))) {
       const current = row(task.owner);

@@ -4,15 +4,11 @@ import {
   CalendarCheck2,
   ChevronDown,
   ChevronUp,
-  CircleDollarSign,
   Headphones,
-  PhoneCall,
   ShoppingBag,
-  Target,
   UsersRound,
 } from "lucide-react";
-import { money } from "@/lib/demo-data";
-import { getDashboardCareWorkload, getDashboardData } from "@/lib/data-store";
+import { getDashboardCareOverview, getDashboardCareWorkload } from "@/lib/data-store";
 import { canSeeAll, hasPermission, roleLabel } from "@/lib/session";
 import { getCurrentUser } from "@/lib/current-user";
 import { monthEnd, validDay } from "@/lib/month-range";
@@ -39,7 +35,7 @@ const careOutcomeColumns = [
 ] as const;
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string; attributionEmployee?: string; salesDays?: string }>;
+  searchParams: Promise<{ workload?: string; from?: string; to?: string; month?: string; year?: string; employee?: string; channel?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string; attributionEmployee?: string; salesDays?: string }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   const today = reportDay(new Date().toISOString());
@@ -48,17 +44,20 @@ export default async function Dashboard({ searchParams }: {
   const canOpenCustomers = hasPermission(user, "customers");
   const canOpenReports = hasPermission(user, "reports");
   const showWorkload = Boolean(user && canViewCare && params.workload === "1");
-  const from = params.from || params.to || today;
-  const to = params.to || from;
+  const channels = ["Gọi điện", "Zalo", "Facebook", "SMS", "Trực tiếp"] as const;
+  const channel = channels.find(item => item === params.channel) || "";
+  const employee = canSeeAll(user) && typeof params.employee === "string" ? params.employee.slice(0, 120) : "";
+  const monthFilter = typeof params.month === "string" && monthEnd(params.month) ? params.month : "";
+  const yearFilter = typeof params.year === "string" && /^20\d{2}$/.test(params.year) ? params.year : "";
+  const from = monthFilter ? `${monthFilter}-01` : yearFilter ? `${yearFilter}-01-01` : params.from || params.to || today;
+  const to = monthFilter ? monthEnd(monthFilter)! : yearFilter ? `${yearFilter}-12-31` : params.to || from;
   const validRange = validDay(from) && validDay(to) && from <= to;
   const showAttribution = Boolean(showWorkload && canOpenReports && params.attribution === "1" && validRange);
-  const salesDays = params.salesDays === "7" ? 7 : params.salesDays === "30" ? 30 : 1;
-  const salesFrom = new Date(Date.parse(today) - (salesDays - 1) * 86400000).toISOString().slice(0, 10);
-  const [sourceData, workloadRows, attribution, sales] = await Promise.all([
-    getDashboardData(user),
-    showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to) : [],
+  const [overview, workloadRows, attribution, sales] = await Promise.all([
+    user ? getDashboardCareOverview(user, validRange ? from : today, validRange ? to : today, employee, channel, canViewCustomers, canViewCare) : null,
+    showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to, employee, channel) : [],
     showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: "", customer: "", product: "", unit: "", includeUnattributed: true }, user) : null,
-    user && canOpenReports && !user.mustChangePassword ? getDashboardSales(user, salesFrom, today) : null,
+    user && canOpenReports && !user.mustChangePassword && validRange ? getDashboardSales(user, from, to, employee) : null,
   ]);
   const employeeOptions = [...new Set([
     ...workloadRows.map(row => row.owner),
@@ -77,19 +76,10 @@ export default async function Dashboard({ searchParams }: {
   const attributionPage = Math.min(pageNumber(params.attributionPage), Math.max(1, Math.ceil(attributionRows.length / attributionSize)));
   const sort = params.sort && Object.hasOwn(workloadSorts, params.sort) ? params.sort as keyof typeof workloadSorts : "pendingInPeriod";
   const ascending = params.direction === "asc";
-  const workloadParams = { workload: "1", from, to, sort, direction: ascending ? "asc" : "desc" };
+  const filters = { from, to, employee, channel };
+  const workloadParams = { ...filters, workload: "1", sort, direction: ascending ? "asc" : "desc" };
   const expandedParams = { ...workloadParams, ...(showAttribution ? { attribution: "1", attributionStatus, attributionEmployee } : {}) };
   const attributionHref = `/?${new URLSearchParams(showAttribution ? workloadParams : { ...workloadParams, attribution: "1" })}#care-attribution`;
-  const month = today.slice(0, 7);
-  const year = today.slice(0, 4);
-  const periods = [
-    { label: "Hôm nay", start: today, end: today },
-    { label: "Tháng này", start: `${month}-01`, end: monthEnd(month)! },
-    { label: "Năm nay", start: `${year}-01-01`, end: `${year}-12-31` },
-  ];
-  const periodHref = (start: string, end: string) => `/?${new URLSearchParams({
-    ...expandedParams, from: start, to: end,
-  })}#care-workload`;
   const dateLabel = (day: string) => day.split("-").reverse().join("/");
   const value = (row: typeof workloadRows[number]) => sort === "completion" ? (row.scheduled ? row.completed / row.scheduled : -1) : row[sort];
   const workload = [...workloadRows].sort((a, b) => (ascending ? value(a) - value(b) : value(b) - value(a)) || a.owner.localeCompare(b.owner, "vi"));
@@ -102,98 +92,18 @@ export default async function Dashboard({ searchParams }: {
   const sortHref = (column: keyof typeof workloadSorts) => `/?${new URLSearchParams({
     ...expandedParams, sort: column, direction: sort === column && !ascending ? "asc" : "desc",
   })}#care-workload`;
-  const data = {
-    customers: canViewCustomers ? sourceData.customers : [],
-    orders: canViewCustomers ? sourceData.orders : [],
-    activities: canViewCare ? sourceData.activities : [],
-  };
-  const activities = data.activities.filter((x) =>
-      x.occurredAt.startsWith(month),
-    ),
-    orders = data.orders.filter((x) => x.orderDate.startsWith(month));
-  const todayCount = canViewCare ? sourceData.todayCount : 0,
-    openCount = canViewCare ? sourceData.openCount : 0;
-  const contacted = activities.filter(
-      (x) => x.contactStatus === "Liên lạc được",
-    ).length,
-    closed = activities.filter(
-      (x) => x.result.includes("Mua lại") || x.result.includes("Hẹn mua"),
-    ).length,
-    revenue = orders
-      .filter((x) => x.status === "Mua hàng")
-      .reduce((s, x) => s + x.total, 0),
-    repurchase = orders
-      .filter((x) => x.purchaseType === "Mua lại" && x.status === "Mua hàng")
-      .reduce((s, x) => s + x.total, 0);
-  const contactRate = activities.length ? contacted / activities.length : 0,
-    closeRate = activities.length ? closed / activities.length : 0;
-  const stats =
-    user?.role === "sales"
-      ? [
-          {
-            label: "Khách hàng phụ trách",
-            value: String(data.customers.length),
-            note: "Hồ sơ đang được giao",
-            icon: UsersRound,
-            tone: "blue",
-          },
-          {
-            label: "Đơn hàng trong tháng",
-            value: String(orders.length),
-            note: money.format(revenue),
-            icon: ShoppingBag,
-            tone: "violet",
-          },
-          {
-            label: "Khách mua lại",
-            value: String(
-              orders.filter((x) => x.purchaseType === "Mua lại").length,
-            ),
-            note: money.format(repurchase),
-            icon: CircleDollarSign,
-            tone: "green",
-          },
-          {
-            label: "Cần làm hôm nay",
-            value: String(todayCount),
-            note: `${openCount} lịch đang chờ`,
-            icon: CalendarCheck2,
-            tone: "orange",
-          },
-        ]
-      : [
-          {
-            label:
-              user && ["admin", "super_admin"].includes(user.role)
-                ? "Tổng khách hàng"
-                : "Khách hàng phụ trách",
-            value: String(data.customers.length),
-            note: "Hồ sơ đang theo dõi",
-            icon: UsersRound,
-            tone: "blue",
-          },
-          {
-            label: "Cần làm hôm nay",
-            value: String(todayCount),
-            note: `${openCount} lịch đang chờ`,
-            icon: CalendarCheck2,
-            tone: "orange",
-          },
-          {
-            label: "Tỷ lệ liên lạc",
-            value: `${(contactRate * 100).toFixed(1)}%`,
-            note: `${contacted}/${activities.length} lượt trong tháng`,
-            icon: PhoneCall,
-            tone: "green",
-          },
-          {
-            label: "Tỷ lệ có kết quả",
-            value: `${(closeRate * 100).toFixed(1)}%`,
-            note: `${closed} lượt mua lại / hẹn mua`,
-            icon: Target,
-            tone: "violet",
-          },
-        ];
+  const todayCount = overview?.todayCount ?? 0;
+  const stats = [
+    { label: "Tổng khách hàng", value: overview?.customerCount ?? 0, note: "Hồ sơ trong phạm vi phụ trách", icon: UsersRound, tone: "blue" },
+    { label: "Tổng khách cần chăm hôm nay", value: todayCount, note: "Khách còn lịch cần xử lý hôm nay", icon: CalendarCheck2, tone: "orange" },
+  ];
+  const metrics = overview ? [
+    { label: "Khách đã chăm", count: overview.cared, numerator: overview.caredScheduled, denominator: overview.scheduled, basis: "khách có lịch trong kỳ" },
+    { label: "Liên hệ được", count: overview.contacted, numerator: overview.contacted, denominator: overview.cared, basis: "khách đã chăm" },
+    { label: "Có kết quả / hẹn mua", count: overview.result, numerator: overview.result, denominator: overview.cared, basis: "khách đã chăm" },
+    { label: "Không liên hệ được", count: overview.unreachable, numerator: overview.unreachable, denominator: overview.cared, basis: "khách đã chăm" },
+  ] : [];
+  const toggleHref = `/?${new URLSearchParams(showWorkload ? filters : workloadParams)}#${showWorkload ? "care-workload-toggle" : "care-workload"}`;
   return (
     <>
       <section className="dashboard-welcome">
@@ -223,7 +133,25 @@ export default async function Dashboard({ searchParams }: {
           )}
         </div>
       </section>
-      <section className="stat-grid">
+      <form action="/" method="get" className="panel report-filter dashboard-overview-filter" key={`${from}/${to}/${employee}/${channel}`}>
+        {showWorkload && <input type="hidden" name="workload" value="1" />}
+        {showAttribution && <input type="hidden" name="attribution" value="1" />}
+        <Link className={from === today && to === today ? "primary-button" : "secondary-button"}
+          href={`/?${new URLSearchParams({ ...(showWorkload ? expandedParams : filters), from: today, to: today })}`}>Hôm nay</Link>
+        <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
+        <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
+        <label>Tháng<input type="month" name="month" /></label>
+        <label>Năm<input type="number" name="year" min="2000" max="2099" placeholder="YYYY" /></label>
+        {canSeeAll(user) && <label>Nhân viên<select name="employee" defaultValue={employee}>
+          <option value="">Tất cả nhân viên</option>{[...new Set([...(overview?.staff ?? []), ...(employee ? [employee] : []), "Chưa phân công"])].map(name => <option key={name}>{name}</option>)}
+        </select></label>}
+        {canViewCare && <label>Kênh chăm sóc<select name="channel" defaultValue={channel}><option value="">Tất cả kênh</option>
+          {channels.map(item => <option key={item}>{item}</option>)}</select></label>}
+        <button className="primary-button">Lọc</button>
+        <small>Chọn tháng hoặc năm để dùng cả kỳ thay cho khoảng ngày.</small>
+      </form>
+      {!validRange && <p role="alert">Khoảng ngày không hợp lệ. Đang hiển thị số liệu chăm sóc hôm nay.</p>}
+      <section className="stat-grid dashboard-overview-stats">
         {stats.map((s) => {
           const I = s.icon;
           return (
@@ -233,8 +161,8 @@ export default async function Dashboard({ searchParams }: {
               </div>
               <div className="stat-main">
                 <span>{s.label}</span>
-                {s.label === "Cần làm hôm nay" && canViewCare ? (
-                  <strong><Link className="dashboard-workload-link" href={showWorkload ? "/#care-workload-toggle" : "/?workload=1#care-workload"}
+                {s.icon === CalendarCheck2 && canViewCare ? (
+                  <strong><Link className="dashboard-workload-link" href={toggleHref}
                     id="care-workload-toggle"
                     title={showWorkload ? "Ẩn chi tiết" : "Xem chi tiết"}
                     aria-label={`Cần làm hôm nay: ${s.value} lịch. ${showWorkload ? "Ẩn chi tiết" : "Xem chi tiết theo nhân viên"}`}>
@@ -247,6 +175,25 @@ export default async function Dashboard({ searchParams }: {
           );
         })}
       </section>
+      {canViewCare && <div className="dashboard-overview-panels">
+        <section className="panel progress-card">
+          <div className="panel-head"><div><h2>Hiệu quả chăm sóc</h2><p>{dateLabel(validRange ? from : today)} – {dateLabel(validRange ? to : today)}</p></div></div>
+          {metrics.map(metric => {
+            const rate = metric.denominator ? 100 * metric.numerator / metric.denominator : 0;
+            return <div className="progress-metric" key={metric.label}>
+              <div><span>{metric.label}</span><b>{metric.count.toLocaleString("vi-VN")} khách · {metric.denominator ? `${rate.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%` : "—"}</b></div>
+              <i><em style={{ width: `${rate}%` }} /></i>
+              <small>{metric.numerator}/{metric.denominator} {metric.basis}</small>
+            </div>;
+          })}
+        </section>
+        <section className="panel focus-card dashboard-care-attention">
+          <div className="panel-head"><h2>Cần chú ý xử lý</h2></div>
+          <div><Headphones size={18} /><span>Khách có phản ứng bất thường</span><strong>{overview?.adverse ?? 0}</strong></div>
+          <div><CalendarCheck2 size={18} /><span>Khách quá hạn <small>Lịch đã qua ngày và chưa hoàn thành</small></span><strong>{overview?.late ?? 0}</strong></div>
+          <div><ShoppingBag size={18} /><span>Khách đến hạn trong kỳ</span><strong>{overview?.due ?? 0}</strong></div>
+        </section>
+      </div>}
       {showWorkload && (
         <section id="care-workload" className="panel dashboard-workload">
           <div className="panel-head">
@@ -254,26 +201,10 @@ export default async function Dashboard({ searchParams }: {
               {validRange && <p role="status">Đang xem <strong>{from === to ? dateLabel(from) : `${dateLabel(from)} – ${dateLabel(to)}`}</strong></p>}
               <p>Bộ lọc áp dụng cho nhiệm vụ, số chưa xử lý, tỷ lệ hoàn thành và kết quả chăm sóc trong kỳ.</p>
             </div>
-            <Link href="/#care-workload-toggle" className="secondary-button dashboard-workload-collapse" title="Ẩn chi tiết" aria-label="Ẩn chi tiết">
+            <Link href={toggleHref} className="secondary-button dashboard-workload-collapse" title="Ẩn chi tiết" aria-label="Ẩn chi tiết">
               <ChevronUp size={18} aria-hidden />
             </Link>
           </div>
-          <form key={`${from}/${to}`} action="/#care-workload" method="get" className="report-filter">
-            <input type="hidden" name="workload" value="1" />
-            <input type="hidden" name="sort" value={sort} />
-            <input type="hidden" name="direction" value={ascending ? "asc" : "desc"} />
-            {showAttribution && <input type="hidden" name="attribution" value="1" />}
-            {showAttribution && <input type="hidden" name="attributionStatus" value={attributionStatus} />}
-            {attributionEmployee && <input type="hidden" name="attributionEmployee" value={attributionEmployee} />}
-            <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
-            <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
-            <button className="primary-button">Áp dụng</button>
-            {periods.map(period => {
-              const selected = from === period.start && to === period.end;
-              return <Link key={period.label} className={selected ? "primary-button" : "secondary-button"}
-                href={periodHref(period.start, period.end)} aria-current={selected ? "true" : undefined}>{period.label}</Link>;
-            })}
-          </form>
           {!validRange ? <p className="dashboard-empty" role="alert">Chọn ngày hợp lệ. Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p> : (
             <><div className="table-wrap"><table>
               <thead><tr><th>Nhân viên</th>{([...countColumns, "completion"] as const).map(column => (
@@ -373,74 +304,7 @@ export default async function Dashboard({ searchParams }: {
           )}
         </section>
       )}
-      <div className="dashboard-workload-panels">
-        <aside className="dashboard-workload-panels-inner">
-          <section className="panel progress-card">
-            <div className="panel-head">
-              <div>
-                <h2>Hiệu quả tháng này</h2>
-                <p>{user && ["admin", "super_admin"].includes(user.role) ? "Trong phạm vi bạn được quản lý" : "Kết quả chăm sóc của bạn"}</p>
-              </div>
-            </div>
-            <div className="progress-metric">
-              <div>
-                <span>Liên lạc được</span>
-                <b>{(contactRate * 100).toFixed(1)}%</b>
-              </div>
-              <i>
-                <em style={{ width: `${contactRate * 100}%` }} />
-              </i>
-              <small>
-                {contacted} trên {activities.length} lượt chăm sóc
-              </small>
-            </div>
-            <div className="progress-metric">
-              <div>
-                <span>Có kết quả mua lại / hẹn mua</span>
-                <b>{(closeRate * 100).toFixed(1)}%</b>
-              </div>
-              <i>
-                <em
-                  className="green-bar"
-                  style={{ width: `${closeRate * 100}%` }}
-                />
-              </i>
-              <small>{closed} lượt có kết quả</small>
-            </div>
-          </section>
-          <section className="panel focus-card">
-            <div className="panel-head">
-              <div>
-                <h2>Cần chú ý</h2>
-                <p>Tín hiệu cần theo dõi</p>
-              </div>
-            </div>
-            {canOpenReports && <Link href="/reports">
-              <Headphones />
-              <span>
-                <b>
-                  {activities.filter((x) => x.adverseReaction).length} phản ứng
-                  bất thường
-                </b>
-                <small>Kiểm tra lịch sử chăm sóc</small>
-              </span>
-              <ArrowRight />
-            </Link>}
-            {canOpenCustomers && <Link href="/customers">
-              <ShoppingBag />
-              <span>
-                <b>
-                  {data.customers.filter((x) => x.status === "due").length}{" "}
-                  khách cần liên hệ
-                </b>
-                <small>Xem danh sách phụ trách</small>
-              </span>
-              <ArrowRight />
-            </Link>}
-          </section>
-        </aside>
-      </div>
-      {sales && <DashboardSales sales={sales} days={salesDays} query={showWorkload ? expandedParams : {}} />}
+      {sales && <DashboardSales sales={sales} />}
     </>
   );
 }

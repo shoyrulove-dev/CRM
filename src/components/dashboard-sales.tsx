@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { money } from "@/lib/demo-data";
 import type { getDashboardSales } from "@/lib/dashboard-sales";
 
@@ -8,10 +7,8 @@ const dateRange = (from: string, to: string) => {
   return from === to ? format(from) : `${format(from)} – ${format(to)}`;
 };
 
-export function DashboardSales({ sales, days, query }: {
+export function DashboardSales({ sales }: {
   sales: Awaited<ReturnType<typeof getDashboardSales>>;
-  days: number;
-  query: Record<string, string>;
 }) {
   const max = Math.max(1, ...sales.points.map(point => point.total));
   const current = dateRange(sales.period.from, sales.period.to);
@@ -27,15 +24,10 @@ export function DashboardSales({ sales, days, query }: {
   }).join(" ");
   const currentPath = single ? "" : curve("total");
   return <section id="dashboard-sales" className="dashboard-sales">
-    <div className="dashboard-sales-filters" aria-label="Kỳ doanh số">
-      {[[1, "Hôm nay"], [7, "7 ngày"], [30, "30 ngày"]].map(([length, label]) =>
-        <Link key={length} className={days === length ? "primary-button" : "secondary-button"}
-          aria-current={days === length ? "true" : undefined}
-          href={`/?${new URLSearchParams({ ...query, salesDays: String(length) })}#dashboard-sales`}>{label}</Link>)}
-    </div>
     <div className="dashboard-workload-panels-inner">
       <section className="panel dashboard-sales-card">
         <h2>Doanh số</h2>
+        <p>{current}{sales.bucketSize > 1 ? ` · Mỗi điểm tối đa ${sales.bucketSize} ngày` : ""}</p>
         <dl className="dashboard-sales-counts"><div><dt>Doanh số tổng</dt><dd>{money.format(sales.total)}</dd></div>
           <div><dt>Doanh số mua lại</dt><dd>{money.format(sales.repeatTotal)}</dd></div></dl>
         <figure className="dashboard-sales-figure">
@@ -57,7 +49,7 @@ export function DashboardSales({ sales, days, query }: {
         </figure>
         <details><summary>Xem số liệu biểu đồ</summary>
           <div className="table-wrap"><table>
-            <thead><tr><th scope="col">Ngày</th><th scope="col">Doanh số tổng</th><th scope="col">Doanh số mua lại</th></tr></thead>
+            <thead><tr><th scope="col">{sales.bucketSize > 1 ? "Từ ngày" : "Ngày"}</th><th scope="col">Doanh số tổng</th><th scope="col">Doanh số mua lại</th></tr></thead>
             <tbody>{sales.points.map(point => <tr key={point.label}><th scope="row">{point.label}</th><td>{money.format(point.total)}</td><td>{money.format(point.repeat)}</td></tr>)}</tbody>
           </table></div>
         </details>
