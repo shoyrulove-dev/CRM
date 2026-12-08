@@ -2,53 +2,47 @@ import Link from "next/link";
 import {
   ArrowRight,
   CalendarCheck2,
-  CheckCircle2,
   CircleDollarSign,
-  Clock3,
   Headphones,
   PhoneCall,
   ShoppingBag,
   Target,
   UsersRound,
 } from "lucide-react";
-import { StatusPill } from "@/components/status-pill";
 import { money } from "@/lib/demo-data";
-import { getDashboardData } from "@/lib/data-store";
+import { getDashboardCareWorkload, getDashboardData } from "@/lib/data-store";
 import { hasPermission, roleLabel } from "@/lib/session";
 import { getCurrentUser } from "@/lib/current-user";
+import { monthEnd, validDay } from "@/lib/month-range";
+import { reportDay } from "@/lib/report-filters";
 export const dynamic = "force-dynamic";
-function displayDue(value: string) {
-  const parsed = new Date(value);
-  if (!Number.isNaN(parsed.getTime()))
-    return parsed.toLocaleString("vi-VN", {
-      dateStyle: "short",
-      timeStyle: "short",
-      timeZone: "Asia/Bangkok",
-    });
-  return value || "Chưa đặt thời hạn";
-}
-export default async function Dashboard() {
-  const user = await getCurrentUser(),
-    sourceData = await getDashboardData(user),
-    canViewCustomers = hasPermission(user, "customers") || hasPermission(user, "reports"),
-    canViewCare = hasPermission(user, "care") || hasPermission(user, "reports"),
-    canOpenCustomers = hasPermission(user, "customers"),
-    canOpenReports = hasPermission(user, "reports"),
-    data = {
-      ...sourceData,
-      customers: canViewCustomers ? sourceData.customers : [],
-      orders: canViewCustomers ? sourceData.orders : [],
-      tasks: canViewCare ? sourceData.tasks : [],
-      activities: canViewCare ? sourceData.activities : [],
-      tickets: hasPermission(user, "tickets") ? sourceData.tickets : [],
-    },
-    today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date()),
-    month = today.slice(0, 7);
+export default async function Dashboard({ searchParams }: {
+  searchParams: Promise<{ workload?: string; from?: string; to?: string }>;
+}) {
+  const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
+  const today = reportDay(new Date().toISOString());
+  const canViewCustomers = hasPermission(user, "customers") || hasPermission(user, "reports");
+  const canViewCare = hasPermission(user, "care") || hasPermission(user, "reports");
+  const canOpenCustomers = hasPermission(user, "customers");
+  const canOpenReports = hasPermission(user, "reports");
+  const showWorkload = Boolean(user && canViewCare && params.workload === "1");
+  const from = params.from || params.to || today;
+  const to = params.to || from;
+  const validRange = validDay(from) && validDay(to) && from <= to;
+  const [sourceData, workload] = await Promise.all([
+    getDashboardData(user),
+    showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to) : [],
+  ]);
+  const data = {
+    customers: canViewCustomers ? sourceData.customers : [],
+    orders: canViewCustomers ? sourceData.orders : [],
+    activities: canViewCare ? sourceData.activities : [],
+  };
+  const month = today.slice(0, 7);
   const activities = data.activities.filter((x) =>
       x.occurredAt.startsWith(month),
     ),
-    orders = data.orders.filter((x) => x.orderDate.startsWith(month)),
-    openTasks = data.tasks.filter((x) => x.status !== "done");
+    orders = data.orders.filter((x) => x.orderDate.startsWith(month));
   const todayCount = canViewCare ? sourceData.todayCount : 0,
     openCount = canViewCare ? sourceData.openCount : 0;
   const contacted = activities.filter(
@@ -64,8 +58,7 @@ export default async function Dashboard() {
       .filter((x) => x.purchaseType === "Mua lại" && x.status === "Mua hàng")
       .reduce((s, x) => s + x.total, 0);
   const contactRate = activities.length ? contacted / activities.length : 0,
-    closeRate = activities.length ? closed / activities.length : 0,
-    done = canViewCare ? sourceData.doneCount : 0;
+    closeRate = activities.length ? closed / activities.length : 0;
   const stats =
     user?.role === "sales"
       ? [
@@ -93,8 +86,8 @@ export default async function Dashboard() {
             tone: "green",
           },
           {
-            label: "Việc cần xử lý",
-            value: String(openCount),
+            label: "Cần làm hôm nay",
+            value: String(todayCount),
             note: `${openCount} lịch đang chờ`,
             icon: CalendarCheck2,
             tone: "orange",
@@ -172,79 +165,46 @@ export default async function Dashboard() {
               </div>
               <div className="stat-main">
                 <span>{s.label}</span>
-                <strong>{s.value}</strong>
+                {s.label === "Cần làm hôm nay" && canViewCare ? (
+                  <strong><Link className="dashboard-workload-link" href="/?workload=1#care-workload" aria-label={`Cần làm hôm nay: ${s.value} lịch. Xem chi tiết theo nhân viên`}>{s.value} <ArrowRight size={16} aria-hidden /></Link></strong>
+                ) : <strong>{s.value}</strong>}
                 <small>{s.note}</small>
               </div>
             </article>
           );
         })}
       </section>
-      <div className="saas-dashboard-grid">
-        <section className="panel dashboard-priority">
+      {showWorkload && (
+        <section id="care-workload" className="panel dashboard-workload">
           <div className="panel-head">
-            <div>
-              <h2>Ưu tiên xử lý</h2>
-              <p>Sắp xếp theo lịch hẹn gần nhất</p>
-            </div>
-            {canViewCare && (
-              <Link href="/care">
-                Xem tất cả <ArrowRight size={15} />
-              </Link>
-            )}
+            <div><h2>Công việc theo nhân viên</h2><p>Tỷ lệ hoàn thành tính theo ngày hẹn trong kỳ. Tổng đang chờ tính trên mọi ngày.</p></div>
+            <Link href="/" className="secondary-button">Đóng chi tiết</Link>
           </div>
-          <div className="task-summary">
-            <span>
-              <b>{todayCount}</b> Hôm nay
-            </span>
-            <span>
-              <b className="green-text">{done}</b> Hoàn thành
-            </span>
-          </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>KHÁCH HÀNG</th>
-                  <th>CÔNG VIỆC</th>
-                  <th>THỜI HẠN</th>
-                  <th>TRẠNG THÁI</th>
-                </tr>
-              </thead>
+          <form action="/#care-workload" method="get" className="report-filter">
+            <input type="hidden" name="workload" value="1" />
+            <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
+            <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
+            <button className="primary-button">Áp dụng</button>
+            <Link className="secondary-button" href="/?workload=1#care-workload">Hôm nay</Link>
+            <Link className="secondary-button" href={`/?workload=1&from=${month}-01&to=${monthEnd(month)}#care-workload`}>Tháng này</Link>
+            <Link className="secondary-button" href={`/?workload=1&from=${today.slice(0, 4)}-01-01&to=${today.slice(0, 4)}-12-31#care-workload`}>Năm nay</Link>
+          </form>
+          {!validRange ? <p className="dashboard-empty" role="alert">Chọn ngày hợp lệ. Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p> : (
+            <div className="table-wrap"><table>
+              <thead><tr><th>Nhân viên</th><th>Chưa xử lý trong kỳ</th><th>Tổng đang chờ</th><th>Tỷ lệ hoàn thành trong kỳ</th></tr></thead>
               <tbody>
-                {openTasks.slice(0, 7).map((x) => (
-                  <tr key={x.id}>
-                    <td>
-                      <strong>{x.customer}</strong>
-                      <small>{x.phone}</small>
-                    </td>
-                    <td>
-                      {x.purpose}
-                      <small>{x.channel}</small>
-                    </td>
-                    <td className={x.status === "overdue" ? "danger-text" : ""}>
-                      <Clock3 size={14} />
-                      {displayDue(x.dueAt)}
-                    </td>
-                    <td>
-                      <StatusPill status={x.status} />
-                    </td>
-                  </tr>
-                ))}
-                {!openTasks.length && (
-                  <tr>
-                    <td colSpan={4}>
-                      <div className="dashboard-empty">
-                        <CheckCircle2 />
-                        Không còn công việc chờ xử lý
-                      </div>
-                    </td>
-                  </tr>
-                )}
+                {workload.map(row => <tr key={row.owner}>
+                  <td>{row.owner}</td><td>{row.pendingInPeriod}</td><td>{row.totalPending}</td>
+                  <td>{row.scheduled ? `${(100 * row.completed / row.scheduled).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}% (${row.completed}/${row.scheduled})` : "—"}</td>
+                </tr>)}
+                {!workload.length && <tr><td colSpan={4}>Chưa có lịch chăm sóc phù hợp.</td></tr>}
               </tbody>
-            </table>
-          </div>
+            </table></div>
+          )}
         </section>
-        <aside className="dashboard-side">
+      )}
+      <div className="dashboard-workload-panels">
+        <aside className="dashboard-workload-panels-inner">
           <section className="panel progress-card">
             <div className="panel-head">
               <div>

@@ -653,6 +653,74 @@ export async function getReportData(user?: SessionUser | null, options: {
   return { customers: sections.has("customers") ? customerData as unknown as Customer[] : [], tasks: taskData, activities: activityData, orders: orderData, tickets: ticketData };
 }
 
+export async function getDashboardCareWorkload(user: SessionUser, from: string, to: string) {
+  const today = reportDay(new Date().toISOString());
+  const scope = ["admin", "super_admin"].includes(user.role) ? {} : { owner: user.name };
+  const inPeriod = (dueAt: string) => {
+    const day = reportDay(dueAt);
+    return day >= from && day <= to;
+  };
+  const results = new Map<string, { owner: string; pendingInPeriod: number; totalPending: number; completed: number; scheduled: number }>();
+  function row(owner: string) {
+    const name = owner || "Chưa phân công";
+    const value = results.get(name) ?? { owner: name, pendingInPeriod: 0, totalPending: 0, completed: 0, scheduled: 0 };
+    results.set(name, value);
+    return value;
+  }
+  if (hasDatabase()) {
+    const db = await getDatabase();
+    const period = { $or: [
+      { dueAt: { $regex: /^\d{4}-\d{2}-\d{2}$/, $gte: from, $lte: to } },
+      { dueAt: { $gte: dayBounds(from)!.$gte, $lte: dayBounds(to)!.$lte, $regex: /T/ } },
+    ] };
+    const byOwner = { $ifNull: ["$owner", "Chưa phân công"] };
+    const [staff, stats] = await Promise.all([
+      scope.owner ? Promise.resolve([scope.owner]) : db.collection(collections.users).distinct<string>("name", {
+        active: true, archivedAt: { $exists: false }, role: { $in: ["care", "sales"] },
+      }),
+      db.collection(collections.careTasks).aggregate<{
+      pending: Array<{ _id: string; total: number; inPeriod: number }>;
+      completion: Array<{ _id: string; total: number; done: number }>;
+    }>([
+      { $match: { ...scope, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
+      { $facet: {
+        pending: [
+          { $match: openCare }, ...rollingCareQueue(dayBounds(today)!.$gte),
+          { $set: { inPeriod: { $cond: [
+            { $eq: [{ $strLenCP: { $ifNull: ["$dueAt", ""] } }, 10] },
+            { $and: [{ $gte: ["$dueAt", from] }, { $lte: ["$dueAt", to] }] },
+            { $and: [{ $gte: ["$dueAt", dayBounds(from)!.$gte] }, { $lte: ["$dueAt", dayBounds(to)!.$lte] }] },
+          ] } } },
+          { $group: { _id: byOwner, total: { $sum: 1 }, inPeriod: { $sum: { $cond: ["$inPeriod", 1, 0] } } } },
+        ],
+        completion: [
+          { $match: period },
+          { $group: { _id: byOwner, total: { $sum: 1 }, done: { $sum: { $cond: [{ $eq: ["$status", "done"] }, 1, 0] } } } },
+        ],
+      } },
+    ]).next()]);
+    for (const name of staff) if (name) row(name);
+    for (const item of stats?.pending ?? []) Object.assign(row(item._id), { totalPending: item.total, pendingInPeriod: item.inPeriod });
+    for (const item of stats?.completion ?? []) Object.assign(row(item._id), { scheduled: item.total, completed: item.done });
+  } else {
+    const scoped = tasks.filter(task => !scope.owner || task.owner === scope.owner);
+    const active = new Set<string>();
+    for (const task of [...scoped].sort((a, b) => a.dueAt.localeCompare(b.dueAt))) {
+      const current = row(task.owner);
+      if (inPeriod(task.dueAt)) {
+        current.scheduled++;
+        if (task.status === "done") current.completed++;
+      }
+      const key = task.customerId || task.id;
+      if (!pendingCareStatuses.includes(task.status) || reportDay(task.dueAt) < today || active.has(key)) continue;
+      active.add(key);
+      current.totalPending++;
+      if (inPeriod(task.dueAt)) current.pendingInPeriod++;
+    }
+  }
+  return [...results.values()].sort((a, b) => b.pendingInPeriod - a.pendingInPeriod || a.owner.localeCompare(b.owner, "vi"));
+}
+
 export async function getDashboardData(user?: SessionUser | null) {
   if (!hasDatabase()) {
     const report = await getReportData(user);

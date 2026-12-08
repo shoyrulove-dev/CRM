@@ -83,6 +83,10 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .stat-main > small { font-size: 10.152px; line-height: 1.5; color: var(--muted); }
 .saas-dashboard-grid { grid-template-columns: minmax(0, 1fr) 310px; gap: 22px; align-items: start; }
 .dashboard-side { gap: 20px; }
+.dashboard-workload { scroll-margin-top: 90px; margin-bottom: 20px; }
+.dashboard-workload-link { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); }
+.dashboard-workload-link:hover { color: var(--text); }
+.dashboard-workload-panels-inner { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); gap: 20px; }
 .task-summary { padding: 12px 22px; font-size: 11.28px; gap: 24px; background: #fafbfc; border-block: 1px solid var(--line); }
 .task-summary b { font-size: 14.664px; }
 table { font-size: 11.28px; }
