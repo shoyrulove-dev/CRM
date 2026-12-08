@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { money } from "@/lib/demo-data";
 import { getDashboardCareWorkload, getDashboardData } from "@/lib/data-store";
-import { hasPermission, roleLabel } from "@/lib/session";
+import { canSeeAll, hasPermission, roleLabel } from "@/lib/session";
 import { getCurrentUser } from "@/lib/current-user";
 import { monthEnd, validDay } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
@@ -29,7 +29,7 @@ const workloadSorts = {
 } as const;
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string }>;
+  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string; attributionEmployee?: string }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   const today = reportDay(new Date().toISOString());
@@ -47,15 +47,25 @@ export default async function Dashboard({ searchParams }: {
     showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to) : [],
     showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: "", customer: "", product: "", unit: "", includeUnattributed: true }, user) : null,
   ]);
-  const attributionStatus = params.attributionStatus === "all" || params.attributionStatus === "unlinked" ? params.attributionStatus : "linked";
-  const attributionRows = (attribution?.rows ?? []).filter(row => attributionStatus === "all" ||
-    row.at(-1) === (attributionStatus === "linked" ? "Đã gắn lượt chăm" : "Chưa gắn lượt chăm"));
+  const employeeOptions = [...new Set([
+    ...workloadRows.map(row => row.owner),
+    ...(attribution?.attributionSummary?.staff.map(row => row.employee) ?? []),
+  ])].filter(name => name && name !== "Chưa phân công").sort((a, b) => a.localeCompare(b, "vi"));
+  const attributionEmployee = canSeeAll(user) && params.attributionEmployee && employeeOptions.includes(params.attributionEmployee)
+    ? params.attributionEmployee : "";
+  const attributionStatus = !attributionEmployee && (params.attributionStatus === "all" || params.attributionStatus === "unlinked")
+    ? params.attributionStatus : "linked";
+  const attributionRows = (attribution?.rows ?? []).filter(row => (!attributionEmployee || row[4] === attributionEmployee) && (attributionStatus === "all" ||
+    row.at(-1) === (attributionStatus === "linked" ? "Đã gắn lượt chăm" : "Chưa gắn lượt chăm")));
+  const duration = (attribution?.attributionSummary?.staff ?? [])
+    .filter(row => !attributionEmployee || row.employee === attributionEmployee)
+    .reduce((total, row) => ({ orders: total.orders + row.credited, days: total.days + row.creditedDays }), { orders: 0, days: 0 });
   const attributionSize = 15;
   const attributionPage = Math.min(pageNumber(params.attributionPage), Math.max(1, Math.ceil(attributionRows.length / attributionSize)));
   const sort = params.sort && Object.hasOwn(workloadSorts, params.sort) ? params.sort as keyof typeof workloadSorts : "pendingInPeriod";
   const ascending = params.direction === "asc";
   const workloadParams = { workload: "1", from, to, sort, direction: ascending ? "asc" : "desc" };
-  const expandedParams = { ...workloadParams, ...(showAttribution ? { attribution: "1", attributionStatus } : {}) };
+  const expandedParams = { ...workloadParams, ...(showAttribution ? { attribution: "1", attributionStatus, attributionEmployee } : {}) };
   const attributionHref = `/?${new URLSearchParams(showAttribution ? workloadParams : { ...workloadParams, attribution: "1" })}#care-attribution`;
   const month = today.slice(0, 7);
   const year = today.slice(0, 4);
@@ -235,6 +245,7 @@ export default async function Dashboard({ searchParams }: {
             <input type="hidden" name="direction" value={ascending ? "asc" : "desc"} />
             {showAttribution && <input type="hidden" name="attribution" value="1" />}
             {showAttribution && <input type="hidden" name="attributionStatus" value={attributionStatus} />}
+            {attributionEmployee && <input type="hidden" name="attributionEmployee" value={attributionEmployee} />}
             <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
             <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
             <button className="primary-button">Áp dụng</button>
@@ -281,6 +292,21 @@ export default async function Dashboard({ searchParams }: {
               <div id="care-attribution-content" hidden={!showAttribution}>
                 {attribution && <>
                   <p className="report-formula">Mỗi đơn mua được gắn với lượt liên lạc thành công gần nhất trong {attribution.attributionDays} ngày trước đơn.</p>
+                  {canSeeAll(user) && <form action="/#care-attribution" method="get" className="report-filter">
+                    {Object.entries({ ...workloadParams, attribution: "1" }).map(([key, value]) => (
+                      <input key={key} type="hidden" name={key} value={value} />
+                    ))}
+                    <label>Nhân viên chăm sóc<select key={attributionEmployee} name="attributionEmployee" defaultValue={attributionEmployee}>
+                      <option value="">Toàn đội</option>
+                      {employeeOptions.map(name => <option key={name}>{name}</option>)}
+                    </select></label>
+                    <button type="submit" className="secondary-button">Lọc nhân viên</button>
+                  </form>}
+                  <div className="task-summary" aria-label="Thời gian mua trung bình">
+                    <span>Trung bình {attributionEmployee || (canSeeAll(user) ? "toàn đội" : "của bạn")}</span>
+                    <span><b>{duration.orders ? `${(duration.days / duration.orders).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} ngày` : "Chưa có dữ liệu"}</b></span>
+                    <span>{duration.orders} đơn đã gắn lượt chăm</span>
+                  </div>
                   {attribution.attributionSummary && <>
                     <div className="task-summary">
                       <span><b>{attribution.attributionSummary.totalOrders}</b> tổng đơn mua</span>
@@ -295,13 +321,13 @@ export default async function Dashboard({ searchParams }: {
                       </tr>)}</tbody>
                     </table></div>}
                   </>}
-                  <div className="task-summary" aria-label="Lọc đơn mua">
+                  {!attributionEmployee && <div className="task-summary" aria-label="Lọc đơn mua">
                     {([{ status: "linked", label: "Đã gắn lượt chăm" }, { status: "unlinked", label: "Chưa gắn lượt chăm" }, { status: "all", label: "Tất cả đơn" }]).map(option => (
                       <Link key={option.status} className={attributionStatus === option.status ? "primary-button" : "secondary-button"}
                         aria-current={attributionStatus === option.status ? "true" : undefined}
                         href={`/?${new URLSearchParams({ ...expandedParams, attributionStatus: option.status })}#care-attribution`}>{option.label}</Link>
                     ))}
-                  </div>
+                  </div>}
                   <div className="table-wrap"><table>
                     <thead><tr>{attribution.headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
                     <tbody>{attributionRows.slice((attributionPage - 1) * attributionSize, attributionPage * attributionSize).map((row, index) => (

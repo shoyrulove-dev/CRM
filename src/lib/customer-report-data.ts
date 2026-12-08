@@ -162,10 +162,12 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       const linked = new Map(attributeOrders(eligible, activities, attributionDays)
         .filter(({ activity }) => !user || canSeeAll(user) || activity.employee === user.name)
         .map(({ order, activity }) => [order.id, activity]));
-      const staff = new Map<string, { employee: string; orders: number; linked: number; credited: number }>();
+      const staff = new Map<string, { employee: string; orders: number; linked: number; credited: number; creditedDays: number }>();
+      const daysToPurchase = (order: typeof eligible[number], activity: typeof activities[number]) =>
+        (Date.parse(reportDay(order.orderDate)) - Date.parse(reportDay(activity.occurredAt))) / 86400000;
       function employeeRow(name: string) {
         const employee = name?.trim() || "Chưa phân công";
-        const row = staff.get(employee) ?? { employee, orders: 0, linked: 0, credited: 0 };
+        const row = staff.get(employee) ?? { employee, orders: 0, linked: 0, credited: 0, creditedDays: 0 };
         staff.set(employee, row);
         return row;
       }
@@ -175,7 +177,9 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
         const activity = linked.get(order.id);
         if (activity) {
           ownerRow.linked++;
-          employeeRow(activity.employee).credited++;
+          const credited = employeeRow(activity.employee);
+          credited.credited++;
+          credited.creditedDays += daysToPurchase(order, activity);
         }
       }
       const linkedOrders = [...staff.values()].reduce((total, row) => total + row.linked, 0);
@@ -186,7 +190,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
           const day = reportDay(order.orderDate);
           return [day, order.code, names.get(order.customerId) || order.customerId, order.owner || "Chưa phân công",
             activity?.employee || "—", activity?.occurredAt || "—",
-            activity ? (Date.parse(day) - Date.parse(reportDay(activity.occurredAt))) / 86400000 : "—",
+            activity ? daysToPurchase(order, activity) : "—",
             activity ? "Đã gắn lượt chăm" : "Chưa gắn lượt chăm"];
         }),
         employees, channels, attributionDays,
