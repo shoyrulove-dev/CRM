@@ -155,14 +155,15 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     const employees = [...new Set((view === "sales-attribution" ? activities.map(row => row.employee) : orders.map(row => row.owner)).filter(Boolean))].sort();
     const includesText = (values: unknown[], query: string) => !query || values.join(" ").toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi"));
     if (view === "sales-attribution") return {
-      headers: ["Ngày đơn", "Mã đơn", "Khách hàng", "Lượt chăm", "Nhân viên chăm sóc", "Kênh chăm sóc", "Doanh thu được gắn"],
+      headers: ["Ngày đơn", "Mã đơn", "Khách hàng", "Lượt chăm", "Nhân viên chăm sóc", "Kênh chăm sóc", "Mục đích chăm sóc", "Số ngày từ lượt chăm đến đơn", "Doanh thu được gắn"],
       rows: attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities, attributionDays)
         .filter(({ order, activity }) => (!owner || activity.employee === owner) &&
           includesText([order.customerId, names.get(order.customerId)], customer) &&
           includesText((order.products ?? []).flatMap(line => [line.sku, line.name]), product))
         .sort((a, b) => b.order.orderDate.localeCompare(a.order.orderDate))
         .map(({ order, activity }) => [reportDay(order.orderDate), order.code, names.get(order.customerId) || order.customerId,
-          activity.occurredAt, activity.employee, activity.channel, order.total]),
+          activity.occurredAt, activity.employee, activity.channel, activity.purpose,
+          (Date.parse(reportDay(order.orderDate)) - Date.parse(reportDay(activity.occurredAt))) / 86400000, order.total]),
       employees, channels, attributionDays,
     };
     const rows = view === "sku-cycle" ? await (async () => {

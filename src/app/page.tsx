@@ -16,8 +16,16 @@ import { getCurrentUser } from "@/lib/current-user";
 import { monthEnd, validDay } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
 export const dynamic = "force-dynamic";
+const workloadSorts = {
+  pendingInPeriod: "Chưa xử lý trong kỳ",
+  customers: "Khách đang phụ trách",
+  monthly: "Nhiệm vụ tháng này",
+  totalPending: "Tổng đang chờ",
+  completion: "Tỷ lệ hoàn thành",
+} as const;
+
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ workload?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   const today = reportDay(new Date().toISOString());
@@ -25,14 +33,22 @@ export default async function Dashboard({ searchParams }: {
   const canViewCare = hasPermission(user, "care") || hasPermission(user, "reports");
   const canOpenCustomers = hasPermission(user, "customers");
   const canOpenReports = hasPermission(user, "reports");
-  const showWorkload = Boolean(user && canViewCare && params.workload === "1");
+  const manager = Boolean(user && ["admin", "super_admin"].includes(user.role));
+  const showWorkload = Boolean(user && canViewCare && (params.workload === "1" || (manager && params.workload !== "0")));
   const from = params.from || params.to || today;
   const to = params.to || from;
   const validRange = validDay(from) && validDay(to) && from <= to;
-  const [sourceData, workload] = await Promise.all([
+  const [sourceData, workloadRows] = await Promise.all([
     getDashboardData(user),
     showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to) : [],
   ]);
+  const sort = params.sort && Object.hasOwn(workloadSorts, params.sort) ? params.sort as keyof typeof workloadSorts : "pendingInPeriod";
+  const ascending = params.direction === "asc";
+  const value = (row: typeof workloadRows[number]) => sort === "completion" ? (row.scheduled ? row.completed / row.scheduled : -1) : row[sort];
+  const workload = [...workloadRows].sort((a, b) => (ascending ? value(a) - value(b) : value(b) - value(a)) || a.owner.localeCompare(b.owner, "vi"));
+  const sortHref = (column: keyof typeof workloadSorts) => `/?${new URLSearchParams({
+    workload: "1", from, to, sort: column, direction: sort === column && !ascending ? "asc" : "desc",
+  })}#care-workload`;
   const data = {
     customers: canViewCustomers ? sourceData.customers : [],
     orders: canViewCustomers ? sourceData.orders : [],
@@ -178,10 +194,12 @@ export default async function Dashboard({ searchParams }: {
         <section id="care-workload" className="panel dashboard-workload">
           <div className="panel-head">
             <div><h2>Công việc theo nhân viên</h2><p>Tỷ lệ hoàn thành tính theo ngày hẹn trong kỳ. Tổng đang chờ tính trên mọi ngày.</p></div>
-            <Link href="/" className="secondary-button">Đóng chi tiết</Link>
+            <Link href="/?workload=0" className="secondary-button">Đóng chi tiết</Link>
           </div>
           <form action="/#care-workload" method="get" className="report-filter">
             <input type="hidden" name="workload" value="1" />
+            <input type="hidden" name="sort" value={sort} />
+            <input type="hidden" name="direction" value={ascending ? "asc" : "desc"} />
             <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
             <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
             <button className="primary-button">Áp dụng</button>
@@ -190,16 +208,30 @@ export default async function Dashboard({ searchParams }: {
             <Link className="secondary-button" href={`/?workload=1&from=${today.slice(0, 4)}-01-01&to=${today.slice(0, 4)}-12-31#care-workload`}>Năm nay</Link>
           </form>
           {!validRange ? <p className="dashboard-empty" role="alert">Chọn ngày hợp lệ. Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p> : (
-            <div className="table-wrap"><table>
-              <thead><tr><th>Nhân viên</th><th>Chưa xử lý trong kỳ</th><th>Tổng đang chờ</th><th>Tỷ lệ hoàn thành trong kỳ</th></tr></thead>
+            <><div className="table-wrap"><table>
+              <thead><tr><th>Nhân viên</th>{(["customers", "monthly", "pendingInPeriod", "totalPending", "completion"] as const).map(column => (
+                <th key={column} aria-sort={sort === column ? (ascending ? "ascending" : "descending") : undefined}>
+                  <Link className="dashboard-workload-sort" href={sortHref(column)}>{workloadSorts[column]}{sort === column && <span aria-hidden>{ascending ? " ↑" : " ↓"}</span>}</Link>
+                </th>
+              ))}</tr></thead>
               <tbody>
                 {workload.map(row => <tr key={row.owner}>
-                  <td>{row.owner}</td><td>{row.pendingInPeriod}</td><td>{row.totalPending}</td>
+                  <td>{row.owner}</td><td>{row.customers}</td><td>{row.monthly}</td><td>{row.pendingInPeriod}</td><td>{row.totalPending}</td>
                   <td>{row.scheduled ? `${(100 * row.completed / row.scheduled).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}% (${row.completed}/${row.scheduled})` : "—"}</td>
                 </tr>)}
-                {!workload.length && <tr><td colSpan={4}>Chưa có lịch chăm sóc phù hợp.</td></tr>}
+                {!workload.length && <tr><td colSpan={6}>Chưa có lịch chăm sóc phù hợp.</td></tr>}
               </tbody>
             </table></div>
+            <div className="panel-head">
+              <div><h3>Kết quả chăm sóc trong kỳ</h3><p>Số liệu theo nhật ký liên hệ. Một lượt có thể đồng thời ghi nhận kết quả và phản ứng bất thường.</p></div>
+              {canOpenReports && <Link className="secondary-button" href={`/reports/customer-insights?${new URLSearchParams({ view: "sales-attribution", from, to })}`}>Xem thời gian từ chăm sóc đến mua</Link>}
+            </div>
+            <div className="table-wrap"><table>
+              <thead><tr><th>Nhân viên</th><th>Liên hệ được</th><th>Mua lại</th><th>Chờ phản hồi</th><th>Hẹn mua</th><th>Khác</th><th>Phản ứng bất thường</th><th>Không liên hệ được</th></tr></thead>
+              <tbody>{workload.map(row => <tr key={row.owner}>
+                <td>{row.owner}</td><td>{row.contacted}</td><td>{row.repurchased}</td><td>{row.awaitingFeedback}</td><td>{row.promised}</td><td>{row.other}</td><td>{row.adverse}</td><td>{row.unreachable}</td>
+              </tr>)}{!workload.length && <tr><td colSpan={8}>Chưa có nhật ký chăm sóc phù hợp.</td></tr>}</tbody>
+            </table></div></>
           )}
         </section>
       )}

@@ -660,27 +660,43 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
     const day = reportDay(dueAt);
     return day >= from && day <= to;
   };
-  const results = new Map<string, { owner: string; pendingInPeriod: number; totalPending: number; completed: number; scheduled: number }>();
+  const empty = { pendingInPeriod: 0, totalPending: 0, completed: 0, scheduled: 0, monthly: 0, customers: 0,
+    contacted: 0, repurchased: 0, awaitingFeedback: 0, promised: 0, other: 0, adverse: 0, unreachable: 0 };
+  const results = new Map<string, typeof empty & { owner: string }>();
   function row(owner: string) {
     const name = owner || "Chưa phân công";
-    const value = results.get(name) ?? { owner: name, pendingInPeriod: 0, totalPending: 0, completed: 0, scheduled: 0 };
+    const value = results.get(name) ?? { owner: name, ...empty };
     results.set(name, value);
     return value;
   }
+  function countActivity(activity: Pick<CareActivity, "employee" | "contactStatus" | "result" | "adverseReaction">) {
+    const current = row(activity.employee);
+    if (activity.contactStatus === "Liên lạc được") current.contacted++;
+    if (activity.adverseReaction) current.adverse++;
+    if (activity.result === "Mua lại") current.repurchased++;
+    else if (activity.result === "Hẹn mua") current.promised++;
+    else if (activity.contactStatus === "Không phản hồi tin nhắn") current.awaitingFeedback++;
+    else if (activity.result === "Không liên lạc được") current.unreachable++;
+    else current.other++;
+  }
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
+  const month = today.slice(0, 7);
+  const dateFilter = (field: string, start: string, end: string) => ({ $or: [
+    { [field]: { $regex: dateOnly, $gte: start, $lte: end } },
+    { [field]: { $gte: dayBounds(start)!.$gte, $lte: dayBounds(end)!.$lte, $regex: /T/ } },
+  ] });
   if (hasDatabase()) {
     const db = await getDatabase();
-    const period = { $or: [
-      { dueAt: { $regex: /^\d{4}-\d{2}-\d{2}$/, $gte: from, $lte: to } },
-      { dueAt: { $gte: dayBounds(from)!.$gte, $lte: dayBounds(to)!.$lte, $regex: /T/ } },
-    ] };
+    const period = dateFilter("dueAt", from, to);
     const byOwner = { $ifNull: ["$owner", "Chưa phân công"] };
-    const [staff, stats] = await Promise.all([
+    const [staff, stats, customerCounts, activityRows] = await Promise.all([
       scope.owner ? Promise.resolve([scope.owner]) : db.collection(collections.users).distinct<string>("name", {
         active: true, archivedAt: { $exists: false }, role: { $in: ["care", "sales"] },
       }),
       db.collection(collections.careTasks).aggregate<{
       pending: Array<{ _id: string; total: number; inPeriod: number }>;
       completion: Array<{ _id: string; total: number; done: number }>;
+      monthly: Array<{ _id: string; total: number }>;
     }>([
       { $match: { ...scope, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
       { $facet: {
@@ -697,16 +713,33 @@ export async function getDashboardCareWorkload(user: SessionUser, from: string, 
           { $match: period },
           { $group: { _id: byOwner, total: { $sum: 1 }, done: { $sum: { $cond: [{ $eq: ["$status", "done"] }, 1, 0] } } } },
         ],
+        monthly: [
+          { $match: dateFilter("dueAt", monthStart(month)!, monthEnd(month)!) },
+          { $group: { _id: byOwner, total: { $sum: 1 } } },
+        ],
       } },
-    ]).next()]);
+    ]).next(),
+      db.collection(collections.customers).aggregate<{ _id: string; total: number }>([
+        { $match: scope }, { $group: { _id: byOwner, total: { $sum: 1 } } },
+      ]).toArray(),
+      db.collection<CareActivity>(collections.careActivities).find({
+        ...(scope.owner ? { employee: scope.owner } : {}), ...dateFilter("occurredAt", from, to),
+      }, { projection: { _id: 0, employee: 1, contactStatus: 1, result: 1, adverseReaction: 1 } }).toArray(),
+    ]);
     for (const name of staff) if (name) row(name);
     for (const item of stats?.pending ?? []) Object.assign(row(item._id), { totalPending: item.total, pendingInPeriod: item.inPeriod });
     for (const item of stats?.completion ?? []) Object.assign(row(item._id), { scheduled: item.total, completed: item.done });
+    for (const item of stats?.monthly ?? []) row(item._id).monthly = item.total;
+    for (const item of customerCounts) row(item._id).customers = item.total;
+    for (const activity of activityRows) countActivity(activity);
   } else {
+    for (const customer of customers) if (!scope.owner || customer.owner === scope.owner) row(customer.owner).customers++;
+    for (const activity of activities) if ((!scope.owner || activity.employee === scope.owner) && inPeriod(activity.occurredAt)) countActivity(activity);
     const scoped = tasks.filter(task => !scope.owner || task.owner === scope.owner);
     const active = new Set<string>();
     for (const task of [...scoped].sort((a, b) => a.dueAt.localeCompare(b.dueAt))) {
       const current = row(task.owner);
+      if (reportDay(task.dueAt).startsWith(month)) current.monthly++;
       if (inPeriod(task.dueAt)) {
         current.scheduled++;
         if (task.status === "done") current.completed++;
