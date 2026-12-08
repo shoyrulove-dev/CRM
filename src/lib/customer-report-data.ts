@@ -33,6 +33,7 @@ export function validatedRfmThresholds(input: Record<string, unknown>) {
 }
 export type CustomerReportFilters = {
   from: string; to: string; owner: string; customer: string; product: string; unit: string; channel?: string; source?: string;
+  includeUnattributed?: boolean;
 };
 
 export async function getCustomerReport(view: CustomerReportView, filters: CustomerReportFilters, user: SessionUser | null) {
@@ -154,6 +155,46 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     const matches = (order: typeof orders[number]) => inRange(order.orderDate) && channelMatches(order) && (!owner || order.owner === owner);
     const employees = [...new Set((view === "sales-attribution" ? activities.map(row => row.employee) : orders.map(row => row.owner)).filter(Boolean))].sort();
     const includesText = (values: unknown[], query: string) => !query || values.join(" ").toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi"));
+    if (view === "sales-attribution" && filters.includeUnattributed) {
+      const eligible = orders.filter(order => order.status === "Mua hàng" && matches(order) &&
+        includesText([order.customerId, names.get(order.customerId)], customer) &&
+        includesText((order.products ?? []).flatMap(line => [line.sku, line.name]), product));
+      const linked = new Map(attributeOrders(eligible, activities, attributionDays)
+        .filter(({ activity }) => !user || canSeeAll(user) || activity.employee === user.name)
+        .map(({ order, activity }) => [order.id, activity]));
+      const staff = new Map<string, { employee: string; orders: number; linked: number; credited: number }>();
+      function employeeRow(name: string) {
+        const employee = name?.trim() || "Chưa phân công";
+        const row = staff.get(employee) ?? { employee, orders: 0, linked: 0, credited: 0 };
+        staff.set(employee, row);
+        return row;
+      }
+      for (const order of eligible) {
+        const ownerRow = employeeRow(order.owner);
+        ownerRow.orders++;
+        const activity = linked.get(order.id);
+        if (activity) {
+          ownerRow.linked++;
+          employeeRow(activity.employee).credited++;
+        }
+      }
+      const linkedOrders = [...staff.values()].reduce((total, row) => total + row.linked, 0);
+      return {
+        headers: ["Ngày đơn", "Mã đơn", "Khách hàng", "Phụ trách CRM", "Nhân viên chăm sóc", "Lượt chăm", "Số ngày đến lúc mua", "Tình trạng đối chiếu"],
+        rows: [...eligible].sort((a, b) => (b.haravanCreatedAt || b.orderDate).localeCompare(a.haravanCreatedAt || a.orderDate)).map(order => {
+          const activity = linked.get(order.id);
+          const day = reportDay(order.orderDate);
+          return [day, order.code, names.get(order.customerId) || order.customerId, order.owner || "Chưa phân công",
+            activity?.employee || "—", activity?.occurredAt || "—",
+            activity ? (Date.parse(day) - Date.parse(reportDay(activity.occurredAt))) / 86400000 : "—",
+            activity ? "Đã gắn lượt chăm" : "Chưa gắn lượt chăm"];
+        }),
+        employees, channels, attributionDays,
+        attributionSummary: { totalOrders: eligible.length, linkedOrders, unlinkedOrders: eligible.length - linkedOrders,
+          creditedEmployees: [...staff.values()].filter(row => row.credited && row.employee !== "Chưa phân công").length,
+          staff: [...staff.values()].sort((a, b) => b.orders - a.orders || a.employee.localeCompare(b.employee, "vi")) },
+      };
+    }
     if (view === "sales-attribution") return {
       headers: ["Ngày đơn", "Mã đơn", "Khách hàng", "Lượt chăm", "Nhân viên chăm sóc", "Kênh chăm sóc", "Mục đích chăm sóc", "Số ngày từ lượt chăm đến đơn", "Doanh thu được gắn"],
       rows: attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities, attributionDays)

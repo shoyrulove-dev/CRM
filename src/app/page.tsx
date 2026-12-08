@@ -29,7 +29,7 @@ const workloadSorts = {
 } as const;
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string }>;
+  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   const today = reportDay(new Date().toISOString());
@@ -45,14 +45,17 @@ export default async function Dashboard({ searchParams }: {
   const [sourceData, workloadRows, attribution] = await Promise.all([
     getDashboardData(user),
     showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to) : [],
-    showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: "", customer: "", product: "", unit: "" }, user) : null,
+    showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: "", customer: "", product: "", unit: "", includeUnattributed: true }, user) : null,
   ]);
+  const attributionStatus = params.attributionStatus === "all" || params.attributionStatus === "unlinked" ? params.attributionStatus : "linked";
+  const attributionRows = (attribution?.rows ?? []).filter(row => attributionStatus === "all" ||
+    row.at(-1) === (attributionStatus === "linked" ? "Đã gắn lượt chăm" : "Chưa gắn lượt chăm"));
   const attributionSize = 15;
-  const attributionPage = Math.min(pageNumber(params.attributionPage), Math.max(1, Math.ceil((attribution?.rows.length ?? 0) / attributionSize)));
+  const attributionPage = Math.min(pageNumber(params.attributionPage), Math.max(1, Math.ceil(attributionRows.length / attributionSize)));
   const sort = params.sort && Object.hasOwn(workloadSorts, params.sort) ? params.sort as keyof typeof workloadSorts : "pendingInPeriod";
   const ascending = params.direction === "asc";
   const workloadParams = { workload: "1", from, to, sort, direction: ascending ? "asc" : "desc" };
-  const expandedParams = { ...workloadParams, ...(showAttribution ? { attribution: "1" } : {}) };
+  const expandedParams = { ...workloadParams, ...(showAttribution ? { attribution: "1", attributionStatus } : {}) };
   const attributionHref = `/?${new URLSearchParams(showAttribution ? workloadParams : { ...workloadParams, attribution: "1" })}#care-attribution`;
   const month = today.slice(0, 7);
   const year = today.slice(0, 4);
@@ -231,6 +234,7 @@ export default async function Dashboard({ searchParams }: {
             <input type="hidden" name="sort" value={sort} />
             <input type="hidden" name="direction" value={ascending ? "asc" : "desc"} />
             {showAttribution && <input type="hidden" name="attribution" value="1" />}
+            {showAttribution && <input type="hidden" name="attributionStatus" value={attributionStatus} />}
             <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
             <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
             <button className="primary-button">Áp dụng</button>
@@ -277,13 +281,34 @@ export default async function Dashboard({ searchParams }: {
               <div id="care-attribution-content" hidden={!showAttribution}>
                 {attribution && <>
                   <p className="report-formula">Mỗi đơn mua được gắn với lượt liên lạc thành công gần nhất trong {attribution.attributionDays} ngày trước đơn.</p>
+                  {attribution.attributionSummary && <>
+                    <div className="task-summary">
+                      <span><b>{attribution.attributionSummary.totalOrders}</b> tổng đơn mua</span>
+                      <span><b>{attribution.attributionSummary.linkedOrders}</b> đơn đã gắn lượt chăm</span>
+                      <span><b>{attribution.attributionSummary.unlinkedOrders}</b> đơn chưa gắn</span>
+                      <span><b>{attribution.attributionSummary.creditedEmployees}</b> nhân viên chăm có đơn</span>
+                    </div>
+                    {attribution.attributionSummary.staff.length > 0 && <div className="table-wrap"><table aria-label="Tổng hợp đơn theo nhân viên">
+                      <thead><tr><th>Nhân viên</th><th>Đơn phụ trách</th><th>Trong đó đã gắn lượt chăm</th><th>Còn lại chưa gắn</th><th>Đơn từ lượt chăm của nhân viên</th></tr></thead>
+                      <tbody>{attribution.attributionSummary.staff.map(row => <tr key={row.employee}>
+                        <td>{row.employee}</td><td>{row.orders}</td><td>{row.linked}</td><td>{row.orders - row.linked}</td><td>{row.credited}</td>
+                      </tr>)}</tbody>
+                    </table></div>}
+                  </>}
+                  <div className="task-summary" aria-label="Lọc đơn mua">
+                    {([{ status: "linked", label: "Đã gắn lượt chăm" }, { status: "unlinked", label: "Chưa gắn lượt chăm" }, { status: "all", label: "Tất cả đơn" }]).map(option => (
+                      <Link key={option.status} className={attributionStatus === option.status ? "primary-button" : "secondary-button"}
+                        aria-current={attributionStatus === option.status ? "true" : undefined}
+                        href={`/?${new URLSearchParams({ ...expandedParams, attributionStatus: option.status })}#care-attribution`}>{option.label}</Link>
+                    ))}
+                  </div>
                   <div className="table-wrap"><table>
                     <thead><tr>{attribution.headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
-                    <tbody>{attribution.rows.slice((attributionPage - 1) * attributionSize, attributionPage * attributionSize).map((row, index) => (
+                    <tbody>{attributionRows.slice((attributionPage - 1) * attributionSize, attributionPage * attributionSize).map((row, index) => (
                       <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>
-                    ))}{!attribution.rows.length && <tr><td colSpan={attribution.headers.length}>Chưa có đơn phù hợp trong kỳ.</td></tr>}</tbody>
+                    ))}{!attributionRows.length && <tr><td colSpan={attribution.headers.length}>Chưa có đơn phù hợp trong kỳ.</td></tr>}</tbody>
                   </table></div>
-                  {attribution.rows.length > attributionSize && <Pagination page={attributionPage} size={attributionSize} total={attribution.rows.length}
+                  {attributionRows.length > attributionSize && <Pagination page={attributionPage} size={attributionSize} total={attributionRows.length}
                     pathname="/" params={expandedParams} pageKey="attributionPage" anchor="#care-attribution" />}
                 </>}
               </div>
