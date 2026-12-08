@@ -17,6 +17,8 @@ import { hasPermission, roleLabel } from "@/lib/session";
 import { getCurrentUser } from "@/lib/current-user";
 import { monthEnd, validDay } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
+import { getCustomerReport } from "@/lib/customer-report-data";
+import { Pagination, pageNumber } from "@/components/pagination";
 export const dynamic = "force-dynamic";
 const workloadSorts = {
   pendingInPeriod: "Chưa xử lý trong kỳ",
@@ -27,7 +29,7 @@ const workloadSorts = {
 } as const;
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string }>;
+  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   const today = reportDay(new Date().toISOString());
@@ -39,12 +41,19 @@ export default async function Dashboard({ searchParams }: {
   const from = params.from || params.to || today;
   const to = params.to || from;
   const validRange = validDay(from) && validDay(to) && from <= to;
-  const [sourceData, workloadRows] = await Promise.all([
+  const showAttribution = Boolean(showWorkload && canOpenReports && params.attribution === "1" && validRange);
+  const [sourceData, workloadRows, attribution] = await Promise.all([
     getDashboardData(user),
     showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to) : [],
+    showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: "", customer: "", product: "", unit: "" }, user) : null,
   ]);
+  const attributionSize = 15;
+  const attributionPage = Math.min(pageNumber(params.attributionPage), Math.max(1, Math.ceil((attribution?.rows.length ?? 0) / attributionSize)));
   const sort = params.sort && Object.hasOwn(workloadSorts, params.sort) ? params.sort as keyof typeof workloadSorts : "pendingInPeriod";
   const ascending = params.direction === "asc";
+  const workloadParams = { workload: "1", from, to, sort, direction: ascending ? "asc" : "desc" };
+  const expandedParams = { ...workloadParams, ...(showAttribution ? { attribution: "1" } : {}) };
+  const attributionHref = `/?${new URLSearchParams(showAttribution ? workloadParams : { ...workloadParams, attribution: "1" })}#care-attribution`;
   const month = today.slice(0, 7);
   const year = today.slice(0, 4);
   const periods = [
@@ -53,13 +62,13 @@ export default async function Dashboard({ searchParams }: {
     { label: "Năm nay", start: `${year}-01-01`, end: `${year}-12-31` },
   ];
   const periodHref = (start: string, end: string) => `/?${new URLSearchParams({
-    workload: "1", from: start, to: end, sort, direction: ascending ? "asc" : "desc",
+    ...expandedParams, from: start, to: end,
   })}#care-workload`;
   const dateLabel = (day: string) => day.split("-").reverse().join("/");
   const value = (row: typeof workloadRows[number]) => sort === "completion" ? (row.scheduled ? row.completed / row.scheduled : -1) : row[sort];
   const workload = [...workloadRows].sort((a, b) => (ascending ? value(a) - value(b) : value(b) - value(a)) || a.owner.localeCompare(b.owner, "vi"));
   const sortHref = (column: keyof typeof workloadSorts) => `/?${new URLSearchParams({
-    workload: "1", from, to, sort: column, direction: sort === column && !ascending ? "asc" : "desc",
+    ...expandedParams, sort: column, direction: sort === column && !ascending ? "asc" : "desc",
   })}#care-workload`;
   const data = {
     customers: canViewCustomers ? sourceData.customers : [],
@@ -221,6 +230,7 @@ export default async function Dashboard({ searchParams }: {
             <input type="hidden" name="workload" value="1" />
             <input type="hidden" name="sort" value={sort} />
             <input type="hidden" name="direction" value={ascending ? "asc" : "desc"} />
+            {showAttribution && <input type="hidden" name="attribution" value="1" />}
             <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
             <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
             <button className="primary-button">Áp dụng</button>
@@ -247,14 +257,37 @@ export default async function Dashboard({ searchParams }: {
             </table></div>
             <div className="panel-head">
               <div><h3>Kết quả chăm sóc trong kỳ</h3><p>Số liệu theo nhật ký liên hệ. Một lượt có thể đồng thời ghi nhận kết quả và phản ứng bất thường.</p></div>
-              {canOpenReports && <Link className="secondary-button" href={`/reports/customer-insights?${new URLSearchParams({ view: "sales-attribution", from, to })}`}>Xem thời gian từ chăm sóc đến mua</Link>}
             </div>
             <div className="table-wrap"><table>
               <thead><tr><th>Nhân viên</th><th>Liên hệ được</th><th>Mua lại</th><th>Chờ phản hồi</th><th>Hẹn mua</th><th>Phản ứng bất thường</th><th>Không liên hệ được</th></tr></thead>
               <tbody>{workload.map(row => <tr key={row.owner}>
                 <td>{row.owner}</td><td>{row.contacted}</td><td>{row.repurchased}</td><td>{row.awaitingFeedback}</td><td>{row.promised}</td><td>{row.adverse}</td><td>{row.unreachable}</td>
               </tr>)}{!workload.length && <tr><td colSpan={7}>Chưa có nhật ký chăm sóc phù hợp.</td></tr>}</tbody>
-            </table></div></>
+            </table></div>
+            {canOpenReports && <section id="care-attribution" className="dashboard-workload">
+              <div className="panel-head">
+                <h3>Thời gian từ chăm sóc đến mua</h3>
+                <Link className="secondary-button dashboard-workload-collapse" href={attributionHref}
+                  prefetch={false} scroll={false} title={showAttribution ? "Thu gọn báo cáo" : "Mở báo cáo"}
+                  aria-label={showAttribution ? "Thu gọn báo cáo thời gian mua" : "Mở báo cáo thời gian mua"}
+                  aria-expanded={showAttribution} aria-controls="care-attribution-content">
+                  {showAttribution ? <ChevronUp size={18} aria-hidden /> : <ChevronDown size={18} aria-hidden />}
+                </Link>
+              </div>
+              <div id="care-attribution-content" hidden={!showAttribution}>
+                {attribution && <>
+                  <p className="report-formula">Mỗi đơn mua được gắn với lượt liên lạc thành công gần nhất trong {attribution.attributionDays} ngày trước đơn.</p>
+                  <div className="table-wrap"><table>
+                    <thead><tr>{attribution.headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+                    <tbody>{attribution.rows.slice((attributionPage - 1) * attributionSize, attributionPage * attributionSize).map((row, index) => (
+                      <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>
+                    ))}{!attribution.rows.length && <tr><td colSpan={attribution.headers.length}>Chưa có đơn phù hợp trong kỳ.</td></tr>}</tbody>
+                  </table></div>
+                  {attribution.rows.length > attributionSize && <Pagination page={attributionPage} size={attributionSize} total={attribution.rows.length}
+                    pathname="/" params={expandedParams} pageKey="attributionPage" anchor="#care-attribution" />}
+                </>}
+              </div>
+            </section>}</>
           )}
         </section>
       )}
