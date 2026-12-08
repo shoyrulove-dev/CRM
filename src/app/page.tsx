@@ -2,6 +2,8 @@ import Link from "next/link";
 import {
   ArrowRight,
   CalendarCheck2,
+  ChevronDown,
+  ChevronUp,
   CircleDollarSign,
   Headphones,
   PhoneCall,
@@ -181,7 +183,12 @@ export default async function Dashboard({ searchParams }: {
               <div className="stat-main">
                 <span>{s.label}</span>
                 {s.label === "Cần làm hôm nay" && canViewCare ? (
-                  <strong><Link className="dashboard-workload-link" href="/?workload=1#care-workload" aria-label={`Cần làm hôm nay: ${s.value} lịch. Xem chi tiết theo nhân viên`}>{s.value} <ArrowRight size={16} aria-hidden /></Link></strong>
+                  <strong><Link className="dashboard-workload-link" href={showWorkload ? "/#care-workload-toggle" : "/?workload=1#care-workload"}
+                    id="care-workload-toggle"
+                    title={showWorkload ? "Ẩn chi tiết" : "Xem chi tiết"}
+                    aria-label={`Cần làm hôm nay: ${s.value} lịch. ${showWorkload ? "Ẩn chi tiết" : "Xem chi tiết theo nhân viên"}`}>
+                    {s.value} {showWorkload ? <ChevronUp size={18} aria-hidden /> : <ChevronDown size={18} aria-hidden />}
+                  </Link></strong>
                 ) : <strong>{s.value}</strong>}
                 <small>{s.note}</small>
               </div>
@@ -193,7 +200,9 @@ export default async function Dashboard({ searchParams }: {
         <section id="care-workload" className="panel dashboard-workload">
           <div className="panel-head">
             <div><h2>Công việc theo nhân viên</h2><p>Tỷ lệ hoàn thành tính theo ngày hẹn trong kỳ. Tổng đang chờ tính trên mọi ngày.</p></div>
-            <Link href="/" className="secondary-button">Ẩn chi tiết</Link>
+            <Link href="/#care-workload-toggle" className="secondary-button dashboard-workload-collapse" title="Ẩn chi tiết" aria-label="Ẩn chi tiết">
+              <ChevronUp size={18} aria-hidden />
+            </Link>
           </div>
           <form action="/#care-workload" method="get" className="report-filter">
             <input type="hidden" name="workload" value="1" />
