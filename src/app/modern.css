@@ -107,7 +107,12 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .dashboard-sales-card h2 { margin: 0 0 8px; }
 .dashboard-sales-card p { margin: 8px 0; }
 .dashboard-sales-figure { margin: 20px 0 12px; }
-.dashboard-sales-chart { display: block; width: 100%; height: 160px; border-radius: 10px; background: repeating-linear-gradient(to top, var(--line) 0 1px, transparent 1px 25%); }
+.dashboard-sales-plot { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 8px; }
+.dashboard-sales-y-axis { position: relative; display: grid; min-width: 4.7em; height: 160px; font-size: .75em; }
+.dashboard-sales-y-axis span { position: absolute; right: 0; transform: translateY(-50%); white-space: nowrap; }
+.dashboard-sales-chart { display: block; width: 100%; height: 160px; border-radius: 10px; }
+.dashboard-sales-gridline { stroke: var(--line); stroke-width: 1; }
+.dashboard-sales-plot .dashboard-sales-axis { grid-column: 2; }
 .dashboard-sales-area { fill: #9a7018; opacity: .12; }
 .dashboard-sales-current, .dashboard-sales-repeat { fill: none; stroke-width: 2.5px; stroke-linecap: round; stroke-linejoin: round; }
 .dashboard-sales-current { stroke: #9a7018; }

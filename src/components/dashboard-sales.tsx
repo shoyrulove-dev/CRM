@@ -10,7 +10,13 @@ const dateRange = (from: string, to: string) => {
 export function DashboardSales({ sales }: {
   sales: Awaited<ReturnType<typeof getDashboardSales>>;
 }) {
-  const max = Math.max(1, ...sales.points.map(point => point.total));
+  const rawStep = Math.max(1, ...sales.points.map(point => point.total)) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = Math.max(1, Math.ceil(rawStep / magnitude) * magnitude);
+  const max = 4 * step;
+  const ticks = Array.from({ length: 5 }, (_, index) => max - index * step);
+  const axisValue = (value: number) => value >= 1e9 ? `${number.format(value / 1e9)} tỷ`
+    : value >= 1e6 ? `${number.format(value / 1e6)} tr` : value >= 1000 ? `${number.format(value / 1000)} nghìn` : number.format(value);
   const current = dateRange(sales.period.from, sales.period.to);
   const single = sales.points.length === 1;
   const yAt = (value: number) => 151 - 141 * value / max;
@@ -31,7 +37,12 @@ export function DashboardSales({ sales }: {
         <dl className="dashboard-sales-counts"><div><dt>Doanh số tổng</dt><dd>{money.format(sales.total)}</dd></div>
           <div><dt>Doanh số mua lại</dt><dd>{money.format(sales.repeatTotal)}</dd></div></dl>
         <figure className="dashboard-sales-figure">
+          <div className="dashboard-sales-plot">
+          <div className="dashboard-sales-y-axis" aria-label="Trục doanh số, đơn vị đồng">
+            {ticks.map(value => <span key={value} style={{ top: `${yAt(value) / 160 * 100}%` }}>{axisValue(value)} đ</span>)}
+          </div>
           <svg className="dashboard-sales-chart" viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
+            {ticks.map(value => <line key={value} x1="0" x2="600" y1={yAt(value)} y2={yAt(value)} className="dashboard-sales-gridline" vectorEffect="non-scaling-stroke" />)}
             {single ? <>
               <circle cx="300" cy={yAt(sales.points[0].total)} r="6" fill="#9a7018" />
               <circle cx="300" cy={yAt(sales.points[0].repeat)} r="3.5" fill="#5c8d84" />
@@ -44,6 +55,7 @@ export function DashboardSales({ sales }: {
           <div className="dashboard-sales-axis" aria-hidden="true" style={single ? { justifyContent: "center" } : undefined}>
             {sales.points.map((point, index) => index === 0 || index === sales.points.length - 1 || index % Math.ceil(sales.points.length / 5) === 0
               ? <span key={point.label}>{point.label}</span> : null)}
+          </div>
           </div>
           <figcaption><span>Doanh số tổng</span><span>Doanh số mua lại</span></figcaption>
         </figure>

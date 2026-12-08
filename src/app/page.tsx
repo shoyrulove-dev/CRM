@@ -15,6 +15,7 @@ import { monthEnd, validDay } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
 import { getDashboardSales } from "@/lib/dashboard-sales";
 import { DashboardSales } from "@/components/dashboard-sales";
+import { DashboardPeriodFields } from "@/components/dashboard-period-fields";
 import { getCustomerReport } from "@/lib/customer-report-data";
 import { Pagination, pageNumber } from "@/components/pagination";
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ const careOutcomeColumns = [
 ] as const;
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ workload?: string; from?: string; to?: string; month?: string; year?: string; employee?: string; channel?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string; attributionEmployee?: string; salesDays?: string }>;
+  searchParams: Promise<{ workload?: string; from?: string; to?: string; month?: string; year?: string; period?: string; employee?: string; channel?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string; attributionEmployee?: string }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   const today = reportDay(new Date().toISOString());
@@ -47,11 +48,13 @@ export default async function Dashboard({ searchParams }: {
   const channels = ["Gọi điện", "Zalo", "Facebook", "SMS", "Trực tiếp"] as const;
   const channel = channels.find(item => item === params.channel) || "";
   const employee = canSeeAll(user) && typeof params.employee === "string" ? params.employee.slice(0, 120) : "";
-  const monthFilter = typeof params.month === "string" && monthEnd(params.month) ? params.month : "";
-  const yearFilter = typeof params.year === "string" && /^20\d{2}$/.test(params.year) ? params.year : "";
+  const explicitRange = Boolean(params.from || params.to);
+  const monthFilter = (params.period === "month" || (!params.period && !explicitRange)) && typeof params.month === "string" && monthEnd(params.month) ? params.month : "";
+  const yearFilter = (params.period === "year" || (!params.period && !explicitRange)) && typeof params.year === "string" && /^20\d{2}$/.test(params.year) ? params.year : "";
   const from = monthFilter ? `${monthFilter}-01` : yearFilter ? `${yearFilter}-01-01` : params.from || params.to || today;
   const to = monthFilter ? monthEnd(monthFilter)! : yearFilter ? `${yearFilter}-12-31` : params.to || from;
-  const validRange = validDay(from) && validDay(to) && from <= to;
+  const validRange = validDay(from) && validDay(to) && from <= to &&
+    (params.period !== "month" || Boolean(monthFilter)) && (params.period !== "year" || Boolean(yearFilter));
   const showAttribution = Boolean(showWorkload && canOpenReports && params.attribution === "1" && validRange);
   const [overview, workloadRows, attribution, sales] = await Promise.all([
     user ? getDashboardCareOverview(user, validRange ? from : today, validRange ? to : today, employee, channel, canViewCustomers, canViewCare) : null,
@@ -138,17 +141,14 @@ export default async function Dashboard({ searchParams }: {
         {showAttribution && <input type="hidden" name="attribution" value="1" />}
         <Link className={from === today && to === today ? "primary-button" : "secondary-button"}
           href={`/?${new URLSearchParams({ ...(showWorkload ? expandedParams : filters), from: today, to: today })}`}>Hôm nay</Link>
-        <label>Từ ngày<input type="date" name="from" defaultValue={from} /></label>
-        <label>Đến ngày<input type="date" name="to" defaultValue={to} /></label>
-        <label>Tháng<input type="month" name="month" /></label>
-        <label>Năm<input type="number" name="year" min="2000" max="2099" placeholder="YYYY" /></label>
+        <DashboardPeriodFields from={from} to={to} />
         {canSeeAll(user) && <label>Nhân viên<select name="employee" defaultValue={employee}>
           <option value="">Tất cả nhân viên</option>{[...new Set([...(overview?.staff ?? []), ...(employee ? [employee] : []), "Chưa phân công"])].map(name => <option key={name}>{name}</option>)}
         </select></label>}
         {canViewCare && <label>Kênh chăm sóc<select name="channel" defaultValue={channel}><option value="">Tất cả kênh</option>
           {channels.map(item => <option key={item}>{item}</option>)}</select></label>}
         <button className="primary-button">Lọc</button>
-        <small>Chọn tháng hoặc năm để dùng cả kỳ thay cho khoảng ngày.</small>
+        {validRange && <small>Đang lọc <strong>{dateLabel(from)}{from !== to && ` – ${dateLabel(to)}`}</strong></small>}
       </form>
       {!validRange && <p role="alert">Khoảng ngày không hợp lệ. Đang hiển thị số liệu chăm sóc hôm nay.</p>}
       <section className="stat-grid dashboard-overview-stats">
