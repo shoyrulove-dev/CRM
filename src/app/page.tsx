@@ -33,8 +33,7 @@ export default async function Dashboard({ searchParams }: {
   const canViewCare = hasPermission(user, "care") || hasPermission(user, "reports");
   const canOpenCustomers = hasPermission(user, "customers");
   const canOpenReports = hasPermission(user, "reports");
-  const manager = Boolean(user && ["admin", "super_admin"].includes(user.role));
-  const showWorkload = Boolean(user && canViewCare && (params.workload === "1" || (manager && params.workload !== "0")));
+  const showWorkload = Boolean(user && canViewCare && params.workload === "1");
   const from = params.from || params.to || today;
   const to = params.to || from;
   const validRange = validDay(from) && validDay(to) && from <= to;
@@ -194,7 +193,7 @@ export default async function Dashboard({ searchParams }: {
         <section id="care-workload" className="panel dashboard-workload">
           <div className="panel-head">
             <div><h2>Công việc theo nhân viên</h2><p>Tỷ lệ hoàn thành tính theo ngày hẹn trong kỳ. Tổng đang chờ tính trên mọi ngày.</p></div>
-            <Link href="/?workload=0" className="secondary-button">Đóng chi tiết</Link>
+            <Link href="/" className="secondary-button">Ẩn chi tiết</Link>
           </div>
           <form action="/#care-workload" method="get" className="report-filter">
             <input type="hidden" name="workload" value="1" />
