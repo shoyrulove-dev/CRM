@@ -8,7 +8,7 @@ import { hasPermission } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { listUsers } from "@/lib/users";
 import { TicketDetailButton } from "@/components/ticket-detail-button";
-import { MonthFilter } from "@/components/month-filter";
+import { monthStart, monthEnd } from "@/lib/month-range";
 import { MonthShortcuts } from "@/components/month-shortcuts";
 
 export const dynamic = "force-dynamic";
@@ -75,8 +75,8 @@ export default async function TicketsPage({
           <select className="ghost-select" name="resolution" defaultValue={params.resolution || ""}>
             <option value="">Mọi hướng xử lý</option><option>Thu hàng - Hoàn tiền</option><option>Đổi hàng</option><option>Điều chỉnh cách dùng</option><option>Khác</option>
           </select>
-          <MonthFilter name="from" value={params.from} label="Từ tháng" />
-          <MonthFilter name="to" value={params.to} label="Đến tháng" />
+          <label className="month-filter">Từ ngày<input className="ghost-select" type="date" name="from" defaultValue={monthStart(params.from) || params.from} /></label>
+          <label className="month-filter">Đến ngày<input className="ghost-select" type="date" name="to" defaultValue={monthEnd(params.to) || params.to} /></label>
           <label className="month-filter">Hoặc ngày tạo cụ thể<input className="ghost-select" type="date" name="date" defaultValue={params.date} aria-label="Ngày tạo cụ thể" /></label>
           {user && ["admin", "super_admin"].includes(user.role) && (
             <select

@@ -25,6 +25,13 @@ export function customerDateRange(from?: string, to?: string, date?: string, now
   const truncated = Boolean(end && end > today);
   return { from: start, to: truncated ? today : end, invalid, future: Boolean(start && start > today), truncated, requestedTo: end };
 }
+export function ticketDateBounds(from?: string, to?: string, date?: string) {
+  const range = customerDateRange(from, to, date);
+  return {
+    ...(range.from ? { $gte: dayBounds(range.from)!.$gte } : {}),
+    ...(range.to ? { $lte: dayBounds(range.to)!.$lte } : {}),
+  };
+}
 export function monthBounds(from?: string, to?: string) {
   const start = monthStart(from), end = monthEnd(to);
   return {

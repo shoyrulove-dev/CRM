@@ -13,7 +13,8 @@ import { canApplyCareCleanup, canSeeAll, hasPermission } from "@/lib/session";
 import { redirect } from "next/navigation";
 import { listUsers } from "@/lib/users";
 import { BulkCareButton } from "@/components/bulk-care-button";
-import { Pagination } from "@/components/pagination";
+import { attentionKinds, attentionLabels, getDashboardAttention } from "@/lib/dashboard-attention";
+import { Pagination, pageNumber } from "@/components/pagination";
 import { MonthFilter } from "@/components/month-filter";
 import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CareProgramManager } from "@/components/care-program-manager";
@@ -57,11 +58,48 @@ export default async function CarePage({
     cleanupPage?: string;
     reactivationPage?: string;
     specialCarePage?: string;
+    attention?: string;
   }>;
 }) {
   const params = await searchParams,
     user = await getCurrentUser();
   if (!user || !hasPermission(user, "care")) redirect("/");
+  const attentionKind = attentionKinds.find(kind => kind === params.attention);
+  if (attentionKind) {
+    const attention = await getDashboardAttention(user, params);
+    const rows = attention[attentionKind];
+    const size = 20;
+    const page = Math.min(pageNumber(params.page), Math.max(1, Math.ceil(rows.length / size)));
+    return <>
+      <div className="page-heading compact">
+        <div><h1>Lịch chăm sóc</h1></div>
+        <Link className="secondary-button" href="/care">Mở lịch chăm sóc</Link>
+      </div>
+      <section id="care-attention" className="panel list-panel">
+        <div className="panel-head"><div>
+          <h2>{attentionLabels[attentionKind]}</h2>
+          <p>{rows.length.toLocaleString("vi-VN")} khách hàng</p>
+        </div></div>
+        <div className="table-wrap"><table>
+          <thead><tr><th>Khách hàng</th><th>Phụ trách</th><th>{attentionKind === "archived" ? "Ngày lưu trữ" : "Ngày hẹn"}</th></tr></thead>
+          <tbody>{rows.slice((page - 1) * size, page * size).map(row => {
+            const customerId = "dueAt" in row ? row.customerId : row.id;
+            const name = "dueAt" in row ? row.customer : row.name;
+            const date = "dueAt" in row ? row.dueAt : row.inactivityArchivedAt;
+            const href = hasPermission(user, "customers") && customerId
+              ? `/customers/${encodeURIComponent(customerId)}?tab=reminders`
+              : "dueAt" in row ? `/care?task=${encodeURIComponent(row.id)}` : "";
+            return <tr key={row.id}>
+              <td>{href ? <Link href={href}>{name}</Link> : name}</td>
+              <td>{row.owner || "Chưa phân công"}</td>
+              <td>{date ? careDate(date).date : "?"}</td>
+            </tr>;
+          })}{!rows.length && <tr><td colSpan={3}>Chưa có khách hàng phù hợp.</td></tr>}</tbody>
+        </table></div>
+        <Pagination page={page} size={size} total={rows.length} pathname="/care" params={params} anchor="#care-attention" />
+      </section>
+    </>;
+  }
   const [careData, allUsers, productCatalog] = await Promise.all([
       getCarePageData(params, user),
       listUsers(),

@@ -4,8 +4,9 @@ import {
   CalendarCheck2,
   ChevronDown,
   ChevronUp,
-  Headphones,
-  ShoppingBag,
+  Archive,
+  Ticket,
+  Clock,
   UsersRound,
 } from "lucide-react";
 import { getDashboardCareOverview, getDashboardCareWorkload } from "@/lib/data-store";
@@ -13,6 +14,7 @@ import { canSeeAll, hasPermission, roleLabel } from "@/lib/session";
 import { getCurrentUser } from "@/lib/current-user";
 import { monthEnd, validDay } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
+import { attentionLabels, getDashboardAttention } from "@/lib/dashboard-attention";
 import { getDashboardSales } from "@/lib/dashboard-sales";
 import { DashboardSales } from "@/components/dashboard-sales";
 import { DashboardPeriodFields } from "@/components/dashboard-period-fields";
@@ -58,11 +60,12 @@ export default async function Dashboard({ searchParams }: {
   const actualTo = to > today ? today : to;
   const hasActualDays = validRange && from <= actualTo;
   const showAttribution = Boolean(showWorkload && canOpenReports && params.attribution === "1" && hasActualDays);
-  const [overview, workloadRows, attribution, sales] = await Promise.all([
+  const [overview, workloadRows, attribution, sales, attention] = await Promise.all([
     user ? getDashboardCareOverview(user, validRange ? from : today, validRange ? actualTo : today, employee, channel, canViewCustomers, canViewCare) : null,
     showWorkload && user && hasActualDays ? getDashboardCareWorkload(user, from, actualTo, employee, channel) : [],
     showAttribution ? getCustomerReport("sales-attribution", { from, to: actualTo, owner: employee, customer: "", product: "", unit: "", includeUnattributed: true, careChannel: channel }, user) : null,
     user && canOpenReports && !user.mustChangePassword && hasActualDays ? getDashboardSales(user, from, actualTo, employee, channel) : null,
+    user ? getDashboardAttention(user, { from: validRange ? from : today, to: validRange ? to : today, owner: employee, channel }) : null,
   ]);
   const employeeOptions = [...new Set([
     ...workloadRows.map(row => row.owner),
@@ -98,6 +101,8 @@ export default async function Dashboard({ searchParams }: {
     ...expandedParams, sort: column, direction: sort === column && !ascending ? "asc" : "desc",
   })}#care-workload`;
   const isToday = from === today && to === today;
+  const attentionQuery = { from: validRange ? from : today, to: validRange ? to : today, ...(employee ? { owner: employee } : {}) };
+  const careAttentionQuery = new URLSearchParams({ ...attentionQuery, ...(channel ? { channel } : {}) });
   const dueCount = overview?.pending ?? 0;
   const stats = [
     { label: "Tổng khách hàng trong kỳ", value: overview?.customerCount ?? 0,
@@ -186,8 +191,8 @@ export default async function Dashboard({ searchParams }: {
           );
         })}
       </section>
-      {canViewCare && <div className="dashboard-overview-panels">
-        <section className="panel progress-card">
+      {(canViewCare || hasPermission(user, "tickets")) && <div className="dashboard-overview-panels">
+        {canViewCare && <section className="panel progress-card">
           <div className="panel-head"><div><h2>Hiệu quả chăm sóc</h2><p>{dateLabel(validRange ? from : today)} – {dateLabel(validRange ? to : today)}</p></div></div>
           {metrics.map(metric => {
             const rate = metric.denominator ? 100 * metric.numerator / metric.denominator : 0;
@@ -197,12 +202,19 @@ export default async function Dashboard({ searchParams }: {
               <small>{metric.numerator}/{metric.denominator} {metric.basis}</small>
             </div>;
           })}
-        </section>
+        </section>}
         <section className="panel focus-card dashboard-care-attention">
           <div className="panel-head"><h2>Cần chú ý xử lý</h2></div>
-          <div><Headphones size={18} /><span>Khách có phản ứng bất thường</span><strong>{overview?.adverse ?? 0}</strong></div>
-          <div><CalendarCheck2 size={18} /><span>Khách quá hạn <small>Lịch trong kỳ đã qua ngày hẹn và chưa hoàn thành</small></span><strong>{overview?.late ?? 0}</strong></div>
-          <div><ShoppingBag size={18} /><span>Khách đến hạn trong kỳ</span><strong>{overview?.due ?? 0}</strong></div>
+          {hasPermission(user, "tickets") && <Link href={`/tickets?${new URLSearchParams(attentionQuery)}`}>
+            <Ticket size={18} /><span>Số phiếu yêu cầu phát sinh <small>Phiếu đã đóng / Tổng số phiếu</small></span>
+            <strong>{attention?.tickets.closed ?? 0} / {attention?.tickets.total ?? 0}</strong><ArrowRight size={17} aria-hidden="true" />
+          </Link>}
+          {hasPermission(user, "care") && ([
+            ["overdue", Clock], ["due", CalendarCheck2], ["archived", Archive],
+          ] as const).map(([kind, Icon]) => <Link key={kind} href={`/care?${careAttentionQuery}&attention=${kind}#care-attention`}>
+            <Icon size={18} /><span>{attentionLabels[kind]}</span>
+            <strong>{attention?.[kind].length ?? 0}</strong><ArrowRight size={17} aria-hidden="true" />
+          </Link>)}
         </section>
       </div>}
       {showWorkload && (

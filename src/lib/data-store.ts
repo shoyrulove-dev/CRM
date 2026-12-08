@@ -9,7 +9,7 @@ import type {
   ProductOption,
 } from "./types";
 import type { SessionUser } from "./session";
-import { monthStart, monthEnd, monthBounds, dayBounds } from "./month-range";
+import { monthStart, monthEnd, monthBounds, dayBounds, ticketDateBounds } from "./month-range";
 import { escapeSearch } from "./query-utils";
 import { reportDay } from "./report-filters";
 import { pendingCareStatuses, rollingCareQueue } from "./care-queue";
@@ -573,7 +573,7 @@ export async function getCarePageData(params: { date?: string; from?: string; to
 export async function getTicketsPage(params: { q?: string; status?: string; owner?: string; resolution?: string; from?: string; to?: string; date?: string; page?: string }, user: SessionUser | null) {
   const size = 20, requested = Math.max(1, Math.min(1000000, Math.floor(Number(params.page) || 1)));
   const scope = user && !["admin", "super_admin"].includes(user.role) ? { owner: user.name } : params.owner ? { owner: params.owner } : {};
-  const selectedBounds = dayBounds(params.date) || monthBounds(params.from, params.to);
+  const selectedBounds = ticketDateBounds(params.from, params.to, params.date);
   if (!hasDatabase()) {
     const needle = (params.q || "").toLocaleLowerCase("vi");
     const bounds = selectedBounds;

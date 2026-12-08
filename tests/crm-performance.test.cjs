@@ -148,3 +148,49 @@ test('production user reads/login cannot recreate known-password demo accounts',
   assert.equal(await users.authenticateUser('admin@nichiei.vn', 'invalid'), null);
   assert.equal(mutations, 0);
 });
+
+test('dashboard attention excludes new buyers and separates archive from the 180-day overdue group', async () => {
+  class FixedDate extends Date {
+    constructor(...args) { super(...(args.length ? args : ['2026-12-08T12:00:00Z'])); }
+  }
+  const data = {
+    careTasks: [
+      { id: '1', customerId: 'recent', dueAt: '2026-12-07' },
+      { id: '2', customerId: 'recent', dueAt: '2026-12-08' },
+      { id: '3', customerId: 'rebought', dueAt: '2026-12-07' },
+      { id: '4', customerId: 'old', dueAt: '2026-12-07' },
+      { id: '5', customerId: 'occasion', dueAt: '2026-12-08', source: 'birthday' },
+    ],
+    orders: [
+      { customerId: 'recent', orderDate: '2026-11-20' },
+      { customerId: 'rebought', orderDate: '2026-12-07' },
+      { customerId: 'old', orderDate: '2026-06-11' },
+    ],
+    customers: [{ id: 'archived' }],
+  };
+  const db = {
+    collection: name => ({
+      aggregate: () => ({ next: async () => ({ total: 3, closed: 2 }) }),
+      find: filter => {
+        if (name === 'careTasks') assert.equal(filter.owner, 'Linh');
+        const cursor = { sort: () => cursor, toArray: async () => data[name] };
+        return cursor;
+      },
+    }),
+  };
+  const attention = load('dashboard-attention.ts', {
+    './data-store': { collections: Object.fromEntries(['careTasks', 'orders', 'customers', 'tickets'].map(name => [name, name])) },
+    './care-occasion': load('care-occasion.ts'),
+    './mongodb': { hasDatabase: () => true, getDatabase: async () => db },
+    './month-range': load('month-range.ts', {}, { Date: FixedDate }),
+    './report-filters': reports,
+    './session': { canSeeAll: () => true, hasPermission: () => true },
+  }, { Date: FixedDate });
+  const result = await attention.getDashboardAttention({}, { from: '2026-12-01', to: '2026-12-31', owner: 'Linh' });
+  assert.deepEqual(plain(result.tickets), { total: 3, closed: 2 });
+  assert.deepEqual(plain(result.overdue.map(task => task.customerId)), ['recent']);
+  assert.deepEqual(plain(result.due.map(task => task.customerId)), ['recent', 'old']);
+  assert.deepEqual(plain(result.archived.map(customer => customer.id)), ['archived']);
+  const future = await attention.getDashboardAttention({}, { from: '2026-12-09', to: '2026-12-31' });
+  assert.equal(future.due.length, 0);
+});

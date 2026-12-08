@@ -106,8 +106,10 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .dashboard-overview-filter small { flex-basis: 100%; }
 .dashboard-overview-stats, .dashboard-overview-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dashboard-overview-panels { display: grid; gap: 20px; margin: 18px 0; }
-.dashboard-care-attention > div:not(.panel-head) { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line); }
-.dashboard-care-attention > div strong { margin-left: auto; }
+.dashboard-care-attention > a { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.dashboard-care-attention > a strong { margin-left: auto; white-space: nowrap; }
+.dashboard-care-attention > a svg { flex-shrink: 0; }
+.dashboard-care-attention > a:hover { background: var(--surface-soft, #faf7ef); }
 .dashboard-care-attention small { display: block; }
 @media (max-width: 700px) {
   .dashboard-overview-stats, .dashboard-overview-panels { grid-template-columns: minmax(0, 1fr); }
