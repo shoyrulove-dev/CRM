@@ -17,6 +17,8 @@ import { canSeeAll, hasPermission, roleLabel } from "@/lib/session";
 import { getCurrentUser } from "@/lib/current-user";
 import { monthEnd, validDay } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
+import { getDashboardSales } from "@/lib/dashboard-sales";
+import { DashboardSales } from "@/components/dashboard-sales";
 import { getCustomerReport } from "@/lib/customer-report-data";
 import { Pagination, pageNumber } from "@/components/pagination";
 export const dynamic = "force-dynamic";
@@ -37,7 +39,7 @@ const careOutcomeColumns = [
 ] as const;
 
 export default async function Dashboard({ searchParams }: {
-  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string; attributionEmployee?: string }>;
+  searchParams: Promise<{ workload?: string; from?: string; to?: string; sort?: string; direction?: string; attribution?: string; attributionPage?: string; attributionStatus?: string; attributionEmployee?: string; salesDays?: string }>;
 }) {
   const [user, params] = await Promise.all([getCurrentUser(), searchParams]);
   const today = reportDay(new Date().toISOString());
@@ -50,10 +52,13 @@ export default async function Dashboard({ searchParams }: {
   const to = params.to || from;
   const validRange = validDay(from) && validDay(to) && from <= to;
   const showAttribution = Boolean(showWorkload && canOpenReports && params.attribution === "1" && validRange);
-  const [sourceData, workloadRows, attribution] = await Promise.all([
+  const salesDays = params.salesDays === "7" ? 7 : params.salesDays === "30" ? 30 : 1;
+  const salesFrom = new Date(Date.parse(today) - (salesDays - 1) * 86400000).toISOString().slice(0, 10);
+  const [sourceData, workloadRows, attribution, sales] = await Promise.all([
     getDashboardData(user),
     showWorkload && user && validRange ? getDashboardCareWorkload(user, from, to) : [],
     showAttribution ? getCustomerReport("sales-attribution", { from, to, owner: "", customer: "", product: "", unit: "", includeUnattributed: true }, user) : null,
+    user && canOpenReports && !user.mustChangePassword ? getDashboardSales(user, salesFrom, today) : null,
   ]);
   const employeeOptions = [...new Set([
     ...workloadRows.map(row => row.owner),
@@ -435,6 +440,7 @@ export default async function Dashboard({ searchParams }: {
           </section>
         </aside>
       </div>
+      {sales && <DashboardSales sales={sales} days={salesDays} query={showWorkload ? expandedParams : {}} />}
     </>
   );
 }
