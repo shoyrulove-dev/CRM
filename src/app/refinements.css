@@ -1036,3 +1036,6 @@
   .profile-tab-layout { grid-template-columns: minmax(0, 1fr); }
   .profile-tab-layout .profile-side { position: static; max-height: none; overflow: visible; grid-row: 1; }
 }
+.profile-current-reminder { background: #fff7de; }
+.purchase-badge.purchase-repeat { background: #e0f3e9; color: #15553b; }
+.purchase-badge.purchase-first { background: #e4efff; color: #154574; }

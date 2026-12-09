@@ -35,6 +35,7 @@ export function CreateActivityButton({
   const healthTicket = useRef("");
   const formRef = useRef<HTMLFormElement>(null);
   const [contact, setContact] = useState("Liên lạc được");
+  const [usageStatus, setUsageStatus] = useState("");
   const [feedback, setFeedback] = useState("");
   const [interactionTab, setInteractionTab] = useState<"feedback" | "complaint">("feedback");
   const [followUp, setFollowUp] = useState("");
@@ -55,6 +56,7 @@ export function CreateActivityButton({
     setContact("Liên lạc được");
     setFollowUp("");
     setFeedback("");
+    setUsageStatus("");
     setInteractionTab("feedback");
     setTaskOptions([]);
     setSaved(false);
@@ -205,9 +207,11 @@ export function CreateActivityButton({
                 <button type="button" className={`chip ${interactionTab === "complaint" ? "active" : ""}`} onClick={() => { setInteractionTab("complaint"); setResult("Yêu cầu đổi trả"); }}>Phản ánh / Khiếu nại</button>
               </div>}
               {contact === "Liên lạc được" && interactionTab === "feedback" && <>
-                <label>Tình trạng dùng<select name="usageStatus">
+                <label>Tình trạng dùng<select name="usageStatus" value={usageStatus} onChange={event => setUsageStatus(event.target.value)}>
                   <option value="">Chưa ghi nhận</option><option>Đã dùng hết</option><option>Đang sử dụng</option><option>Tạm ngưng</option><option>Sử dụng chậm</option>
                 </select></label>
+                {usageStatus === "Sử dụng chậm" && <a className="secondary-button" target="_blank" rel="noopener"
+                  href={`/customers/${encodeURIComponent(customerId)}?tab=orders&cycles=1#sku-preview`}>?ổi ngày dự kiến hết</a>}
                 <label>Khách chia sẻ<select value={feedback} onChange={event => setFeedback(event.target.value)}>
                   <option value="">Chưa ghi nhận</option><option>Hài lòng - cho feedback</option><option>Hài lòng - chưa feedback</option><option>Chưa thấy hiệu quả</option>
                   <option value="adverse">Dị ứng / Phản ứng phụ</option>

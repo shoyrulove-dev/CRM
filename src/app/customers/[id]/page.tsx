@@ -201,7 +201,8 @@ export default async function CustomerProfilePage({
     query = await searchParams,
     user = await getCurrentUser();
   if (!hasPermission(user, "customers")) notFound();
-  const selected: Tab = query.tab === "reminders" ? "care" : (["orders", "care", "tickets"].includes(query.tab || "") ? query.tab : "orders") as Tab;
+  const requested: Tab = query.tab === "reminders" ? "care" : (["orders", "care", "tickets"].includes(query.tab || "") ? query.tab : "orders") as Tab;
+  const selected: Tab = requested === "care" && !hasPermission(user, "care") || requested === "tickets" && !hasPermission(user, "tickets") ? "orders" : requested;
   const size = 10;
   const [profile, allUsers, productCatalog] =
     await Promise.all([getCustomerProfile(id, user, { tab: selected, page: pageNumber(query.page), size, ticketStatus: query.ticketStatus, activityChannel: query.activityChannel }), listUsers(), listProductCatalog()]);
@@ -225,7 +226,10 @@ export default async function CustomerProfilePage({
   const firstPurchaseDate = orderOptions.filter(order => order.status === "Mua hàng" && order.deliveryState !== "returned")
     .map(order => reportDay(order.orderDate)).filter(Boolean).sort()[0];
   const acquisitionChannel = firstHaravanOrder ? salesChannelLabel(await loadSalesChannels(), firstHaravanOrder.channel) : "";
-  const skuPreview = selected === "orders" && query.cycles === "1" ? await customerSkuPreview(customer.id) : null;
+  const skuSummary = orderOptions.length ? await customerSkuPreview(customer.id) : [];
+  const skuPreview = selected === "orders" && query.cycles === "1" ? skuSummary : null;
+  const nextDepletion = skuSummary.filter(row => row.cycle && !row.exception)
+    .sort((a, b) => a.cycle!.endsOn.localeCompare(b.cycle!.endsOn))[0];
   const today = reportDay(new Date().toISOString());
   const groupedReminders = groupSkuReminderPreview((skuPreview ?? []).flatMap(row => {
     const reminder = row.steps.find(step => step.step === "B3");
@@ -252,7 +256,7 @@ export default async function CustomerProfilePage({
       </div>
       <div className="profile-toolbar">
       <nav className="customer-tabs" aria-label="Hồ sơ khách hàng">
-        {tabs.map(([key, label, count]) => (
+        {tabs.filter(([key]) => key === "orders" || (key === "care" && hasPermission(user, "care")) || (key === "tickets" && hasPermission(user, "tickets"))).map(([key, label, count]) => (
           <Link
             key={key}
             href={`/customers/${id}?tab=${key}`}
@@ -271,13 +275,13 @@ export default async function CustomerProfilePage({
               employees={employees}
             />
           )}
-          <CreateTicketButton
+          {hasPermission(user, "tickets") && <CreateTicketButton
             customers={[customer]}
             employees={employees}
             customerId={customer.id}
             orders={orderOptions}
             products={productCatalog}
-          />
+          />}
           {hasPermission(user, "care") && <CreateActivityButton customerId={customer.id} customer={customer} orders={orderOptions}
             archivedTemplates={archiveTemplates.map(item => item.title)} zaloOnly={customer.contactRefusalReason === "zalo-only"} />}
         </div>
@@ -285,7 +289,8 @@ export default async function CustomerProfilePage({
       <div className="profile-tab-layout">
         <main>
       {selected === "orders" && <section id="sku-preview" className="panel list-panel">
-        <div className="panel-head"><h2>Dự kiến dùng hết theo sản phẩm</h2>
+        <div className="panel-head"><div><h2>Dự kiến dùng hết theo sản phẩm</h2>
+          {nextDepletion?.cycle && <p>{nextDepletion.name} ({nextDepletion.sku}) · {formatDateTime(nextDepletion.cycle.endsOn)}</p>}</div>
           {skuPreview === null && <Link className="secondary-button" href={`?tab=orders&cycles=1#sku-preview`}>Xem dự kiến</Link>}
         </div>
         {skuPreview !== null && <>
@@ -346,7 +351,7 @@ export default async function CustomerProfilePage({
               </div>
               <div className="order-list">
                 {orders.map((order) => (
-                  <article key={order.id}>
+                  <article key={order.id} id={`order-${order.id}`}>
                     <div className="order-head">
                       <div>
                         <strong>{order.code}</strong>
@@ -355,7 +360,7 @@ export default async function CustomerProfilePage({
                         </span>
                       </div>
                       <div>
-                        <span className="segment">{order.purchaseType}</span>
+                        <span className={`segment purchase-badge ${order.purchaseType === "Mua lại" ? "purchase-repeat" : "purchase-first"}`}>{order.purchaseType}</span>
                         <strong>{money.format(order.total)}</strong>
                       </div>
                     </div>
@@ -455,7 +460,7 @@ export default async function CustomerProfilePage({
               </div>
               <div className="profile-reminders">
                 {tasks.map((task) => (
-                  <article key={task.id}>
+                  <article key={task.id} className="profile-current-reminder">
                     <div>
                       <StatusPill status={task.status} />
                       <h3>{task.title || task.purpose}</h3>
@@ -465,7 +470,9 @@ export default async function CustomerProfilePage({
                           timeZone: "Asia/Bangkok",
                         })}{" "}
                         · {task.channel} · {task.owner}
-                        {task.orderId && ` · Đơn ${task.orderId}`}
+                        {task.orderId && <> · <Link href={`?tab=orders&page=${Math.max(1, Math.floor(orderOptions.findIndex(order => order.id === task.orderId) / size) + 1)}#order-${encodeURIComponent(task.orderId)}`}>
+                          {orderOptions.find(order => order.id === task.orderId)?.code || task.orderId}
+                        </Link></>}
                       </p>
                     </div>
                     <CareTaskActions task={task} employees={employees} />
@@ -614,7 +621,7 @@ export default async function CustomerProfilePage({
               <h1>{customer.name}</h1>
               <i>{customer.carePausedReason || customer.doNotContact ? "Ngưng chăm sóc" :
                 customer.inactivityArchivedAt ? "Lưu trữ trên 180 ngày" :
-                skuPreview?.some(row => row.exception?.mode === "issue" || row.held) ? "Theo dõi đặc biệt" : "Đang chăm sóc"}</i>
+                skuSummary.some(row => row.exception?.mode === "issue" || row.held) ? "Theo dõi đặc biệt" : "Đang chăm sóc"}</i>
               {customer.rfmGroup && <i>RFM · {customer.rfmGroup}</i>}
             </div>
             <CustomerLoyalty customer={customer} />
