@@ -20,7 +20,7 @@ export async function PATCH(
   if (!hasPermission(user, "tickets"))
     return NextResponse.json({ error: "Bạn không có quyền sửa phiếu." }, { status: 403 });
   const body = await request.json().catch(() => null);
-  if (hasBrokenText([body?.title, body?.description, body?.note, body?.owner, body?.resolution, body?.status]))
+  if (hasBrokenText([body?.title, body?.description, body?.note, body?.owner, body?.resolution, body?.approvedResolution, body?.status]))
     return NextResponse.json({ error: "Nội dung có ký tự bị lỗi. Vui lòng nhập lại bằng tiếng Việt." }, { status: 400 });
   const db = await getDatabase();
   const scope = { id, ...(canSeeAll(user) ? {} : { owner: user?.name }) };
@@ -31,11 +31,11 @@ export async function PATCH(
     return NextResponse.json({ error: "Phiếu đã đóng và không thể chỉnh sửa." }, { status: 409 });
   if (body?.owner && !canSeeAll(user) && body.owner !== user?.name)
     return NextResponse.json({ error: "Bạn không có quyền chuyển phiếu cho nhân viên khác." }, { status: 403 });
-  if (body?.status && !oneOf(body.status, ["Mới", "Đang xử lý", "Chờ khách", "Đã đóng"] as const))
+  if (body?.status && !oneOf(body.status, ["Chờ duyệt", "Chờ khách phản hồi", "Đang xử lý", "Đã đóng"] as const))
     return NextResponse.json({ error: "Trạng thái phiếu không hợp lệ." }, { status: 400 });
   if (body?.resolution && !oneOf(body.resolution, ["Thu hàng - Hoàn tiền", "Đổi hàng", "Điều chỉnh cách dùng", "Khác"] as const))
     return NextResponse.json({ error: "Hướng xử lý không hợp lệ." }, { status: 400 });
-  if (body?.priority && !oneOf(body.priority, ["Bình thường", "Cao", "Khẩn cấp"] as const))
+  if (body?.priority && !oneOf(body.priority, ["Thấp", "Bình thường", "Cao", "Khẩn cấp"] as const))
     return NextResponse.json({ error: "Mức ưu tiên không hợp lệ." }, { status: 400 });
   if (body?.owner && !(await db.collection(collections.users).findOne({ name: body.owner, active: true })))
     return NextResponse.json({ error: "Nhân viên phụ trách không tồn tại hoặc đã bị khóa." }, { status: 400 });
@@ -57,6 +57,7 @@ export async function PATCH(
     "title",
     "description",
     "resolution",
+    "approvedResolution",
   ];
   const update = Object.fromEntries(
     Object.entries(body || {}).filter(([key]) => allowed.includes(key)),
@@ -66,8 +67,13 @@ export async function PATCH(
       { error: "Không có dữ liệu hợp lệ." },
       { status: 400 },
     );
-  if (update.status === "Đã đóng" && !(update.resolution || before.resolution))
-    return NextResponse.json({ error: "Vui lòng chọn hướng xử lý trước khi đóng phiếu." }, { status: 400 });
+  if ("approvedResolution" in update) {
+    if (typeof update.approvedResolution !== "string" || !update.approvedResolution.trim())
+      return NextResponse.json({ error: "Nhập hướng xử lý được duyệt." }, { status: 400 });
+    update.approvedResolution = cleanText(update.approvedResolution, 2000);
+  }
+  if (update.status && update.status !== "Chờ duyệt" && !(update.approvedResolution || before.approvedResolution))
+    return NextResponse.json({ error: "Vui lòng nhập hướng xử lý được duyệt trước khi chuyển trạng thái." }, { status: 400 });
   const now = new Date().toISOString();
   const result = await db
     .collection(collections.tickets)

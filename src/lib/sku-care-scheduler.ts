@@ -115,7 +115,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     }
     function plan(step: string, items: typeof pending, createUpcoming = false) {
       const lead = [...items].sort((a, b) => a.remindOn.localeCompare(b.remindOn))[0];
-      if (customer!.careCallSuppressed && lead.channel === "Gọi điện") return;
+      if (customer!.careCallSuppressed && customer!.contactRefusalReason !== "zalo-only" && lead.channel === "Gọi điện") return;
       const scheduleLimit = treatmentScheduleLimit(lead.endsOn);
       if (lead.remindOn > scheduleLimit) return;
       const id = `SKU-${createHash("sha256").update(JSON.stringify([customerId, step, items.map(item => [item.sku, item.orderId]).sort()])).digest("hex").slice(0, 32)}`;
@@ -136,7 +136,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
       const shopee = isShopeeOrder(sourceOrder?.channel);
       const owner = shopee ? sourceOrder?.reportAdjustment?.owner || "Chưa phân công" : customer!.owner || "Chưa phân công";
       const values = { customerId, customer: customer!.name, phone: customer!.phone, owner, source, dueAt, scheduleLimit,
-        channel: lead.channel, purpose: lead.purpose, ...(lead.title ? { title: lead.title } : {}), skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
+        channel: customer!.contactRefusalReason === "zalo-only" ? "Zalo" : lead.channel, purpose: lead.purpose, ...(lead.title ? { title: lead.title } : {}), skuCareStep: step, productSku: lead.sku, productName: items.map(item => item.name).join(", "),
         orderId: lead.orderId, skuCareItems: items.map(({ sku, endsOn, orderId }) => ({ sku, endsOn, orderId })) };
       if (!previous) {
         const insert = { id, ...values, status: "due", createdAt: now.toISOString() };

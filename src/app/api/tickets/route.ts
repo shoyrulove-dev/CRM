@@ -4,7 +4,7 @@ import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { cleanText, hasBrokenText, oneOf } from "@/lib/validation";
 import { healthTicketFields, type HealthTicket } from "@/lib/health-ticket";
 import { validDay } from "@/lib/month-range";
@@ -54,9 +54,11 @@ export async function POST(request: NextRequest) {
     }
     health = { ...fields, sku: fields.sku.toUpperCase(), medicalVisit: body.health.medicalVisit } as HealthTicket;
   }
-  if (body.priority && !oneOf(body.priority, ["Bình thường", "Cao", "Khẩn cấp"] as const))
+  if (body.careReaction && (!health || healthTicketFields.some(([field]) => !health?.[field]?.trim())))
+    return NextResponse.json({ error: "Nhập đủ thông tin sức khỏe trước khi tạo phiếu." }, { status: 400 });
+  if (body.priority && !oneOf(body.priority, ["Thấp", "Bình thường", "Cao", "Khẩn cấp"] as const))
     return NextResponse.json({ error: "Mức ưu tiên không hợp lệ." }, { status: 400 });
-  if (body.resolution && !oneOf(body.resolution, ["Thu hàng - Hoàn tiền", "Đổi hàng", "Điều chỉnh cách dùng", "Khác"] as const))
+  if (!oneOf(body.resolution, ["Thu hàng - Hoàn tiền", "Đổi hàng", "Điều chỉnh cách dùng", "Khác"] as const))
     return NextResponse.json({ error: "Hướng xử lý không hợp lệ." }, { status: 400 });
   const db = await getDatabase();
   const customer = await db.collection(collections.customers).findOne({
@@ -77,21 +79,26 @@ export async function POST(request: NextRequest) {
   if (body.orderCode && !relatedOrder)
     return NextResponse.json({ error: "Đơn hàng không thuộc khách hàng đã chọn." }, { status: 400 });
   const products = (relatedOrder?.products || []) as Array<{ sku?: string; name?: string; quantity?: number }>;
+  if (health && relatedOrder && !products.some(item => item.sku?.trim().toUpperCase() === health!.sku))
+    return NextResponse.json({ error: "SKU sức khỏe phải thuộc đơn đã chọn." }, { status: 400 });
   const returned = body.returnProductSku ? products.find((item) => item.sku === body.returnProductSku) : null;
   const exchanged = body.exchangeProductSku
     ? (await listProductCatalog()).find((item) => item.sku === body.exchangeProductSku)
     : null;
   if ((body.returnProductSku && !returned) || (body.exchangeProductSku && !exchanged))
     return NextResponse.json({ error: "Sản phẩm không thuộc đơn hàng đã chọn." }, { status: 400 });
+  const retryKey = typeof body.requestId === "string" && /^[a-f0-9-]{36}$/i.test(body.requestId) ?
+    createHash("sha256").update(JSON.stringify([user!.id, customer.id, body.requestId])).digest("hex").slice(0, 24) : "";
   const document = {
-    id: `YC-${randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()}`,
+    id: `YC-${(retryKey || randomUUID().replaceAll("-", "").slice(0, 16)).toUpperCase()}`,
     customerId: body.customerId,
     customer: customer.name,
     title: cleanText(body.title, 200),
     description: cleanText(body.description, 5000),
     ...(health ? { health } : {}),
+    ...(body.careReaction === true ? { careReaction: true } : {}),
     priority: body.priority || "Bình thường",
-    status: "Mới",
+    status: "Chờ duyệt",
     owner,
     orderCode: relatedOrder?.code || "",
     returnProductSku: returned?.sku || "",
@@ -111,7 +118,15 @@ export async function POST(request: NextRequest) {
     createdAt: new Date().toISOString(),
     updates: [],
   };
-  await db.collection(collections.tickets).insertOne(document);
+  try {
+    await db.collection(collections.tickets).insertOne(document);
+  } catch (error) {
+    if (retryKey && (error as { code?: number }).code === 11000) {
+      const saved = await db.collection(collections.tickets).findOne({ id: document.id, customerId: customer.id }, { projection: { _id: 0 } });
+      if (saved) return NextResponse.json({ data: saved });
+    }
+    throw error;
+  }
   await writeAudit(user, "create", "ticket", document.id, null, document);
   return NextResponse.json({ data: document }, { status: 201 });
 }

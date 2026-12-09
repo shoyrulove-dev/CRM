@@ -15,6 +15,8 @@ const allowed = [
   "satisfaction",
   "adverseReaction",
   "note",
+  "orderId",
+  "pinned",
   "productEndDate",
 ];
 export async function PATCH(
@@ -48,12 +50,32 @@ export async function PATCH(
     const error = validateCareOutcome(next.result, next.noPurchaseReason, next.note);
     if (error) return NextResponse.json({ error }, { status: 400 });
   }
+  const existing = await collection.findOne(filter);
+  if (!existing) return NextResponse.json({ error: "Không tìm thấy nhật ký." }, { status: 404 });
+  const db = await getDatabase();
+  if ("orderId" in update && (typeof update.orderId !== "string" || (update.orderId &&
+      !await db.collection(collections.orders).findOne({ id: update.orderId, customerId: existing.customerId, status: "Mua hàng" }))))
+    return NextResponse.json({ error: "Đơn mua không thuộc khách hàng này." }, { status: 400 });
+  if ("adverseReaction" in update && Boolean(update.adverseReaction) !== Boolean(existing.adverseReaction))
+    return NextResponse.json({ error: "Ghi nhận phản ứng phụ qua luồng phiếu sức khỏe." }, { status: 400 });
+  if ("pinned" in update) {
+    if (update.pinned === true && !String(update.note ?? existing.note ?? "").trim())
+      return NextResponse.json({ error: "Nhập ghi chú trước khi ghim." }, { status: 400 });
+    update.pinnedAt = update.pinned === true ? new Date().toISOString() : null;
+    delete update.pinned;
+  }
+  if ("orderId" in update || "result" in update)
+    update.awaitingPurchaseOrder = (update.result ?? existing.result) === "Mua lại" && !(update.orderId ?? existing.orderId);
   const result = await collection
     .findOneAndUpdate(
       filter,
       { $set: { ...update, updatedAt: new Date().toISOString() } },
       { returnDocument: "after", projection: { _id: 0 } },
     );
+  if (result && update.result === "Mua lại" && existing.taskId && !existing.adverseReaction)
+    await db.collection(collections.careTasks).updateOne({ id: existing.taskId, customerId: existing.customerId,
+      status: { $in: ["due", "overdue"] }, deletedAt: { $exists: false } },
+      { $set: { status: "done", completedAt: new Date().toISOString() } });
   return result
     ? NextResponse.json({ data: result })
     : NextResponse.json(

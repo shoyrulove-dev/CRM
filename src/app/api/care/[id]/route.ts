@@ -67,6 +67,9 @@ export async function PATCH(
   const limit = task.scheduleLimit || (endsOn ? treatmentScheduleLimit(endsOn) : order ? await orderCareLimit(order, task.productSku) : undefined);
   if (update.dueAt && limit && reportDay(String(update.dueAt)) > limit)
     return NextResponse.json({ error: "Ngày hẹn không được vượt quá 180 ngày sau khi hết liệu trình." }, { status: 400 });
+  if (task.customerId && (update.channel || update.dueAt) && await db.collection(collections.customers).findOne({
+    id: task.customerId, $or: [{ doNotContact: true }, ...(update.channel && update.channel !== "Zalo" ? [{ contactRefusalReason: "zalo-only" }] : [])],
+  })) return NextResponse.json({ error: "Lịch hẹn không phù hợp với tùy chọn liên hệ của khách." }, { status: 409 });
   if (task.customerId && update.channel === "Gọi điện" && await db.collection(collections.customers).findOne({ id: task.customerId, careCallSuppressed: true }))
     return NextResponse.json({ error: "Khách đang tạm dừng gọi điện. Vui lòng chọn kênh nhắn tin." }, { status: 409 });
   let completionNote = "";

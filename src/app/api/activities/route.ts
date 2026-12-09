@@ -4,11 +4,13 @@ import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { getCurrentUser } from "@/lib/current-user";
 import { writeAudit } from "@/lib/audit";
 import { canSeeAll, hasPermission } from "@/lib/session";
-import { hasBrokenText } from "@/lib/validation";
+import { cleanText, hasBrokenText } from "@/lib/validation";
 import { createEntityId } from "@/lib/entity-id";
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { validateCareOutcome } from "@/lib/care-outcome";
+import { rollingCareQueue } from "@/lib/care-queue";
+import { dayBounds } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
 import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
 import type { CareTask } from "@/lib/types";
@@ -25,9 +27,11 @@ export async function GET(request: NextRequest) {
   const customer = await db.collection(collections.customers).findOne({ id: customerId, ...scope }, { projection: { _id: 1 } });
   if (!customer) return NextResponse.json({ error: "Khách hàng không thuộc phạm vi phụ trách." }, { status: 403 });
   const today = reportDay(new Date().toISOString());
-  const tasks = await db.collection<CareTask>(collections.careTasks).find({
-    customerId, ...scope, status: { $in: ["due", "overdue"] }, dueAt: { $lt: today + "T17:00:00.000Z" },
-  }, { projection: { _id: 0, id: 1, purpose: 1, dueAt: 1, productSku: 1, customerId: 1 } }).sort({ dueAt: 1 }).toArray();
+  const tasks = await db.collection(collections.careTasks).aggregate<CareTask>([
+    { $match: { customerId, ...scope, status: { $in: ["due", "overdue"] }, deletedAt: { $exists: false } } },
+    ...rollingCareQueue(dayBounds(today)!.$gte),
+    { $project: { _id: 0, id: 1, purpose: 1, dueAt: 1, productSku: 1, customerId: 1, skuCareStep: 1, skuCareItems: 1 } },
+  ]).toArray();
   const holds = await openHealthHolds([customerId]);
   return NextResponse.json({ tasks: tasks.filter(task => !isHealthHeld(task, holds)) });
 }
@@ -70,10 +74,27 @@ export async function POST(request: NextRequest) {
       { error: "Khách hàng không thuộc phạm vi phụ trách của bạn." },
       { status: 403 },
     );
+  const followUpAt = typeof body.followUpAt === "string" && Number.isFinite(Date.parse(body.followUpAt))
+    ? new Date(body.followUpAt).toISOString() : "";
+  if (body.followUpAt && (!followUpAt || followUpAt <= new Date().toISOString()))
+    return NextResponse.json({ error: "Chọn ngày giờ hẹn trong tương lai." }, { status: 400 });
+  const followUpChannel = customer.contactRefusalReason === "zalo-only" ? "Zalo" : body.followUpChannel === "same" ? body.channel : "Gọi điện";
+  if (followUpAt && (customer.doNotContact || customer.inactivityArchivedAt || customer.carePausedReason ||
+      (customer.careCallSuppressed && followUpChannel === "Gọi điện")))
+    return NextResponse.json({ error: "Khách đang ngưng chăm sóc hoặc không nhận kênh hẹn này." }, { status: 409 });
+  if (body.adverseReaction && (!String(body.note || "").trim() || !body.healthTicketId || !await db.collection(collections.tickets).findOne({
+    id: body.healthTicketId, customerId: customer.id, careReaction: true, "health.sku": { $type: "string" },
+    ...(canSeeAll(user) ? {} : { owner: user!.name }),
+  }))) return NextResponse.json({ error: "Cần ghi chú chi tiết và tạo phiếu sức khỏe cho khách trước khi hoàn tất." }, { status: 400 });
+  if (body.orderId && !await db.collection(collections.orders).findOne({ id: body.orderId, customerId: customer.id, ...(body.result === "Mua lại" ? { status: "Mua hàng", deliveryState: { $ne: "returned" } } : {}) }))
+    return NextResponse.json({ error: "Đơn hàng không thuộc khách hàng này." }, { status: 400 });
   const activityCollection = db.collection(collections.careActivities);
-  let activityKey: ObjectId | undefined;
+  const hasRequestId = typeof body.requestId === "string" && /^[a-f0-9-]{36}$/i.test(body.requestId);
+  const activityKey = hasRequestId ? new ObjectId(createHash("sha256").update(JSON.stringify(
+    [user!.id, body.taskId || customer.id, body.requestId],
+  )).digest("hex").slice(0, 24)) : undefined;
   if (body.taskId !== undefined) {
-    if (typeof body.taskId !== "string" || typeof body.requestId !== "string" || !/^[a-f0-9-]{36}$/i.test(body.requestId))
+    if (typeof body.taskId !== "string" || !hasRequestId)
       return NextResponse.json({ error: "Yêu cầu ghi nhận lịch không hợp lệ." }, { status: 400 });
     const task = await db.collection<CareTask>(collections.careTasks).findOne({
       id: body.taskId,
@@ -82,15 +103,15 @@ export async function POST(request: NextRequest) {
     });
     if (!task)
       return NextResponse.json({ error: "Lịch chăm sóc không thuộc phạm vi truy cập." }, { status: 404 });
-    activityKey = new ObjectId(createHash("sha256").update(JSON.stringify([user!.id, task.id, body.requestId])).digest("hex").slice(0, 24));
-    const existing = await activityCollection.findOne({ _id: activityKey }, { projection: { _id: 0 } });
-    if (existing) return NextResponse.json({ data: existing });
-    if (isHealthHeld(task, await openHealthHolds([customer.id])))
+
+    if (!body.adverseReaction && isHealthHeld(task, await openHealthHolds([customer.id])))
       return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
     if (body.orderId && !await db.collection(collections.orders).findOne({ id: body.orderId, customerId: customer.id }))
       return NextResponse.json({ error: "Đơn hàng không thuộc khách hàng này." }, { status: 400 });
   }
   const occurredAt = body.occurredAt || new Date().toISOString();
+  if (typeof occurredAt !== "string" || !Number.isFinite(Date.parse(occurredAt)))
+    return NextResponse.json({ error: "Thời gian chăm sóc không hợp lệ." }, { status: 400 });
   const careAttempt =
     (await db
       .collection(collections.careActivities)
@@ -110,19 +131,26 @@ export async function POST(request: NextRequest) {
     id: createEntityId("NK"),
     customerId: body.customerId,
     orderId: body.orderId || "",
-    ...(activityKey ? { taskId: body.taskId } : {}),
+    careContextOrderId: typeof body.careContextOrderId === "string" ? body.careContextOrderId.slice(0, 120) : "",
+    ...(body.taskId ? { taskId: body.taskId } : {}),
     careAttempt,
     occurredAt,
     channel: body.channel,
     purpose: body.purpose,
     contactStatus: body.contactStatus,
     result: body.result,
+    awaitingPurchaseOrder: body.result === "Mua lại" && !body.orderId,
+    ...(followUpAt ? { followUpAt, followUpChannel } : {}),
+    ...(body.healthTicketId ? { linkedTicketId: body.healthTicketId } : {}),
+    ...(body.pinNote === "on" && String(body.note || "").trim() ? { pinnedAt: new Date().toISOString() } : {}),
     noPurchaseReason: body.noPurchaseReason || "",
     healthGoal: body.healthGoal || "",
     purchaseChannel: body.purchaseChannel || "",
     productEndDate: body.productEndDate || "",
     dueOffsetDays,
     repurchaseTimely,
+    usageStatus: cleanText(body.usageStatus, 120),
+    customerFeedback: cleanText(body.customerFeedback, 120),
     satisfaction: body.satisfaction ? Number(body.satisfaction) : undefined,
     adverseReaction: Boolean(body.adverseReaction),
     note: body.note || "",
@@ -132,15 +160,38 @@ export async function POST(request: NextRequest) {
         : user?.name || "Chưa phân công",
     createdAt: new Date().toISOString(),
   };
+  let saved = document;
+  let inserted = true;
   try {
     await activityCollection.insertOne(activityKey ? { ...document, _id: activityKey } : document);
   } catch (error) {
     if (activityKey && (error as { code?: number }).code === 11000) {
       const existing = await activityCollection.findOne({ _id: activityKey }, { projection: { _id: 0 } });
-      if (existing) return NextResponse.json({ data: existing });
-    }
-    throw error;
+      if (!existing) throw error;
+      saved = existing as unknown as typeof document;
+      inserted = false;
+    } else throw error;
   }
+  if (saved.followUpAt) {
+    const tasks = db.collection(collections.careTasks);
+    const id = `FOLLOW-${saved.id}`;
+    const followUp = await tasks.findOne({ id });
+    const current = followUp ? null : await tasks.findOne({
+      ...(body.taskId ? { id: body.taskId } : {}),
+      customerId: customer.id, deletedAt: { $exists: false }, status: { $in: ["due", "overdue"] },
+      ...(canSeeAll(user) ? {} : { owner: user!.name }),
+    }, { sort: { followUpPriority: -1, dueAt: 1 } });
+    await tasks.updateOne({ id }, { $setOnInsert: {
+      id, customerId: customer.id, customer: customer.name, phone: customer.phone, owner: current?.owner || customer.owner,
+      source: "manual", status: "due", channel: saved.followUpChannel, purpose: saved.purpose,
+      dueAt: saved.followUpAt, createdAt: saved.createdAt, orderId: current?.orderId || body.orderId || "",
+      followUpPriority: 1, ...(current ? { replacesTaskId: current.id } : {}),
+    } }, { upsert: true });
+    const replaced = (await tasks.findOne({ id }, { projection: { replacesTaskId: 1 } }))?.replacesTaskId;
+    if (replaced) await tasks.updateOne({ id: replaced, customerId: customer.id, status: { $in: ["due", "overdue"] } },
+      { $set: { status: "paused", pauseReason: "Đã dời lịch", followUpReplacementId: id, updatedAt: document.createdAt } });
+  }
+  if (!inserted) return NextResponse.json({ data: saved });
   const nextCareDate = new Date(occurredAt);
   nextCareDate.setDate(nextCareDate.getDate() + 30);
   await db
@@ -150,8 +201,8 @@ export async function POST(request: NextRequest) {
       {
         $set: {
           lastCare: occurredAt,
-          nextCare: nextCareDate.toISOString(),
-          status: "due",
+          nextCare: customer.doNotContact ? "" : followUpAt || nextCareDate.toISOString(),
+          status: customer.doNotContact ? "done" : "due",
         },
       },
     );

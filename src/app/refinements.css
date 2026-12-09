@@ -1025,3 +1025,14 @@
   .mobile-logo .nichiei-wordmark strong { color: var(--ink); }
   .mobile-logo .nichiei-wordmark small { color: var(--gold-deep); }
 }
+.profile-toolbar { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
+.profile-toolbar .customer-tabs { margin: 0; }
+.profile-tab-layout { grid-template-columns: minmax(0, 68fr) minmax(0, 32fr); }
+.profile-tab-layout .profile-side { position: sticky; top: calc(var(--topbar-height, 72px) + 12px); max-height: calc(100dvh - var(--topbar-height, 72px) - 20px); overflow-y: auto; }
+.profile-tab-layout .profile-side .profile-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.profile-tab-layout .profile-side .profile-next-care { grid-column: 1 / -1; background: #edf7ef; }
+.profile-tab-layout .profile-side .profile-identity { padding: 14px; }
+@media (max-width: 1080px) {
+  .profile-tab-layout { grid-template-columns: minmax(0, 1fr); }
+  .profile-tab-layout .profile-side { position: static; max-height: none; overflow: visible; grid-row: 1; }
+}

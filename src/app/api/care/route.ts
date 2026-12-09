@@ -102,6 +102,7 @@ export async function POST(request: NextRequest) {
     customer: customer.name,
     phone: customer.phone,
     purpose: cleanText(body.purpose, 200),
+    note: cleanText(body.note, 2000),
     owner,
     dueAt,
     offsetDays: Number(body.offsetDays || 0) || undefined,
@@ -123,6 +124,8 @@ export async function POST(request: NextRequest) {
   };
   if (customer.carePausedReason)
     return NextResponse.json({ error: "Khách đã ngưng chăm sóc." }, { status: 409 });
+  if (customer.doNotContact || (customer.contactRefusalReason === "zalo-only" && document.channel !== "Zalo"))
+    return NextResponse.json({ error: "Kênh nhắc không phù hợp với tùy chọn liên hệ của khách." }, { status: 409 });
   if (customer.careCallSuppressed && document.channel === "Gọi điện")
     return NextResponse.json({ error: "Khách đang tạm dừng gọi điện. Vui lòng chọn kênh nhắn tin." }, { status: 409 });
   if (isHealthHeld(document, await openHealthHolds([customer.id])))

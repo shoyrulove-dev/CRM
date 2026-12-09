@@ -174,7 +174,7 @@ export default async function CarePage({
               <td>{history?.count ?? 0}</td>
               {attentionKind === "overdue" && <td>{lateDays} ngày</td>}
               {work && "dueAt" in row && customerId && <td>{isHealthHeld(row, holds)
-                ? healthHoldMessage : <CreateActivityButton customerId={customerId} orders={[]} task={row}
+                ? healthHoldMessage : <CreateActivityButton customerId={customerId} orders={[]} task={row} customer={{ id: customerId, name: row.customer, phone: row.phone || "", owner: row.owner }}
                     employees={row.owner ? [row.owner] : [user.name]} />}</td>}
             </tr>;
           })}{!rows.length && <tr><td colSpan={5 + Number(attentionKind === "overdue") + Number(work)}>Chưa có khách hàng phù hợp.</td></tr>}</tbody>
@@ -394,7 +394,7 @@ export default async function CarePage({
                       <p key={activity.id}><strong>{careDate(activity.occurredAt).date} · {activity.result}</strong>{activity.note && ` · ${activity.note}`}</p>)}
                     <div className="page-actions">
                       {hasPermission(user, "customers") && <Link className="secondary-button" href={`/customers/${encodeURIComponent(item.customerId)}?tab=care`}>Xem hồ sơ</Link>}
-                      {!isHealthHeld(item, holds) && <CreateActivityButton customerId={item.customerId} orders={[]} task={item} employees={formEmployees.map(employee => employee.name)} />}
+                      {!isHealthHeld(item, holds) && <CreateActivityButton customerId={item.customerId} orders={[]} task={item} customer={{ id: item.customerId, name: item.customer, phone: item.phone, owner: item.owner }} employees={formEmployees.map(employee => employee.name)} />}
                       <CreateCareButton
                         customerId={item.customerId}
                         customers={[{ id: item.customerId, name: item.customer, phone: item.phone, owner: item.owner }]}

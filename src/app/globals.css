@@ -2324,3 +2324,5 @@ td:has(> svg) {
   border-top: 1px solid var(--line);
   background: var(--surface-soft, #faf7ef);
 }
+.modal-drawer { place-items: stretch end; padding: 0; }
+.modal-drawer .modal-card { position: relative; width: min(100vw, 610px); height: 100dvh; max-height: 100dvh; border-radius: 0; }

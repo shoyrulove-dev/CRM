@@ -177,7 +177,7 @@ export function CareTaskActions({
           </form>
           {task.customerId && activityEmployees && <div className="entity-form">
             <h3>Nhật ký chăm sóc</h3>
-            <CreateActivityButton customerId={task.customerId} orders={[]} task={task} employees={activityEmployees} inline />
+            <CreateActivityButton customerId={task.customerId} orders={[]} task={task} customer={{ id: task.customerId, name: task.customer, phone: task.phone, owner: task.owner }} employees={activityEmployees} inline />
           </div>}
         </Modal>
       )}

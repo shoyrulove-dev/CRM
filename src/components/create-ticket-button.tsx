@@ -7,7 +7,7 @@ import { Modal } from "./modal";
 import type { Customer, ProductOption, SalesOrder } from "@/lib/types";
 import { useCustomerOrders } from "./use-customer-orders";
 type Employee = { id: string; name: string };
-export function CreateTicketButton({ customers, employees = [], customerId, orderCode, orders = [], products = [], compact = false, initialOpen = false, loadOrdersOnDemand = false }: { customers: Customer[]; employees?: Employee[]; customerId?: string; orderCode?: string; orders?: SalesOrder[]; products?: ProductOption[]; compact?: boolean; initialOpen?: boolean; loadOrdersOnDemand?: boolean }) {
+export function CreateTicketButton({ customers, employees = [], customerId, orderCode, orders = [], products = [], compact = false, initialOpen = false, loadOrdersOnDemand = false, reactionDraft, requestDraft, requestId, initialPriority, onCreated, onCancel }: { customers: Pick<Customer, "id" | "name" | "phone" | "owner">[]; employees?: Employee[]; customerId?: string; orderCode?: string; orders?: SalesOrder[]; products?: ProductOption[]; compact?: boolean; initialOpen?: boolean; loadOrdersOnDemand?: boolean; reactionDraft?: string; requestDraft?: string; requestId?: string; initialPriority?: string; onCreated?: (id: string) => void; onCancel?: () => void }) {
   const [open, setOpen] = useState(initialOpen), [error, setError] = useState(""), [loading, setLoading] = useState(false);
   const [customer, setCustomer] = useState(customerId || ""), [order, setOrder] = useState(orderCode || "");
   const [search, setSearch] = useState("");
@@ -19,7 +19,7 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
   const formRef = useRef<HTMLFormElement>(null);
   const draftKey = `nichiei-ticket-draft-${customerId || "all"}`;
   useEffect(() => {
-    if (!open || !formRef.current) return;
+    if (!open || !formRef.current || reactionDraft || requestDraft) return;
     try {
       const draft = JSON.parse(sessionStorage.getItem(draftKey) || "null") as Record<string, string> | null;
       if (!draft) return;
@@ -28,7 +28,7 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
         if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = value;
       }
     } catch { /* A damaged browser draft must not block the form. */ }
-  }, [open, draftKey, customerId, orderCode]);
+  }, [open, draftKey, customerId, orderCode, reactionDraft, requestDraft]);
   const router = useRouter();
   const orderData = useCustomerOrders(orders, customer, "tickets", loadOrdersOnDemand && open);
   const available = useMemo(() => orderData.orders.filter((item) => item.customerId === customer), [orderData.orders, customer]);
@@ -45,23 +45,25 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
     const exchanged = products.find((item) => item.sku === form.get("exchangeProductSku"));
     try {
     const response = await fetch("/api/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
-      customerId: selected?.id, title: form.get("title"), description: form.get("description"), priority: form.get("priority"), owner: form.get("owner"), resolution: form.get("resolution"), orderCode: order,
+      careReaction: Boolean(reactionDraft), requestId, customerId: selected?.id, title: form.get("title"), description: form.get("description"), priority: form.get("priority"), owner: form.get("owner"), resolution: form.get("resolution"), orderCode: order,
       returnProductSku: returned?.sku || "", returnProductName: returned?.name || "", returnQuantity: form.get("returnQuantity"), exchangeProductSku: exchanged?.sku || "", exchangeProductName: exchanged?.name || "", exchangeQuantity: form.get("exchangeQuantity"),
       ...(form.get("health.related") === "on" ? { health: { ...Object.fromEntries(healthTicketFields.map(([field]) => [field, String(form.get(`health.${field}`) || "")])), medicalVisit: form.get("health.visit") === "yes" } } : {}),
     }) });
     const json = await response.json(); if (!response.ok) { setError(response.status === 401 ? "Phiên đăng nhập đã hết hạn. Nội dung đã được giữ lại; hãy đăng nhập rồi mở lại biểu mẫu." : json.error || "Không thể tạo phiếu"); setLoading(false); return; }
     sessionStorage.removeItem(draftKey);
-    setOpen(false); setLoading(false); router.refresh();
+    setOpen(false); setLoading(false);
+    if (onCreated) onCreated(json.data.id); else router.refresh();
     } catch {
       setError("Kết nối bị gián đoạn. Nội dung vẫn còn trên màn hình, vui lòng thử lưu lại.");
       setLoading(false);
     }
   }
-  return <><button className={compact ? "order-action" : "primary-button"} onClick={() => setOpen(true)}>{compact ? <TicketPlus size={14} /> : <Plus size={18} />}Tạo phiếu yêu cầu</button>
-    {open && <Modal title={orderCode ? `Tạo phiếu từ đơn ${orderCode}` : "Tạo phiếu yêu cầu"} description="Theo dõi phản ánh, đổi trả hoặc yêu cầu phối hợp." onClose={() => setOpen(false)}><form ref={formRef} className="entity-form" onSubmit={submit} onChange={(event) => {
+  const close = () => { if (!loading) { setOpen(false); onCancel?.(); } };
+  return <>{!reactionDraft && !requestDraft && <button className={compact ? "order-action" : "primary-button"} onClick={() => setOpen(true)}>{compact ? <TicketPlus size={14} /> : <Plus size={18} />}Tạo phiếu yêu cầu</button>}
+    {open && <Modal drawer title={orderCode ? `Tạo phiếu từ đơn ${orderCode}` : "Tạo phiếu yêu cầu"} description="Theo dõi phản ánh, đổi trả hoặc yêu cầu phối hợp." onClose={close}><form ref={formRef} className="entity-form" onSubmit={submit} onChange={(event) => {
       const form = event.currentTarget;
       const values = Object.fromEntries([...new FormData(form).entries()].filter(([key]) => !key.startsWith("health.")));
-      sessionStorage.setItem(draftKey, JSON.stringify({ ...values, orderCode: order }));
+      if (!reactionDraft && !requestDraft) sessionStorage.setItem(draftKey, JSON.stringify({ ...values, orderCode: order }));
     }}><div className="form-grid">
       <div className="full">
         {chosen ? <p>Khách hàng đã chọn <strong>{chosen.name} · {chosen.phone}</strong>{!customerId && <> <button type="button" className="secondary-button" onClick={() => { setCustomer(""); setOrder(""); setSearch(""); }}>Chọn khách khác</button></>}</p>
@@ -70,22 +72,28 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
           </>}
       </div>
       <label className="full">Đơn hàng<select value={order} onChange={(e) => setOrder(e.target.value)} disabled={Boolean(orderCode) || orderData.loading}><option value="">{orderData.loading ? "Đang tải đơn của khách..." : "Không gắn đơn hàng"}</option>{available.map((item) => <option key={item.id} value={item.code}>{item.code} · {item.orderDate}</option>)}</select></label>
-      <label className="full">Nội dung<input name="title" required defaultValue={orderCode ? `Yêu cầu liên quan đơn ${orderCode}` : ""} placeholder="Tóm tắt yêu cầu" /></label>
-      <label className="full">Mô tả<textarea name="description" rows={3} /></label>
-      <details className="full">
+      <label className="full">Nội dung<input name="title" required defaultValue={reactionDraft ? "Dị ứng / Phản ứng phụ" : orderCode ? `Yêu cầu liên quan đơn ${orderCode}` : ""} placeholder="Tóm tắt yêu cầu" /></label>
+      <label className="full">Mô tả<textarea name="description" rows={3} defaultValue={reactionDraft || requestDraft} /></label>
+      <details className="full" open={reactionDraft ? true : undefined}>
         <summary>Thông tin liên quan sức khỏe</summary>
-        <label className="check-label"><input name="health.related" type="checkbox" /> Phiếu liên quan sức khỏe</label>
+        <label className="check-label"><input name="health.related" type="checkbox" defaultChecked={Boolean(reactionDraft)} onClick={event => { if (reactionDraft) event.preventDefault(); }} /> Phiếu liên quan sức khỏe</label>
         <div className="form-grid">
           {healthTicketFields.map(([field, label]) => <label key={field}>{label}
-            <input name={`health.${field}`} type={field === "startedOn" ? "date" : "text"} maxLength={field === "sku" || field === "lot" ? 120 : 1000} />
+            {field === "sku" && current?.products.some(item => item.sku) ? <select name="health.sku" required={Boolean(reactionDraft)} defaultValue="">
+              <option value="">Chọn sản phẩm</option>
+              {[...new Map(current.products.filter(item => item.sku).map(item => [item.sku, item])).values()]
+                .map(item => <option value={item.sku} key={item.sku}>{item.name} · {item.sku}</option>)}
+            </select> : <input name={`health.${field}`} type={field === "startedOn" ? "date" : "text"}
+              required={Boolean(reactionDraft)} defaultValue={field === "symptoms" ? reactionDraft : undefined}
+              maxLength={field === "sku" || field === "lot" ? 120 : 1000} />}
           </label>)}
           <label>Đã đi khám hoặc nhập viện<select name="health.visit"><option value="no">Không</option><option value="yes">Có</option></select></label>
         </div>
       </details>
-      <label>Ưu tiên<select name="priority"><option>Bình thường</option><option>Cao</option><option>Khẩn cấp</option></select></label><label>Phụ trách<select key={customer} name="owner" defaultValue={customers.find((item) => item.id === customer)?.owner || employees[0]?.name || ""}>{employees.map((item) => <option key={item.id}>{item.name}</option>)}</select></label>
-      <label className="full">Hướng xử lý<select name="resolution" defaultValue="Điều chỉnh cách dùng"><option>Thu hàng - Hoàn tiền</option><option>Đổi hàng</option><option>Điều chỉnh cách dùng</option><option>Khác</option></select></label>
+      <label>Ưu tiên<select name="priority" defaultValue={initialPriority || "Bình thường"}><option>Thấp</option><option>Bình thường</option><option>Cao</option><option>Khẩn cấp</option></select></label><label>Phụ trách<select key={customer} name="owner" defaultValue={customers.find((item) => item.id === customer)?.owner || employees[0]?.name || ""}>{employees.map((item) => <option key={item.id}>{item.name}</option>)}</select></label>
+      <label className="full">Hướng xử lý đề xuất<select name="resolution" required defaultValue=""><option value="" disabled>Chọn phương án</option><option>Thu hàng - Hoàn tiền</option><option>Đổi hàng</option><option>Điều chỉnh cách dùng</option><option>Khác</option></select></label>
       <label>Sản phẩm thu/đổi<select name="returnProductSku" disabled={!current}><option value="">Không chọn</option>{current?.products.map((item, i) => <option key={`${item.sku}-${i}`} value={item.sku}>{item.name}</option>)}</select></label><label>Số lượng<input name="returnQuantity" type="number" min="1" defaultValue="1" /></label>
       <label>Sản phẩm đổi sang<select name="exchangeProductSku"><option value="">Không chọn</option>{products.map((item) => <option key={item.sku} value={item.sku}>{item.name}{item.sku ? ` · ${item.sku}` : ""}</option>)}</select></label><label>Số lượng đổi<input name="exchangeQuantity" type="number" min="1" defaultValue="1" /></label>
-    </div>{orderData.error && <p className="form-error">{orderData.error} <button type="button" className="secondary-button" onClick={orderData.retry}>Tải lại đơn</button></p>}{error && <p className="form-error">{error}</p>}<footer><button type="button" className="secondary-button" onClick={() => setOpen(false)}>Hủy</button><button className="primary-button" disabled={loading || orderData.loading || !!orderData.error}>{loading ? "Đang lưu..." : "Tạo phiếu"}</button></footer></form></Modal>}
+    </div>{orderData.error && <p className="form-error">{orderData.error} <button type="button" className="secondary-button" onClick={orderData.retry}>Tải lại đơn</button></p>}{error && <p className="form-error">{error}</p>}<footer><button type="button" className="secondary-button" onClick={close}>Hủy</button><button className="primary-button" disabled={loading || orderData.loading || !!orderData.error}>{loading ? "Đang lưu..." : "Tạo phiếu"}</button></footer></form></Modal>}
   </>;
 }

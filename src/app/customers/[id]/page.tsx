@@ -14,6 +14,11 @@ import {
 import { collections, getCustomerProfile, listProductCatalog } from "@/lib/data-store";
 import { money } from "@/lib/demo-data";
 import { CreateActivityButton } from "@/components/create-activity-button";
+import { CopyText } from "@/components/copy-text";
+import { UpdateCareResult } from "@/components/update-care-result";
+import { CustomerContactPreference } from "@/components/customer-contact-preference";
+import { TicketDetailButton } from "@/components/ticket-detail-button";
+import { TicketActions } from "@/components/ticket-actions";
 import { CreateTicketButton } from "@/components/create-ticket-button";
 import { CreateCareButton } from "@/components/create-care-button";
 import { CareTaskActions } from "@/components/care-task-actions";
@@ -82,18 +87,34 @@ async function saveContactPreference(id: string, form: FormData) {
   "use server";
   const user = await getCurrentUser();
   if (!user || user.mustChangePassword || !hasPermission(user, "customers") || !hasPermission(user, "care") || !hasDatabase()) notFound();
-  const customers = (await getDatabase()).collection(collections.customers);
-  const doNotContact = form.get("doNotContact") === "on";
+  const db = await getDatabase();
+  const customers = db.collection(collections.customers);
+  const choice = form.get("contactReason");
+  if (choice !== "zalo-only" && choice !== "all" && choice !== "normal") notFound();
+  const doNotContact = choice === "all";
+  const now = new Date().toISOString();
   const previous = await customers.findOneAndUpdate(
     { id, ...(canSeeAll(user) ? {} : { owner: user.name }) },
-    { $set: { doNotContact } }, { returnDocument: "before", projection: { doNotContact: 1 } },
+    { $set: { doNotContact, contactPreferenceAt: now },
+      ...(choice === "normal" ? { $unset: { contactRefusalReason: "" } } : { $set: { doNotContact, contactPreferenceAt: now, contactRefusalReason: choice } }),
+    }, { returnDocument: "before", projection: { doNotContact: 1, contactRefusalReason: 1 } },
   );
   if (!previous) notFound();
-  if (Boolean(previous.doNotContact) !== doNotContact)
-    await writeAudit(user, "update", "customer_contact_preference", id, { doNotContact: Boolean(previous.doNotContact) }, { doNotContact });
+  const tasks = db.collection(collections.careTasks);
+  const pending = { customerId: id, deletedAt: { $exists: false }, status: { $in: ["due", "overdue"] } };
+  if (doNotContact) await tasks.updateMany({ customerId: id, deletedAt: { $exists: false }, $or: [
+    { status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } },
+  ] }, { $set: { status: "paused", pauseReason: "Khách từ chối liên hệ", contactPreferencePaused: true },
+    $unset: { groupedInto: "", groupedPurposes: "" } });
+  if (choice === "zalo-only") await tasks.updateMany(pending, { $set: { channel: "Zalo" } });
+  if (choice !== "all") await tasks.updateMany({ customerId: id, contactPreferencePaused: true, status: "paused",
+    deletedAt: { $exists: false }, dueAt: { $gte: now } }, {
+    $set: { status: "due", ...(choice === "zalo-only" ? { channel: "Zalo" } : {}) },
+    $unset: { contactPreferencePaused: "", pauseReason: "" },
+  });
+  await writeAudit(user, "update", "customer_contact_preference", id, previous, { doNotContact, reason: choice });
   redirect(`/customers/${encodeURIComponent(id)}?contact=saved#contact-preference`);
 }
-import { customerTimeline } from "@/lib/customer-timeline";
 import { OrderGiftSplit } from "@/components/order-gift-split";
 import { automaticGiftUnits, confirmedGiftUnits, giftSplitGuidance, giftSplitKey, giftSplitSignature, savedGiftSplit, suggestedGiftUnits } from "@/lib/order-gift-split";
 import { groupSkuReminderPreview } from "@/lib/sku-usage-cycle";
@@ -174,16 +195,16 @@ export default async function CustomerProfilePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; page?: string; cycles?: string; stock?: string; timeline?: string; contact?: string }>;
+  searchParams: Promise<{ tab?: string; page?: string; cycles?: string; stock?: string; timeline?: string; contact?: string; ticketStatus?: string; activityChannel?: string }>;
 }) {
   const { id } = await params,
     query = await searchParams,
     user = await getCurrentUser();
   if (!hasPermission(user, "customers")) notFound();
-  const selected: Tab = (["orders", "reminders", "care", "tickets"].includes(query.tab || "") ? query.tab : "orders") as Tab;
+  const selected: Tab = query.tab === "reminders" ? "care" : (["orders", "care", "tickets"].includes(query.tab || "") ? query.tab : "orders") as Tab;
   const size = 10;
   const [profile, allUsers, productCatalog] =
-    await Promise.all([getCustomerProfile(id, user, { tab: selected, page: pageNumber(query.page), size }), listUsers(), listProductCatalog()]);
+    await Promise.all([getCustomerProfile(id, user, { tab: selected, page: pageNumber(query.page), size, ticketStatus: query.ticketStatus, activityChannel: query.activityChannel }), listUsers(), listProductCatalog()]);
   const { customer, activities, orders, tickets, tasks } = profile;
   const orderOptions = "orderOptions" in profile ? profile.orderOptions! : orders;
   if (!customer) notFound();
@@ -193,10 +214,17 @@ export default async function CustomerProfilePage({
     const dateOrder = reportDay(order.orderDate).localeCompare(reportDay(first.orderDate));
     return dateOrder < 0 || (dateOrder === 0 && order.code.localeCompare(first.code, undefined, { numeric: true }) < 0) ? order : first;
   }, undefined);
+  const priorProduct = orderOptions.find(order => order.status === "Mua hàng" && order.products?.some(line => Number(line.unitPrice) > 0))?.products.find(line => Number(line.unitPrice) > 0)?.name;
+  const archiveTemplates = customer.inactivityArchivedAt && !customer.doNotContact && !customer.carePausedReason ? [
+    { title: "Hỏi thăm sức khỏe", text: `Chào ${customer.name}, Nichiei gửi lời hỏi thăm sức khỏe. Anh/chị dạo này thế nào ạ?` },
+    { title: `Ưu đãi tái mua${priorProduct ? ` ${priorProduct}` : ""}`, text: `Chào ${customer.name}, anh/chị có muốn Nichiei gửi thông tin ưu đãi hiện có cho ${priorProduct || "sản phẩm đã mua"} không ạ?` },
+    { title: "Gửi cẩm nang và duy trì tương tác", text: `Chào ${customer.name}, nếu anh/chị quan tâm, Nichiei sẵn sàng gửi cẩm nang sử dụng ${priorProduct || "sản phẩm đã mua"} ạ.` },
+  ] : [];
+  const pinnedNote = "pinnedNote" in profile ? profile.pinnedNote : null;
+  const archivedReminders = "archivedReminders" in profile ? profile.archivedReminders ?? [] : [];
+  const firstPurchaseDate = orderOptions.filter(order => order.status === "Mua hàng" && order.deliveryState !== "returned")
+    .map(order => reportDay(order.orderDate)).filter(Boolean).sort()[0];
   const acquisitionChannel = firstHaravanOrder ? salesChannelLabel(await loadSalesChannels(), firstHaravanOrder.channel) : "";
-  const timeline = query.timeline === "1" ? await customerTimeline(id, {
-    orders: true, care: hasPermission(user, "care"), tickets: hasPermission(user, "tickets"), assignments: canSeeAll(user),
-  }) : null;
   const skuPreview = selected === "orders" && query.cycles === "1" ? await customerSkuPreview(customer.id) : null;
   const today = reportDay(new Date().toISOString());
   const groupedReminders = groupSkuReminderPreview((skuPreview ?? []).flatMap(row => {
@@ -211,8 +239,7 @@ export default async function CustomerProfilePage({
   const page = "page" in profile ? profile.page! : Math.min(pageNumber(query.page), Math.max(1, Math.ceil(counts[selected] / size)));
   const tabs: Array<[Tab, string, number]> = [
     ["orders", "Lịch sử bán hàng", counts.orders],
-    ["reminders", "Lịch nhắc chăm sóc", counts.reminders],
-    ["care", "Lịch sử chăm sóc", counts.care],
+    ["care", "Lịch sử & Nhắc chăm sóc", counts.reminders],
     ["tickets", "Phiếu yêu cầu", counts.tickets],
   ];
   return (
@@ -223,29 +250,19 @@ export default async function CustomerProfilePage({
           Quay lại danh sách khách hàng
         </Link>
       </div>
-      <div className="profile-heading">
-        <div className="profile-identity">
-          <span>
-            {customer.name
-              .split(" ")
-              .slice(-2)
-              .map((x) => x[0])
-              .join("")}
-          </span>
-          <div>
-            <div className="profile-title">
-              <h1>{customer.name}</h1>
-              <i>{customer.segment}</i>
-              {customer.rfmGroup && <i>RFM · {customer.rfmGroup}</i>}
-            </div>
-            <CustomerLoyalty customer={customer} />
-            <RefreshLoyaltyButton id={customer.id} />
-            <p>
-              {customer.id} · <Phone size={13} />
-              {customer.contactPhone || customer.phone} · Phụ trách: <strong>{customer.owner}</strong>
-            </p>
-          </div>
-        </div>
+      <div className="profile-toolbar">
+      <nav className="customer-tabs" aria-label="Hồ sơ khách hàng">
+        {tabs.map(([key, label, count]) => (
+          <Link
+            key={key}
+            href={`/customers/${id}?tab=${key}`}
+            className={selected === key ? "active" : ""}
+          >
+            {label}
+            <b>{count}</b>
+          </Link>
+        ))}
+      </nav>
         <div className="profile-actions">
           {user && ["admin", "super_admin"].includes(user.role) && (
             <AssignCustomerOwner
@@ -261,90 +278,12 @@ export default async function CustomerProfilePage({
             orders={orderOptions}
             products={productCatalog}
           />
-          <CreateActivityButton customerId={customer.id} orders={orderOptions} />
+          {hasPermission(user, "care") && <CreateActivityButton customerId={customer.id} customer={customer} orders={orderOptions}
+            archivedTemplates={archiveTemplates.map(item => item.title)} zaloOnly={customer.contactRefusalReason === "zalo-only"} />}
         </div>
       </div>
-      <p><strong>{customer.acquisitionSource ? "Nguồn khách đã ghi nhận" : "Nguồn khách theo đơn Haravan đầu tiên ghi nhận"}</strong>{" · "}
-        {customer.acquisitionSource || (firstHaravanOrder ? `${acquisitionChannel} · ${firstHaravanOrder.code} · ${formatDateTime(firstHaravanOrder.orderDate)}` : "Chưa có dữ liệu")}
-      </p>
-      <section className="profile-stats">
-        <article>
-          <ShoppingBag />
-          <div>
-            <span>Đơn hàng</span>
-            <strong>{customer.orders}</strong>
-          </div>
-        </article>
-        <article>
-          <CircleDollarSign />
-          <div>
-            <span>Doanh thu tích lũy</span>
-            <strong>{money.format(customer.revenue)}</strong>
-          </div>
-        </article>
-        <article>
-          <Package />
-          <div>
-            <span>Đơn gần nhất</span>
-            <strong>{customer.lastOrder}</strong>
-          </div>
-        </article>
-        <article>
-          <CalendarPlus />
-          <div>
-            <span>Chăm sóc tiếp theo</span>
-            <strong>{formatDateTime(customer.nextCare)}</strong>
-          </div>
-        </article>
-      </section>
-      <nav className="customer-tabs" aria-label="Hồ sơ khách hàng">
-        {tabs.map(([key, label, count]) => (
-          <Link
-            key={key}
-            href={`/customers/${id}?tab=${key}`}
-            className={selected === key ? "active" : ""}
-          >
-            {label}
-            <b>{count}</b>
-          </Link>
-        ))}
-      </nav>
-      <section id="contact-preference" className="panel list-panel">
-        <div className="panel-head">
-          <div><h2>Tùy chọn liên hệ</h2>
-            {customer.doNotContact && <p>Khách không muốn được liên hệ.</p>}
-            {query.contact === "saved" && <p role="status">Đã lưu tùy chọn liên hệ.</p>}
-            {customer.carePausedReason && <p>Đã ngưng chăm sóc · {customer.carePausedReason}</p>}
-            {query.contact === "invalid" && <p role="alert">Cần đúng 1 đơn mua, ít nhất 5 lượt không liên lạc được và lý do từ 3 đến 500 ký tự.</p>}
-            {query.contact === "resumed" && <p role="status">Đã tiếp tục chăm sóc. Lịch đã ngưng vẫn được lưu trong hồ sơ.</p>}
-            {query.contact === "resume-invalid" && <p role="alert">Nhập lý do tiếp tục chăm sóc từ 3 đến 500 ký tự.</p>}
-          </div>
-          {hasPermission(user, "care") && !user?.mustChangePassword && <form action={saveContactPreference.bind(null, id)}>
-            <label className="check-label"><input type="checkbox" name="doNotContact" defaultChecked={customer.doNotContact} /> Không muốn được liên hệ</label>
-            <button className="secondary-button">Lưu tùy chọn</button>
-          </form>}
-          {!customer.carePausedReason && customer.orders === 1 && hasPermission(user, "care") && !user?.mustChangePassword &&
-            <form action={pauseCustomerCare.bind(null, id)}>
-              <label>Lý do ngưng chăm sóc <input name="reason" required minLength={3} maxLength={500} /></label>
-              <button className="secondary-button">Ngưng chăm sóc</button>
-            </form>}
-          {customer.carePausedReason && hasPermission(user, "care") && !user?.mustChangePassword &&
-            <form action={resumeCustomerCare.bind(null, id)}>
-              <label>Lý do tiếp tục chăm sóc <input name="reason" required minLength={3} maxLength={500} /></label>
-              <button className="secondary-button">Tiếp tục chăm sóc</button>
-            </form>}
-        </div>
-      </section>
-      <section id="customer-timeline" className="panel list-panel">
-        <div className="panel-head"><h2>Dòng thời gian khách hàng</h2>
-          {timeline === null && <Link className="secondary-button" href={`?tab=${selected}&timeline=1#customer-timeline`}>Xem hoạt động gần đây</Link>}
-        </div>
-        {timeline !== null && <div className="table-wrap"><table>
-          <thead><tr><th>Ngày</th><th>Hoạt động</th><th>Chi tiết</th></tr></thead>
-          <tbody>{timeline.map(row => <tr key={row.key}><td>{formatDateTime(row.date)}</td><td>{row.title}</td><td>{row.detail || "—"}</td></tr>)}
-            {!timeline.length && <tr><td colSpan={3}>Chưa có hoạt động.</td></tr>}
-          </tbody></table></div>}
-      </section>
+      <div className="profile-tab-layout">
+        <main>
       {selected === "orders" && <section id="sku-preview" className="panel list-panel">
         <div className="panel-head"><h2>Dự kiến dùng hết theo sản phẩm</h2>
           {skuPreview === null && <Link className="secondary-button" href={`?tab=orders&cycles=1#sku-preview`}>Xem dự kiến</Link>}
@@ -393,8 +332,7 @@ export default async function CustomerProfilePage({
           </table></div>
         </>}
       </section>}
-      <div className="profile-tab-layout">
-        <main>
+
           {selected === "orders" && (
             <section className="panel profile-panel">
               <div className="panel-head">
@@ -501,7 +439,7 @@ export default async function CustomerProfilePage({
               </div>
             </section>
           )}
-          {selected === "reminders" && (
+          {selected === "care" && (
             <section className="panel profile-panel">
               <div className="panel-head">
                 <div>
@@ -544,13 +482,23 @@ export default async function CustomerProfilePage({
               <div className="panel-head">
                 <div>
                   <h2>Lịch sử chăm sóc</h2>
-                  <p>Toàn bộ tương tác được lưu theo mốc thời gian.</p>
+                  <div className="filter-chips">{[["", "Tất cả"], ["call", "Cuộc gọi"], ["message", "Tin nhắn Zalo/Facebook"], ["note", "Ghi chú"]].map(([value, label]) =>
+                    <Link key={value} className={`chip ${(query.activityChannel || "") === value ? "active" : ""}`} href={`?tab=care&activityChannel=${value}`}>{label}</Link>)}</div>
                 </div>
                 <CreateActivityButton
                   customerId={customer.id}
-                  orders={orderOptions}
+                  orders={orderOptions} customer={customer} archivedTemplates={archiveTemplates.map(item => item.title)}
+                  zaloOnly={customer.contactRefusalReason === "zalo-only"}
                 />
               </div>
+              {pinnedNote?.note && <div className="panel-head"><div><h3>Ghi chú đã ghim</h3><p>{pinnedNote.note}</p>
+                <small>{pinnedNote.employee} · {formatDateTime(pinnedNote.pinnedAt || "")}</small></div>
+                {(canSeeAll(user) || pinnedNote.employee === user?.name) && <UpdateCareResult activity={pinnedNote} orders={orderOptions} pinOnly />}
+              </div>}
+              {archivedReminders.map(task => <p key={task.id} className="report-formula">
+                {task.purpose} · {formatDateTime(task.dueAt)} · {task.completionNote || task.pauseReason}
+                {task.purchaseCompletionOrderId && ` · ${orderOptions.find(order => order.id === task.purchaseCompletionOrderId)?.code || task.purchaseCompletionOrderId}`}
+              </p>)}
               <div className="timeline">
                 {activities.map((activity) => (
                   <article key={activity.id}>
@@ -569,7 +517,7 @@ export default async function CustomerProfilePage({
                               "vi-VN",
                               { timeZone: "Asia/Bangkok" },
                             )}
-                            {activity.orderId && ` · Đơn ${activity.orderId}`}
+                            {activity.orderId ? ` · Đơn ${orderOptions.find(order => order.id === activity.orderId)?.code || activity.orderId}` : activity.awaitingPurchaseOrder ? " · Chờ gắn đơn" : ""}
                           </span>
                         </div>
                         <i>{activity.channel}</i>
@@ -578,11 +526,17 @@ export default async function CustomerProfilePage({
                         <b>Kết quả:</b> {activity.result} · <b>Liên lạc:</b>{" "}
                         {activity.contactStatus}
                       </p>
+                      {(activity.usageStatus || activity.customerFeedback) && <p>{activity.usageStatus}{activity.usageStatus && activity.customerFeedback ? " · " : ""}
+                        {activity.customerFeedback === "adverse" ? "Dị ứng / Phản ứng phụ" : activity.customerFeedback}</p>}
+                      {activity.linkedTicketId && <Link href="?tab=tickets">Phiếu {activity.linkedTicketId}</Link>}
                       {activity.note && (
                         <blockquote>{activity.note}</blockquote>
                       )}
                       <footer>
                         <span>Nhân viên: {activity.employee}</span>
+                        {activity.followUpAt && <span>Đã dời lịch đến {formatDateTime(activity.followUpAt)}</span>}
+                        {hasPermission(user, "care") && (canSeeAll(user) || activity.employee === user?.name) &&
+                          <UpdateCareResult activity={activity} orders={orderOptions} />}
                         {activity.satisfaction && (
                           <span>
                             Hài lòng: {"★".repeat(activity.satisfaction)}
@@ -609,7 +563,8 @@ export default async function CustomerProfilePage({
               <div className="panel-head">
                 <div>
                   <h2>Phiếu yêu cầu</h2>
-                  <p>Tạo, theo dõi và đóng/mở phiếu theo khách hàng.</p>
+                  <div className="filter-chips">{[["", "Tất cả"], ["open", "Đang xử lý"], ["closed", "Đã đóng"]].map(([value, label]) =>
+                    <Link key={value} className={`chip ${(query.ticketStatus || "") === value ? "active" : ""}`} href={`?tab=tickets&ticketStatus=${value}`}>{label}</Link>)}</div>
                 </div>
                 <CreateTicketButton
                   customers={[customer]}
@@ -622,16 +577,19 @@ export default async function CustomerProfilePage({
               {tickets.map((ticket) => (
                 <article key={ticket.id}>
                   <div>
-                    <strong>{ticket.id}</strong>
+                    {hasPermission(user, "tickets") ? <TicketDetailButton ticket={ticket} phone={customer.contactPhone || customer.phone} /> : <strong>{ticket.id}</strong>}
+                    <CopyText value={ticket.id} />
                     <span
                       className={`priority ${ticket.priority === "Khẩn cấp" ? "urgent" : ""}`}
                     >
                       {ticket.priority}
                     </span>
                   </div>
-                  <p>{ticket.title}</p>
+                  <h3>{ticket.title}</h3><p>{ticket.description}</p>
                   <footer>
-                    {ticket.status} · {ticket.owner}
+                    {ticket.status === "Mới" ? "Chờ duyệt" : ticket.status === "Chờ khách" ? "Chờ khách phản hồi" : ticket.status} · {ticket.owner} · {formatDateTime(ticket.createdAt)}
+                    <p>{ticket.approvedResolution || ticket.resolution}</p>
+                    {hasPermission(user, "tickets") && <TicketActions id={ticket.id} status={ticket.status} approvedResolution={ticket.approvedResolution} />}
                   </footer>
                 </article>
               ))}
@@ -640,9 +598,101 @@ export default async function CustomerProfilePage({
               )}
             </section>
           )}
-          <Pagination page={page} size={size} total={counts[selected]} pathname={`/customers/${id}`} params={{ tab: selected }} />
+          <Pagination page={page} size={size} total={"filteredTotal" in profile ? profile.filteredTotal ?? counts[selected] : counts[selected]} pathname={`/customers/${id}`} params={{ tab: selected, ticketStatus: query.ticketStatus, activityChannel: query.activityChannel }} />
         </main>
         <aside className="profile-side">
+        <div className="profile-identity">
+          <span>
+            {customer.name
+              .split(" ")
+              .slice(-2)
+              .map((x) => x[0])
+              .join("")}
+          </span>
+          <div>
+            <div className="profile-title">
+              <h1>{customer.name}</h1>
+              <i>{customer.carePausedReason || customer.doNotContact ? "Ngưng chăm sóc" :
+                customer.inactivityArchivedAt ? "Lưu trữ trên 180 ngày" :
+                skuPreview?.some(row => row.exception?.mode === "issue" || row.held) ? "Theo dõi đặc biệt" : "Đang chăm sóc"}</i>
+              {customer.rfmGroup && <i>RFM · {customer.rfmGroup}</i>}
+            </div>
+            <CustomerLoyalty customer={customer} />
+            <RefreshLoyaltyButton id={customer.id} />
+            <p>
+              {customer.id} · <Phone size={13} />
+              {customer.contactPhone || customer.phone} · Phụ trách: <strong>{customer.owner}</strong>
+            </p>
+          </div>
+        </div>
+      <p><strong>{customer.acquisitionSource ? "Nguồn khách đã ghi nhận" : "Nguồn khách theo đơn Haravan đầu tiên ghi nhận"}</strong>{" · "}
+        {customer.acquisitionSource || (firstHaravanOrder ? `${acquisitionChannel} · ${firstHaravanOrder.code} · ${formatDateTime(firstHaravanOrder.orderDate)}` : "Chưa có dữ liệu")}
+      </p>
+      <section className="profile-stats">
+        <article>
+          <ShoppingBag />
+          <div>
+            <span>Đơn hàng</span>
+            <strong>{customer.orders}</strong>
+          </div>
+        </article>
+        <article>
+          <CircleDollarSign />
+          <div>
+            <span>Doanh thu tích lũy</span>
+            <strong>{money.format(customer.revenue)}</strong>
+          </div>
+        </article>
+        <article>
+          <Package />
+          <div>
+            <span>Đơn gần nhất</span>
+            <strong>{customer.lastOrder}</strong>
+          </div>
+        </article>
+        <article><ShoppingBag /><div><span>Đơn đầu tiên</span><strong>{firstPurchaseDate || "—"}</strong></div></article>
+        <article className="profile-next-care">
+          <CalendarPlus />
+          <div>
+            <span>Kỳ chăm sóc tiếp theo</span>
+            <strong>{customer.doNotContact ? "Không có (Khách từ chối liên hệ)" : customer.carePausedReason ? "Không có" :
+                customer.contactRefusalReason === "zalo-only" ? `Chỉ gửi tin nhắn nhắc qua Zalo${tasks[0]?.dueAt ? ` · ${formatDateTime(tasks[0].dueAt)}` : ""}` :
+                customer.inactivityArchivedAt ? "Gửi tin nhắn định kỳ qua Zalo" : tasks[0]?.dueAt ? formatDateTime(tasks[0].dueAt) : "Chưa có lịch"}</strong>
+          </div>
+        </article>
+      </section>
+      <section id="contact-preference" className="panel list-panel">
+        <div className="panel-head">
+          <div><h2>Tùy chọn liên hệ</h2>
+            {customer.doNotContact && <p>Khách không muốn được liên hệ.</p>}
+            {query.contact === "saved" && <p role="status">Đã lưu tùy chọn liên hệ.</p>}
+            {customer.carePausedReason && <p>Đã ngưng chăm sóc · {customer.carePausedReason}</p>}
+            {query.contact === "invalid" && <p role="alert">Cần đúng 1 đơn mua, ít nhất 5 lượt không liên lạc được và lý do từ 3 đến 500 ký tự.</p>}
+            {query.contact === "resumed" && <p role="status">Đã tiếp tục chăm sóc. Lịch đã ngưng vẫn được lưu trong hồ sơ.</p>}
+            {query.contact === "resume-invalid" && <p role="alert">Nhập lý do tiếp tục chăm sóc từ 3 đến 500 ký tự.</p>}
+          </div>
+          {hasPermission(user, "care") && !user?.mustChangePassword && <form action={saveContactPreference.bind(null, id)}>
+            <CustomerContactPreference reason={customer.contactRefusalReason || (customer.doNotContact ? "all" : undefined)} />
+          </form>}
+          {!customer.carePausedReason && customer.orders === 1 && hasPermission(user, "care") && !user?.mustChangePassword &&
+            <form action={pauseCustomerCare.bind(null, id)}>
+              <label>Lý do ngưng chăm sóc <input name="reason" required minLength={3} maxLength={500} /></label>
+              <button className="secondary-button">Ngưng chăm sóc</button>
+            </form>}
+          {customer.carePausedReason && hasPermission(user, "care") && !user?.mustChangePassword &&
+            <form action={resumeCustomerCare.bind(null, id)}>
+              <label>Lý do tiếp tục chăm sóc <input name="reason" required minLength={3} maxLength={500} /></label>
+              <button className="secondary-button">Tiếp tục chăm sóc</button>
+            </form>}
+        </div>
+      </section>
+
+          {archiveTemplates.length > 0 && hasPermission(user, "care") && <section className="panel info-card"><h2>Gửi tin nhắn định kỳ qua Zalo</h2>
+            <p>Nhân viên tự nhắn qua Zalo và ghi nhận mẫu đã gửi.</p>
+            {archiveTemplates.map((item, index) => <details key={item.title}>
+              <summary>Mẫu {index + 1} · {item.title}</summary><p>{item.text}</p><CopyText value={item.text} />
+            </details>)}
+          </section>}
           <section className="panel info-card">
             <div className="panel-head">
               <h2>Thông tin khách hàng</h2>
@@ -675,15 +725,9 @@ export default async function CustomerProfilePage({
                   <Phone />
                   Điện thoại
                 </dt>
-                <dd>{customer.contactPhone || customer.phone}</dd>
+                <dd>{customer.contactPhone || customer.phone} {(customer.contactPhone || customer.phone) && <CopyText value={customer.contactPhone || customer.phone} />}</dd>
               </div>
-              <div>
-                <dt>
-                  <CalendarPlus />
-                  Lịch tiếp theo
-                </dt>
-                <dd>{formatDateTime(customer.nextCare)}</dd>
-              </div>
+
             </dl>
           </section>
         </aside>

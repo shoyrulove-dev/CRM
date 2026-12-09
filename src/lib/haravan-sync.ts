@@ -417,6 +417,41 @@ async function syncHaravanDataUnlocked() {
         { $set: document },
         { upsert: true },
       );
+      if (document.status === "Mua hàng" && document.deliveryState !== "returned" &&
+          document.haravanCreatedAt && Number.isFinite(Date.parse(document.haravanCreatedAt))) {
+        const purchasedAt = new Date(document.haravanCreatedAt).toISOString();
+        const previousPurchase = await db.collection(collections.orders).findOne({ customerId: mapped.id,
+          id: { $ne: document.id }, status: "Mua hàng", deliveryState: { $ne: "returned" },
+          orderDate: { $lte: document.orderDate }, $or: [
+            { orderDate: { $lt: document.orderDate } }, { haravanCreatedAt: { $lt: purchasedAt } },
+          ],
+        }, { projection: { _id: 1 } });
+        await db.collection(collections.customers).updateOne(
+          { id: mapped.id, contactPreferenceAt: { $lt: purchasedAt }, contactRefusalReason: { $in: ["all", "zalo-only"] } },
+          { $set: { doNotContact: false }, $unset: { contactRefusalReason: "", contactPreferenceAt: "" } },
+        );
+        const logs = db.collection(collections.careActivities);
+        const alreadyLinked = await logs.findOne({ customerId: mapped.id, orderId: document.id, result: "Mua lại" }, { projection: { _id: 1 } });
+        if (!alreadyLinked) {
+          const candidate = await logs.findOne({
+            customerId: mapped.id, occurredAt: { $lt: purchasedAt }, contactStatus: "Liên lạc được",
+            $or: [
+              { awaitingPurchaseOrder: true, orderId: { $in: ["", null] } },
+              { result: { $in: ["Hẹn mua", "Cân nhắc"] }, followUpAt: { $gt: purchasedAt } },
+            ],
+          }, { sort: { occurredAt: -1, id: 1 } });
+          if (candidate) await logs.updateOne({ _id: candidate._id, result: candidate.result, orderId: candidate.orderId ?? null },
+            { $set: { orderId: document.id, result: "Mua lại", awaitingPurchaseOrder: false, careContextOrderId: candidate.careContextOrderId || candidate.orderId || "", purchaseLinkedAt: new Date().toISOString() } });
+        }
+        const careTasks = db.collection(collections.careTasks);
+        if (previousPurchase && !await careTasks.findOne({ customerId: mapped.id, purchaseCompletionOrderId: document.id }, { projection: { _id: 1 } }))
+          await careTasks.findOneAndUpdate({
+          customerId: mapped.id, status: { $in: ["due", "overdue"] }, dueAt: { $gte: purchasedAt },
+          createdAt: { $lt: purchasedAt }, source: { $in: ["order-rule", "sku-cycle", "manual"] },
+          orderId: { $ne: document.id }, occasion: { $exists: false }, deletedAt: { $exists: false },
+        }, { $set: { status: "done", completedAt: purchasedAt, completionNote: "Khách chủ động tái mua", purchaseCompletionOrderId: document.id } },
+        { sort: { followUpPriority: -1, dueAt: 1 }, projection: { id: 1 } });
+      }
       }));
     }
     const affectedCustomerIds = [...new Set(customerMap.values().map((item) => item.id))];

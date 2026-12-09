@@ -204,7 +204,7 @@ export async function runScheduler() {
       const newFollowUp = order.orderDate >= "2026-12-07";
       for (const rule of newFollowUp ? newOrderRules : activeRules) {
         const useB1 = newFollowUp && (rule === legacyFollowUp || rule === b1);
-        if (customer.careCallSuppressed && (useB1 ? b1.channel : rule.channel) === "Gọi điện") continue;
+        if (customer.careCallSuppressed && customer.contactRefusalReason !== "zalo-only" && (useB1 ? b1.channel : rule.channel) === "Gọi điện") continue;
         const due = useB1
           ? new Date(`${skuAfterDeliveryDay(order.orderDate, order.deliveredOn, b1.offset, b1Holidays)}T09:00:00+07:00`)
           : new Date(`${order.orderDate}T09:00:00+07:00`);
@@ -236,7 +236,7 @@ export async function runScheduler() {
               owner: isShopeeOrder(order.channel) ? order.reportAdjustment?.owner || "Chưa phân công" : order.owner || customer.owner,
               dueAt: due.toISOString(),
               scheduleLimit: limit,
-              channel: useB1 ? b1.channel : rule.channel,
+              channel: customer.contactRefusalReason === "zalo-only" ? "Zalo" : useB1 ? b1.channel : rule.channel,
               ...(useB1 ? { skuCareStep: "B1" } : {}),
               orderId: order.id,
               updatedAt: now.toISOString(),

@@ -6,17 +6,22 @@ export function Modal({
   description,
   onClose,
   children,
+  drawer = false,
+  suspended = false,
 }: {
   title: string;
   description: string;
   onClose: () => void;
   children: React.ReactNode;
+  drawer?: boolean;
+  suspended?: boolean;
 }) {
   const titleId = useId();
   const card = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
   useEffect(() => { closeRef.current = onClose; }, [onClose]);
   useEffect(() => {
+    if (suspended) return;
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -32,9 +37,9 @@ export function Modal({
     };
     document.addEventListener("keydown", keydown);
     return () => { document.body.style.overflow = overflow; document.removeEventListener("keydown", keydown); previous?.focus(); };
-  }, []);
+  }, [suspended]);
   return (
-    <div className="modal-layer" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <div className={drawer ? "modal-layer modal-drawer" : "modal-layer"} role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <button className="modal-backdrop" onClick={onClose} aria-label="Đóng" />
       <section className="modal-card" ref={card} tabIndex={-1}>
         <header>

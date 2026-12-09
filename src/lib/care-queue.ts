@@ -17,7 +17,7 @@ export function rollingCareQueue(todayStart: string, includeHistory = false): Do
       ] },
     } },
     { $match: { $or: [{ queuePending: false }, { queuePast: false }] } },
-    { $sort: { queuePast: 1, dueAt: 1, id: 1 } },
+    { $sort: { queuePast: 1, followUpPriority: -1, dueAt: 1, id: 1 } },
     { $group: {
       _id: { $cond: [{ $and: ["$queuePending", { $ne: [{ $ifNull: ["$customerId", ""] }, ""] }] },
         { customerId: "$customerId" }, { taskId: "$id" }] },

@@ -67,9 +67,9 @@ export default async function TicketsPage({
             defaultValue={params.status || ""}
           >
             <option value="">Mọi trạng thái</option>
-            <option>Mới</option>
+            <option>Chờ duyệt</option>
             <option>Đang xử lý</option>
-            <option>Chờ khách</option>
+            <option>Chờ khách phản hồi</option>
             <option>Đã đóng</option>
           </select>
           <select className="ghost-select" name="resolution" defaultValue={params.resolution || ""}>
@@ -127,7 +127,7 @@ export default async function TicketsPage({
                     </span>
                   </td>
                   <td>
-                    <TicketActions id={item.id} status={item.status} resolution={item.resolution} />
+                    <TicketActions id={item.id} status={item.status} approvedResolution={item.approvedResolution} />
                   </td>
                   <td>{item.resolution || "Chưa chọn"}</td>
                   <td>{item.owner}</td>

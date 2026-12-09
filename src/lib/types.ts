@@ -30,6 +30,8 @@ export interface PermissionGroup {
 export interface Customer {
   rfmGroup?: string;
   doNotContact?: boolean;
+  contactRefusalReason?: "zalo-only" | "all";
+  contactPreferenceAt?: string;
   carePausedReason?: string;
   inactivityArchivedAt?: string;
   careCallSuppressed?: boolean;
@@ -110,6 +112,12 @@ export interface CareActivity {
   note?: string;
   employee: string;
   orderId?: string;
+  usageStatus?: string;
+  customerFeedback?: string;
+  linkedTicketId?: string;
+  awaitingPurchaseOrder?: boolean;
+  pinnedAt?: string;
+  followUpAt?: string;
   careAttempt?: number;
   purchaseChannel?: string;
   productEndDate?: string;
@@ -124,8 +132,8 @@ export interface ServiceTicket {
   customer: string;
   title: string;
   description: string;
-  priority: "Bình thường" | "Cao" | "Khẩn cấp";
-  status: "Mới" | "Đang xử lý" | "Chờ khách" | "Đã đóng";
+  priority: "Thấp" | "Bình thường" | "Cao" | "Khẩn cấp";
+  status: "Chờ duyệt" | "Chờ khách phản hồi" | "Mới" | "Đang xử lý" | "Chờ khách" | "Đã đóng";
   owner: string;
   createdAt: string;
   updatedAt?: string;
@@ -137,6 +145,7 @@ export interface ServiceTicket {
   exchangeProductSku?: string;
   exchangeProductName?: string;
   exchangeQuantity?: number;
+  approvedResolution?: string;
   resolution?:
     "Thu hàng - Hoàn tiền" | "Đổi hàng" | "Điều chỉnh cách dùng" | "Khác";
   updates?: Array<{

@@ -408,7 +408,7 @@ export async function listCustomerContacts(ids: string[], user: SessionUser | nu
 export async function getCustomerProfile(
   id: string,
   user?: SessionUser | null,
-  history?: { tab: "orders" | "reminders" | "care" | "tickets"; page: number; size: number },
+  history?: { tab: "orders" | "reminders" | "care" | "tickets"; page: number; size: number; ticketStatus?: string; activityChannel?: string },
 ) {
   if (history && hasDatabase()) {
     const db = await getDatabase();
@@ -425,14 +425,32 @@ export async function getCustomerProfile(
     const countsArray = await Promise.all(Object.values(names).map((name) => name === collections.careTasks ?
       Number(Boolean(reminder)) : db.collection(name).countDocuments(historyFilter(name))));
     const counts = { orders: countsArray[0], reminders: countsArray[1], care: countsArray[2], tickets: countsArray[3] };
-    const page = Math.min(history.page, Math.max(1, Math.ceil(counts[history.tab] / history.size)));
+    const filter = {
+      ...historyFilter(names[history.tab]),
+      ...(history.tab === "tickets" && history.ticketStatus === "open" ? { status: { $ne: "Đã đóng" } } : {}),
+      ...(history.tab === "tickets" && history.ticketStatus === "closed" ? { status: "Đã đóng" } : {}),
+      ...(history.tab === "care" && history.activityChannel === "call" ? { channel: "Gọi điện" } : {}),
+      ...(history.tab === "care" && history.activityChannel === "message" ? { channel: { $in: ["Zalo", "Facebook"] } } : {}),
+      ...(history.tab === "care" && history.activityChannel === "note" ? { note: { $type: "string", $ne: "" } } : {}),
+    };
+    const filteredTotal = history.ticketStatus && history.tab === "tickets" || history.activityChannel && history.tab === "care"
+      ? await db.collection(names[history.tab]).countDocuments(filter) : counts[history.tab];
+    const page = Math.min(history.page, Math.max(1, Math.ceil(filteredTotal / history.size)));
     const field = history.tab === "orders" ? "orderDate" : history.tab === "reminders" ? "dueAt" : history.tab === "care" ? "occurredAt" : "createdAt";
     const rows = history.tab === "reminders" ? (reminder ? [reminder] : []) :
-      await db.collection(names[history.tab]).find(historyFilter(names[history.tab]), { projection: { _id: 0 } }).sort({ [field]: -1, id: -1 }).skip((page - 1) * history.size).limit(history.size).toArray();
+      await db.collection(names[history.tab]).find(filter, { projection: { _id: 0 } }).sort({ [field]: -1, id: -1 }).skip((page - 1) * history.size).limit(history.size).toArray();
     // Only the active history tab is rendered. Order selectors keep this
     // customer's orders available for creating activities, tickets and care.
     const orderOptions = await db.collection(collections.orders).find({ customerId: id }, { projection: { _id: 0 } }).sort({ orderDate: -1 }).toArray();
-    return { customer, counts, page, orderOptions: orderOptions as unknown as SalesOrder[], orders: (history.tab === "orders" ? rows : []) as unknown as SalesOrder[], activities: (history.tab === "care" ? rows : []) as unknown as CareActivity[], tasks: (history.tab === "reminders" ? rows : []) as unknown as CareTask[], tickets: (history.tab === "tickets" ? rows : []) as unknown as ServiceTicket[] };
+    const [pinnedNote, archivedReminders] = history.tab === "care" ? await Promise.all([
+      db.collection<CareActivity>(collections.careActivities).findOne({ customerId: id, pinnedAt: { $type: "string" } },
+        { sort: { pinnedAt: -1, id: 1 }, projection: { _id: 0 } }),
+      db.collection(collections.careTasks).find({ customerId: id, deletedAt: { $exists: false },
+        $or: [{ followUpReplacementId: { $exists: true } }, { purchaseCompletionOrderId: { $exists: true } }] },
+        { projection: { _id: 0, id: 1, purpose: 1, dueAt: 1, pauseReason: 1, completionNote: 1, purchaseCompletionOrderId: 1 } })
+        .sort({ updatedAt: -1, id: -1 }).limit(20).toArray(),
+    ]) : [null, []];
+    return { customer, counts, page, filteredTotal, pinnedNote, archivedReminders, orderOptions: orderOptions as unknown as SalesOrder[], orders: (history.tab === "orders" ? rows : []) as unknown as SalesOrder[], activities: (history.tab === "care" ? rows : []) as unknown as CareActivity[], tasks: reminder ? [reminder] : [], tickets: (history.tab === "tickets" ? rows : []) as unknown as ServiceTicket[] };
   }
   if (!hasDatabase())
     return {
@@ -578,15 +596,17 @@ export async function getTicketsPage(params: { q?: string; status?: string; owne
   const size = 20, requested = Math.max(1, Math.min(1000000, Math.floor(Number(params.page) || 1)));
   const scope = user && !["admin", "super_admin"].includes(user.role) ? { owner: user.name } : params.owner ? { owner: params.owner } : {};
   const selectedBounds = ticketDateBounds(params.from, params.to, params.date);
+  const ticketStatuses = params.status === "Chờ duyệt" ? ["Chờ duyệt", "Mới"]
+    : params.status === "Chờ khách phản hồi" ? ["Chờ khách phản hồi", "Chờ khách"] : params.status ? [params.status] : [];
   if (!hasDatabase()) {
     const needle = (params.q || "").toLocaleLowerCase("vi");
     const bounds = selectedBounds;
-    const selected = (await listTickets(user)).filter((item) => (!params.owner || item.owner === params.owner) && (!params.status || item.status === params.status) && (!params.resolution || item.resolution === params.resolution) && (!bounds.$gte || item.createdAt >= bounds.$gte) && (!bounds.$lte || item.createdAt <= bounds.$lte) && (!needle || `${item.id} ${item.customer} ${item.title} ${customers.find((c) => c.id === item.customerId)?.phone || ""}`.toLocaleLowerCase("vi").includes(needle)));
+    const selected = (await listTickets(user)).filter((item) => (!params.owner || item.owner === params.owner) && (!ticketStatuses.length || ticketStatuses.includes(item.status)) && (!params.resolution || item.resolution === params.resolution) && (!bounds.$gte || item.createdAt >= bounds.$gte) && (!bounds.$lte || item.createdAt <= bounds.$lte) && (!needle || `${item.id} ${item.customer} ${item.title} ${customers.find((c) => c.id === item.customerId)?.phone || ""}`.toLocaleLowerCase("vi").includes(needle)));
     const page = Math.min(requested, Math.max(1, Math.ceil(selected.length / size)));
     return { items: selected.slice((page - 1) * size, page * size), total: selected.length, page, size };
   }
   const db = await getDatabase();
-  const filter: Record<string, unknown> = { ...scope, ...(params.status ? { status: params.status } : {}), ...(params.resolution ? { resolution: params.resolution } : {}), ...(Object.keys(selectedBounds).length ? { createdAt: selectedBounds } : {}) };
+  const filter: Record<string, unknown> = { ...scope, ...(ticketStatuses.length ? { status: { $in: ticketStatuses } } : {}), ...(params.resolution ? { resolution: params.resolution } : {}), ...(Object.keys(selectedBounds).length ? { createdAt: selectedBounds } : {}) };
   if (params.q?.trim()) {
     const pattern = params.q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const customerIds = await db.collection(collections.customers).distinct("id", { ...(user && !["admin", "super_admin"].includes(user.role) ? { owner: user.name } : {}), phone: { $regex: pattern, $options: "i" } });

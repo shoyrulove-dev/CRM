@@ -2,8 +2,9 @@
 import { MessageSquarePlus } from "lucide-react";
 import { FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CreateTicketButton } from "./create-ticket-button";
 import { Modal } from "./modal";
-import type { SalesOrder } from "@/lib/types";
+import type { Customer, SalesOrder } from "@/lib/types";
 import { healthGoals } from "@/lib/customer-options";
 import { useCustomerOrders, type FormOrder } from "./use-customer-orders";
 import { noPurchaseReasons, validateCareOutcome } from "@/lib/care-outcome";
@@ -14,16 +15,29 @@ export function CreateActivityButton({
   task,
   employees,
   inline = false,
+  customer,
+  archivedTemplates,
+  zaloOnly = false,
 }: {
   customerId: string;
   orders: SalesOrder[];
   task?: { id: string; orderId?: string; channel: string; purpose: string; owner: string; status: string };
   employees?: string[];
   inline?: boolean;
+  customer?: Pick<Customer, "id" | "name" | "phone" | "owner">;
+  archivedTemplates?: string[];
+  zaloOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false);
+  const [reactionDraft, setReactionDraft] = useState<{ note: string; orderCode?: string; health: boolean; priority?: string } | null>(null);
+  const healthTicket = useRef("");
+  const formRef = useRef<HTMLFormElement>(null);
+  const [contact, setContact] = useState("Liên lạc được");
+  const [feedback, setFeedback] = useState("");
+  const [interactionTab, setInteractionTab] = useState<"feedback" | "complaint">("feedback");
+  const [followUp, setFollowUp] = useState("");
   const router = useRouter();
   const [saved, setSaved] = useState(false);
   const [result, setResult] = useState("Chưa mua");
@@ -37,6 +51,11 @@ export function CreateActivityButton({
   async function openForm() {
     requestId.current = crypto.randomUUID();
     pendingCompletion.current = "";
+    healthTicket.current = "";
+    setContact("Liên lạc được");
+    setFollowUp("");
+    setFeedback("");
+    setInteractionTab("feedback");
     setTaskOptions([]);
     setSaved(false);
     setResult("Chưa mua");
@@ -60,19 +79,34 @@ export function CreateActivityButton({
     const reasons = form.getAll("noPurchaseReason").join("; ");
     const outcomeError = saved ? "" : validateCareOutcome(form.get("result"), reasons, form.get("note"));
     if (outcomeError) { setError(outcomeError); return; }
+    const adverse = feedback === "adverse";
+    const order = availableOrders.find(item => item.id === form.get("orderId"));
+    if (!saved && (adverse || interactionTab === "complaint" || result === "Yêu cầu đổi trả") && !healthTicket.current) {
+      const note = String(form.get("note") || "").trim();
+      if (!note) { setError("Nhập ghi chú chi tiết về phản ứng phụ."); return; }
+      if (!customer) { setError("Mở hồ sơ khách để tạo phiếu sức khỏe kèm nhật ký."); return; }
+      setReactionDraft({ note, orderCode: order?.code, health: adverse, priority: String(form.get("complaintPriority") || "") });
+      return;
+    }
     const completionId = saved ? pendingCompletion.current : task
-      ? (form.get("completeTask") === "on" ? task.id : "") : String(form.get("selectedTask") || "");
+      ? (!adverse && !followUp && (result === "Mua lại" || form.get("completeTask") === "on") ? task.id : "") : String(form.get("selectedTask") || "");
     const linkedTaskId = task?.id || completionId;
     setLoading(true);
     setError("");
-    const order = availableOrders.find((item) => item.id === form.get("orderId"));
     const body = {
       customerId,
+      requestId: requestId.current,
       ...Object.fromEntries(form.entries()),
+      ...(result === "Mua lại" ? { orderId: String(form.get("purchaseOrderId") || ""), careContextOrderId: order?.id || "" } : {}),
       noPurchaseReason: reasons,
       ...(linkedTaskId ? { taskId: linkedTaskId, requestId: requestId.current } : {}),
       purchaseChannel: order?.channel || form.get("purchaseChannel"),
-      adverseReaction: form.get("adverseReaction") === "on",
+      adverseReaction: adverse,
+      customerFeedback: feedback,
+      interactionTab,
+      healthTicketId: healthTicket.current || undefined,
+      followUpAt: followUp ? new Date(`${followUp}+07:00`).toISOString() : undefined,
+      ...(followUp && !task && completionId ? { taskId: completionId, requestId: requestId.current } : {}),
     };
     try {
     if (!saved) {
@@ -86,12 +120,12 @@ export function CreateActivityButton({
         setError(json.error || "Không thể lưu nhật ký");
         return;
       }
-      if (completionId) {
+      if (completionId && !followUp && !adverse) {
         pendingCompletion.current = completionId;
         setSaved(true);
       }
     }
-    if (completionId) {
+    if (completionId && !followUp && !adverse) {
       const response = await fetch(`/api/care/${encodeURIComponent(completionId)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -112,7 +146,7 @@ export function CreateActivityButton({
     }
   }
   const form = open && (
-    <form className="entity-form" onSubmit={submit}>
+    <form ref={formRef} className="entity-form" onSubmit={submit}>
             {!saved && <div className="form-grid">
               <label className="full">
                 Đơn hàng liên quan
@@ -127,12 +161,10 @@ export function CreateActivityButton({
               </label>
               <label>
                 Kênh chăm sóc
-                <select name="channel" defaultValue={task?.channel}>
-                  <option>Gọi điện</option>
+                <select name="channel" defaultValue={zaloOnly ? "Zalo" : task?.channel}>
+                  {!zaloOnly && <option>Gọi điện</option>}
                   <option>Zalo</option>
-                  <option>Facebook</option>
-                  <option>SMS</option>
-                  <option>Trực tiếp</option>
+                  {!zaloOnly && <><option>Facebook</option><option>SMS</option><option>Trực tiếp</option></>}
                 </select>
               </label>
               <label>
@@ -145,6 +177,11 @@ export function CreateActivityButton({
                 Mục đích
                 <select name="purpose" defaultValue={task?.purpose}>
                   {task?.purpose && !["Hướng dẫn sử dụng", "Hỏi thăm cảm nhận", "Nhắc tái mua", "Chăm sóc khách trung thành", "Xử lý phản ánh", "Gửi mẹo vặt, tương tác lại"].includes(task.purpose) && <option>{task.purpose}</option>}
+                  <option>Hỏi thăm cảm nhận khách hàng mới</option>
+                  <option>Duy trì tương tác / Lấy feedback</option>
+                  <option>Khách chăm đặc biệt</option>
+                  <option>Khách hết liệu trình</option>
+                  <option>Gửi ưu đãi / hoạt động công ty trong tháng</option>
                   <option>Hướng dẫn sử dụng</option>
                   <option>Hỏi thăm cảm nhận</option>
                   <option>Nhắc tái mua</option>
@@ -155,7 +192,7 @@ export function CreateActivityButton({
               </label>
               <label>
                 Liên lạc
-                <select name="contactStatus">
+                <select name="contactStatus" value={contact} onChange={event => { setContact(event.target.value); setFollowUp(""); setInteractionTab("feedback"); setFeedback(""); setResult(event.target.value === "Liên lạc được" ? "Chưa mua" : "Không liên lạc được"); }}>
                   <option>Liên lạc được</option>
                   <option>Không nghe máy</option>
                   <option>Không phản hồi tin nhắn</option>
@@ -163,21 +200,53 @@ export function CreateActivityButton({
                   <option>Hẹn gọi lại</option>
                 </select>
               </label>
+              {contact === "Liên lạc được" && <div className="full filter-chips">
+                <button type="button" className={`chip ${interactionTab === "feedback" ? "active" : ""}`} onClick={() => setInteractionTab("feedback")}>Chia sẻ cảm nhận</button>
+                <button type="button" className={`chip ${interactionTab === "complaint" ? "active" : ""}`} onClick={() => { setInteractionTab("complaint"); setResult("Yêu cầu đổi trả"); }}>Phản ánh / Khiếu nại</button>
+              </div>}
+              {contact === "Liên lạc được" && interactionTab === "feedback" && <>
+                <label>Tình trạng dùng<select name="usageStatus">
+                  <option value="">Chưa ghi nhận</option><option>Đã dùng hết</option><option>Đang sử dụng</option><option>Tạm ngưng</option><option>Sử dụng chậm</option>
+                </select></label>
+                <label>Khách chia sẻ<select value={feedback} onChange={event => setFeedback(event.target.value)}>
+                  <option value="">Chưa ghi nhận</option><option>Hài lòng - cho feedback</option><option>Hài lòng - chưa feedback</option><option>Chưa thấy hiệu quả</option>
+                  <option value="adverse">Dị ứng / Phản ứng phụ</option>
+                </select></label>
+              </>}
+              {interactionTab === "complaint" && <label>Mức độ phản ánh<select name="complaintPriority"><option>Bình thường</option><option>Cao</option><option>Khẩn cấp</option></select></label>}
               <label>
                 Kết quả
-                <select name="result" value={result} onChange={event => setResult(event.target.value)}>
-                  <option>Mua lại</option>
+                <select name="result" value={result} onChange={event => { setResult(event.target.value); setFollowUp(""); }}>
+                  <option value="Mua lại">Mua hàng</option>
+                  <option>Cân nhắc</option>
+                  <option>Đã mua đại lý</option>
+                  <option>Từ chối</option>
+                  <option>Yêu cầu đổi trả</option>
                   <option>Hẹn mua</option>
                   <option>Chưa mua</option>
                   <option>Không liên lạc được</option>
                 </select>
               </label>
-              <fieldset className="full"><legend>Lý do chưa mua {result === "Chưa mua" ? "(chọn ít nhất một)" : ""}</legend>
+              {result === "Mua lại" && <label>Đơn khách vừa mua
+                <select name="purchaseOrderId" defaultValue="">
+                  <option value="">Chờ gắn đơn</option>
+                  {availableOrders.map(item => <option key={item.id} value={item.id}>{item.code} · {item.orderDate}</option>)}
+                </select>
+              </label>}
+              {["Không nghe máy", "Không phản hồi tin nhắn", "Hẹn gọi lại"].includes(contact) || ["Hẹn mua", "Cân nhắc"].includes(result) ? <fieldset className="full">
+                <legend>Lịch hẹn tiếp theo</legend>
+                <label>Ngày giờ <input type="datetime-local" value={followUp} required onChange={event => setFollowUp(event.target.value)} /></label>
+                <label>Kênh hẹn<select name="followUpChannel"><option value="call">Gọi điện</option><option value="same">Tiếp tục kênh hiện tại</option></select></label>
+                <button type="button" className="secondary-button" onClick={() => setFollowUp(new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16))}>+2 giờ</button>
+                <button type="button" className="secondary-button" onClick={() => setFollowUp(new Date(Date.now() + 31 * 3600000).toISOString().slice(0, 10) + "T09:00")}>Sáng mai 09:00</button>
+              </fieldset> : null}
+              {result === "Chưa mua" || result === "Từ chối" ? <fieldset className="full"><legend>Lý do chưa mua {result === "Chưa mua" ? "(chọn ít nhất một)" : ""}</legend>
                 {noPurchaseReasons.map(item => <label key={item} className="check-label">
                   <input type="checkbox" name="noPurchaseReason" value={item}
                     onChange={item === "Khác" ? event => setOtherReason(event.target.checked) : undefined} /> {item}
                 </label>)}
-              </fieldset>
+              </fieldset> : null}
+              {result === "Từ chối" && customer && <p className="full">Nếu khách từ chối liên hệ, cập nhật Tùy chọn liên hệ trên hồ sơ.</p>}
               <label>
                 Hài lòng (1–5)
                 <select name="satisfaction">
@@ -197,12 +266,21 @@ export function CreateActivityButton({
               </label>
               <label className="full">
                 Ghi chú
-                <textarea name="note" rows={3} required={otherReason} />
+                <textarea name="note" rows={3} required={otherReason || feedback === "adverse" || interactionTab === "complaint"} />
               </label>
-              <label className="check-label full">
-                <input name="adverseReaction" type="checkbox" /> Có phản ứng bất
-                thường cần chú ý
-              </label>
+              {archivedTemplates?.length ? <label className="full">Mẫu Zalo đã gửi
+                <select defaultValue="" onChange={event => {
+                  const note = event.currentTarget.form?.elements.namedItem("note") as HTMLTextAreaElement | null;
+                  const channel = event.currentTarget.form?.elements.namedItem("channel") as HTMLSelectElement | null;
+                  if (event.target.value && channel && note) {
+                    channel.value = "Zalo";
+                    note.value = [note.value.trim(), `Đã gửi tin nhắn Zalo định kỳ (Mẫu ${event.target.value})`].filter(Boolean).join("\n");
+                  }
+                }}><option value="">Chọn mẫu</option>
+                  {archivedTemplates.map((title, index) => <option value={index + 1} key={title}>{title}</option>)}</select>
+              </label> : null}
+              <label className="check-label full"><input type="checkbox" name="pinNote" /> Ghim ghi chú</label>
+
               {!inline && task && task.status !== "done" && <label className="check-label full">
                 <input type="checkbox" name="completeTask" defaultChecked /> Hoàn thành nhiệm vụ {task.purpose}
               </label>}
@@ -227,7 +305,7 @@ export function CreateActivityButton({
                 Hủy
               </button>
               {!saved && <button className="primary-button" disabled={loading || taskLookup || orderData.loading || !!orderData.error}>
-                {loading ? "Đang lưu..." : "Lưu nhật ký"}
+                {loading ? "Đang lưu..." : (interactionTab === "complaint" || feedback === "adverse" || result === "Yêu cầu đổi trả") && !healthTicket.current ? "Tiếp tục tạo phiếu" : followUp ? "Lưu và tạo lịch hẹn" : "Lưu nhật ký"}
               </button>}
               {saved && <button className="primary-button" disabled={loading}>Thử hoàn thành lại</button>}
             </footer>
@@ -237,8 +315,16 @@ export function CreateActivityButton({
     {(!inline || !open) && <button type="button" className={task ? "secondary-button" : "primary-button"} onClick={openForm}>
       <MessageSquarePlus size={16} />Ghi nhận chăm sóc
     </button>}
-    {inline ? form : open && <Modal title="Nhật ký chăm sóc"
+    {reactionDraft && customer && <CreateTicketButton
+      customers={[customer]} customerId={customerId} orders={orders} orderCode={reactionDraft.orderCode}
+      loadOrdersOnDemand={!orders.length} initialOpen initialPriority={reactionDraft.priority} requestId={requestId.current} reactionDraft={reactionDraft.health ? reactionDraft.note : undefined} requestDraft={!reactionDraft.health ? reactionDraft.note : undefined}
+      onCancel={() => setReactionDraft(null)} onCreated={id => {
+        healthTicket.current = id;
+        setReactionDraft(null);
+        requestAnimationFrame(() => formRef.current?.requestSubmit());
+      }} />}
+    <div hidden={Boolean(reactionDraft)}>{inline ? form : open && <Modal drawer suspended={Boolean(reactionDraft)} title="Nhật ký chăm sóc"
       description="Liên kết lần chăm sóc với đơn hàng và thời điểm tái mua."
-      onClose={() => { if (!loading) setOpen(false); }}>{form}</Modal>}
+      onClose={() => { if (!loading) setOpen(false); }}>{form}</Modal>}</div>
   </>;
 }
