@@ -950,8 +950,8 @@ export async function reconcileCustomers() {
       .sort((a, b) => Date.parse(b) - Date.parse(a))[0] || "";
     const upcomingTask = pendingTasks.find((task) => task.dueAt >= now);
     let nextCare = upcomingTask?.dueAt || pendingTasks.at(-1)?.dueAt || "";
-    if (customer.inactivityArchivedAt) nextCare = "";
-    if (!nextCare && lastCare && !customer.inactivityArchivedAt) {
+    if (customer.inactivityArchivedAt || customer.carePausedReason || customer.doNotContact) nextCare = "";
+    if (!nextCare && lastCare && !customer.inactivityArchivedAt && !customer.carePausedReason && !customer.doNotContact) {
       const next = new Date(lastCare);
       next.setDate(next.getDate() + 30);
       nextCare = next.toISOString();

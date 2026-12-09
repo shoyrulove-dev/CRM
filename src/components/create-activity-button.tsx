@@ -92,8 +92,8 @@ export function CreateActivityButton({
       setReactionDraft({ note, orderCode: order?.code, health: adverse, priority: String(form.get("complaintPriority") || "") });
       return;
     }
-    const completionId = saved ? pendingCompletion.current : task
-      ? (!adverse && !followUp && (result === "Mua lại" || form.get("completeTask") === "on") ? task.id : "") : String(form.get("selectedTask") || "");
+    const completionId = saved ? pendingCompletion.current : form.get("stopUsing") === "on" ? "" : task
+      ? (!adverse && form.get("stopUsing") !== "on" && !followUp && (result === "Mua lại" || form.get("completeTask") === "on") ? task.id : "") : String(form.get("selectedTask") || "");
     const linkedTaskId = task?.id || completionId;
     setLoading(true);
     setError("");
@@ -252,7 +252,9 @@ export function CreateActivityButton({
                     onChange={item === "Khác" ? event => setOtherReason(event.target.checked) : undefined} /> {item}
                 </label>)}
               </fieldset> : null}
-              {result === "Từ chối" && customer && <p className="full">Nếu khách từ chối liên hệ, cập nhật Tùy chọn liên hệ trên hồ sơ.</p>}
+              {result === "Từ chối" && <label className="check-label full">
+                <input type="checkbox" name="stopUsing" /> Chuyển khách sang Ngưng sử dụng vì chưa thấy hiệu quả
+              </label>}
               <label>
                 Hài lòng (1–5)
                 <select name="satisfaction">

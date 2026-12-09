@@ -1039,3 +1039,9 @@
 .profile-current-reminder { background: #fff7de; }
 .purchase-badge.purchase-repeat { background: #e0f3e9; color: #15553b; }
 .purchase-badge.purchase-first { background: #e4efff; color: #154574; }
+.ticket-priority-options { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; }
+.ticket-priority-options label { position: relative; }
+.ticket-priority-options input[type="radio"] { position: absolute; opacity: 0; }
+.ticket-priority-options span { display: grid; place-items: center; min-height: 40px; padding: 4px; text-align: center; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.ticket-priority-options input:checked + span { background: #fff0c6; color: #533a03; border-color: #a97c17; }
+.ticket-priority-options input:focus-visible + span { outline: 2px solid #8a6411; outline-offset: 2px; }

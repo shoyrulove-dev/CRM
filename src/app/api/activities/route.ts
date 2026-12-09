@@ -75,6 +75,10 @@ export async function POST(request: NextRequest) {
       { error: "Khách hàng không thuộc phạm vi phụ trách của bạn." },
       { status: 403 },
     );
+  const stopUsing = body.stopUsing === "on";
+  const stopReason = "Khách từ chối do chưa thấy hiệu quả";
+  if (stopUsing && (body.result !== "Từ chối" || body.followUpAt || body.adverseReaction))
+    return NextResponse.json({ error: "Lựa chọn ngưng sử dụng không phù hợp với kết quả chăm sóc." }, { status: 400 });
   const followUpAt = typeof body.followUpAt === "string" && Number.isFinite(Date.parse(body.followUpAt))
     ? new Date(body.followUpAt).toISOString() : "";
   if (body.followUpAt && (!followUpAt || followUpAt <= new Date().toISOString()))
@@ -150,6 +154,7 @@ export async function POST(request: NextRequest) {
     purpose: body.purpose,
     contactStatus: body.contactStatus,
     result: body.result,
+    ...(stopUsing ? { stopUsing: true } : {}),
     awaitingPurchaseOrder: body.result === "Mua lại" && !body.orderId,
     ...(followUpAt ? { followUpAt, followUpChannel, followUpTaskId: followUpTask?.id, followUpScheduleLimit: scheduleLimit, followUpOrderId: limitOrderId, followUpOwner: followUpTask?.owner || customer.owner } : {}),
     ...(body.healthTicketId ? { linkedTicketId: body.healthTicketId } : {}),
@@ -198,6 +203,13 @@ export async function POST(request: NextRequest) {
     if (replaced) await tasks.updateOne({ id: replaced, customerId: customer.id, status: { $in: ["due", "overdue"] } },
       { $set: { status: "paused", pauseReason: "Đã dời lịch", followUpReplacementId: id, updatedAt: document.createdAt } });
   }
+  if (saved.stopUsing) {
+    await db.collection(collections.customers).updateOne({ id: customer.id, carePausedReason: { $in: [null, "", stopReason] } },
+      { $set: { carePausedReason: stopReason, nextCare: "", status: "done" } });
+    await db.collection(collections.careTasks).updateMany({ customerId: customer.id, deletedAt: { $exists: false }, $or: [
+      { status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } },
+    ] }, { $set: { status: "paused", pauseReason: stopReason, updatedAt: saved.createdAt }, $unset: { groupedInto: "", groupedPurposes: "" } });
+  }
   if (!inserted) return NextResponse.json({ data: saved });
   const nextCareDate = new Date(occurredAt);
   nextCareDate.setDate(nextCareDate.getDate() + 30);
@@ -208,8 +220,8 @@ export async function POST(request: NextRequest) {
       {
         $set: {
           lastCare: occurredAt,
-          nextCare: customer.doNotContact ? "" : followUpAt || nextCareDate.toISOString(),
-          status: customer.doNotContact ? "done" : "due",
+          nextCare: stopUsing || customer.doNotContact ? "" : followUpAt || nextCareDate.toISOString(),
+          status: stopUsing || customer.doNotContact ? "done" : "due",
         },
       },
     );

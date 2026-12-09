@@ -428,7 +428,7 @@ async function syncHaravanDataUnlocked() {
         }, { projection: { _id: 1 } });
         await db.collection(collections.customers).updateOne(
           { id: mapped.id, contactPreferenceAt: { $lt: purchasedAt }, contactRefusalReason: { $in: ["all", "zalo-only"] } },
-          { $set: { doNotContact: false }, $unset: { contactRefusalReason: "", contactPreferenceAt: "" } },
+          { $set: { doNotContact: false, contactReopenedByOrderId: document.id, contactReopenedAt: new Date().toISOString() }, $unset: { contactRefusalReason: "", contactPreferenceAt: "" } },
         );
         const logs = db.collection(collections.careActivities);
         const alreadyLinked = await logs.findOne({ customerId: mapped.id, orderId: document.id, result: "Mua lại" }, { projection: { _id: 1 } });

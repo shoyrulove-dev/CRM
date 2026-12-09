@@ -91,7 +91,12 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
           <label>Đã đi khám hoặc nhập viện<select name="health.visit"><option value="no">Không</option><option value="yes">Có</option></select></label>
         </div>
       </details>
-      <label>Ưu tiên<select name="priority" defaultValue={initialPriority || "Bình thường"}><option>Thấp</option><option>Bình thường</option><option>Cao</option><option>Khẩn cấp</option></select></label><label>Phụ trách<select key={customer} name="owner" defaultValue={customers.find((item) => item.id === customer)?.owner || employees[0]?.name || ""}>{employees.map((item) => <option key={item.id}>{item.name}</option>)}</select></label>
+      <fieldset className="full"><legend>Ưu tiên</legend><div className="ticket-priority-options">
+        {["Thấp", "Bình thường", "Cao", "Khẩn cấp"].map(priority => <label key={priority}>
+          <input type="radio" name="priority" value={priority} defaultChecked={priority === (initialPriority || "Bình thường")} required />
+          <span>{priority}</span>
+        </label>)}
+      </div></fieldset><label>Phụ trách<select key={customer} name="owner" defaultValue={customers.find((item) => item.id === customer)?.owner || employees[0]?.name || ""}>{employees.map((item) => <option key={item.id}>{item.name}</option>)}</select></label>
       <label className="full">Hướng xử lý đề xuất<select name="resolution" required value={resolution} onChange={event => setResolution(event.target.value)}><option value="" disabled>Chọn phương án</option><option>Thu hàng - Hoàn tiền</option><option>Đổi hàng</option><option>Điều chỉnh cách dùng</option><option>Khác</option></select></label>
       {(resolution === "Thu hàng - Hoàn tiền" || resolution === "Đổi hàng") && <><label>Sản phẩm thu/đổi<select name="returnProductSku" disabled={!current}><option value="">Không chọn</option>{current?.products.map((item, i) => <option key={`${item.sku}-${i}`} value={item.sku}>{item.name}</option>)}</select></label><label>Số lượng<input name="returnQuantity" type="number" min="1" defaultValue="1" /></label>
       </>}

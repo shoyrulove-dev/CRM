@@ -619,7 +619,7 @@ export default async function CustomerProfilePage({
           <div>
             <div className="profile-title">
               <h1>{customer.name}</h1>
-              <i>{customer.carePausedReason || customer.doNotContact ? "Ngưng chăm sóc" :
+              <i>{customer.carePausedReason || customer.doNotContact ? "Ngưng sử dụng" :
                 customer.inactivityArchivedAt ? "Lưu trữ trên 180 ngày" :
                 skuSummary.some(row => row.exception?.mode === "issue" || row.held) ? "Theo dõi đặc biệt" : "Đang chăm sóc"}</i>
               {customer.rfmGroup && <i>RFM · {customer.rfmGroup}</i>}

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Modal } from "./modal";
 import type { Customer, SalesOrder } from "@/lib/types";
 import { useCustomerOrders } from "./use-customer-orders";
+import { carePurposes } from "@/lib/care-purposes";
 import { careOccasions } from "@/lib/care-occasion";
 import { recurrenceOptions } from "@/lib/care-recurrence";
 
@@ -46,7 +47,7 @@ export function CreateCareButton({ customers, employees = [], customerId, order,
         <label className="full">Khách hàng<select name="customerId" required value={selectedCustomer} onChange={(e) => { setSelectedCustomer(e.target.value); setSelectedOrder(""); }} disabled={Boolean(customerId)}>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name} · {customer.phone}</option>)}</select></label>
         <label>Đơn hàng<select value={selectedOrder} onChange={(e) => setSelectedOrder(e.target.value)} disabled={Boolean(order) || orderData.loading}><option value="">{orderData.loading ? "Đang tải đơn của khách..." : "Không gắn đơn hàng"}</option>{availableOrders.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.orderDate}</option>)}</select></label>
         <label>Sản phẩm<select name="productSku" disabled={!currentOrder}><option value="">Không chọn sản phẩm</option>{currentOrder?.products.map((item, index) => <option key={`${item.sku}-${index}`} value={item.sku}>{item.name}{item.sku ? ` · ${item.sku}` : ""}</option>)}</select></label>
-        <label className="full">Mục đích<input name="purpose" list="care-purpose-options" required maxLength={200} defaultValue="Khảo sát tình trạng sử dụng" /><datalist id="care-purpose-options">{["Hướng dẫn sử dụng", "Khảo sát tình trạng sử dụng", "Hỏi thăm cảm nhận", "Nhắc tái mua", "Chăm sóc khách trung thành", "Xử lý phản ánh", "Sinh nhật", "Ngày lễ", "Gửi chương trình khuyến mãi mới"].map(value => <option key={value}>{value}</option>)}</datalist></label>
+        <label className="full">Nội dung nhắc<select name="purpose" required defaultValue=""><option value="" disabled>Chọn nội dung nhắc</option>{carePurposes.map(value => <option key={value}>{value}</option>)}</select></label>
         <label>Dịp chăm sóc<select name="occasion"><option value="">Chăm sóc thông thường</option>{careOccasions.map(occasion => <option key={occasion}>{occasion}</option>)}</select></label>
         <label>Kênh<select name="channel" defaultValue={preset?.channel}><option>Gọi điện</option><option>Zalo</option><option>Facebook</option><option>SMS</option><option>Trực tiếp</option></select></label>
         <label>Phụ trách<select key={selectedCustomer} name="owner" defaultValue={customers.find((item) => item.id === selectedCustomer)?.owner || employees[0]?.name || ""}>{employees.map((employee) => <option key={employee.id} value={employee.name}>{employee.name}</option>)}</select></label>
