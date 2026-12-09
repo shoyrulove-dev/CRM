@@ -45,7 +45,7 @@ export async function getDashboardAttention(user: SessionUser, filters: { from?:
       status: { $in: ["due", "overdue"] }, deletedAt: { $exists: false },
       customerId: { $type: "string", $ne: "" },
       $or: [{ dueAt: { ...bounds, $regex: /T/ } }, { dueAt: { $gte: from, $lte: to, $regex: /^\d{4}-\d{2}-\d{2}$/ } }],
-    }, { projection: { _id: 0, id: 1, customerId: 1, customer: 1, owner: 1, dueAt: 1, source: 1, occasion: 1, orderId: 1, orderCode: 1 } })
+    }, { projection: { _id: 0, id: 1, customerId: 1, customer: 1, owner: 1, dueAt: 1, source: 1, occasion: 1, orderId: 1, orderCode: 1, status: 1, purpose: 1, channel: 1, productSku: 1, skuCareStep: 1, skuCareItems: 1 } })
       .sort({ dueAt: 1, id: 1 }).toArray() : [],
     canCare && filters.channel ? db.collection(collections.careTasks).distinct<string>("customerId", {
       channel: filters.channel, status: "paused", pauseReason: "Qu\u00e1 180 ng\u00e0y ch\u01b0a mua l\u1ea1i", deletedAt: { $exists: false },

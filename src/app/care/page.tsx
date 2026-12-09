@@ -15,7 +15,9 @@ import { listUsers } from "@/lib/users";
 import { BulkCareButton } from "@/components/bulk-care-button";
 import { attentionKinds, attentionLabels, getDashboardAttention } from "@/lib/dashboard-attention";
 import { Pagination, pageNumber } from "@/components/pagination";
-import { MonthFilter } from "@/components/month-filter";
+import { monthStart, monthEnd } from "@/lib/month-range";
+import { reportDay } from "@/lib/report-filters";
+import type { SalesOrder } from "@/lib/types";
 import { MonthShortcuts } from "@/components/month-shortcuts";
 import { CareProgramManager } from "@/components/care-program-manager";
 import { recurrenceOptions } from "@/lib/care-recurrence";
@@ -59,31 +61,106 @@ export default async function CarePage({
     reactivationPage?: string;
     specialCarePage?: string;
     attention?: string;
+    careChannel?: string;
+    product?: string;
+    lateBucket?: string;
+    purchaseSort?: string;
+    work?: string;
   }>;
 }) {
   const params = await searchParams,
     user = await getCurrentUser();
   if (!user || !hasPermission(user, "care")) redirect("/");
+  const owner = canSeeAll(user) ? params.owner || "" : user.name;
   const attentionKind = attentionKinds.find(kind => kind === params.attention);
   if (attentionKind) {
     const attention = await getDashboardAttention(user, params);
-    const rows = attention[attentionKind];
+    const allRows = attention[attentionKind];
+    const work = params.work === "1" && attentionKind !== "archived";
+    const db = hasDatabase() ? await getDatabase() : null;
+    const customerIds = allRows.flatMap(row => ("dueAt" in row ? row.customerId : row.id) || []);
+    const [orders, staff] = await Promise.all([
+      db && customerIds.length ? db.collection<SalesOrder>(collections.orders).find(
+        { customerId: { $in: customerIds }, status: "Mua hàng", deliveryState: { $nin: ["returned", "not_shipped"] } },
+        { projection: { _id: 0, customerId: 1, orderDate: 1, products: 1 } },
+      ).toArray() : [],
+      canSeeAll(user) ? listUsers() : [],
+    ]);
+    const today = reportDay(new Date().toISOString());
+    const end = params.to && params.to < today ? params.to : today;
+    const histories = new Map<string, { count: number; products: Map<string, string> }>();
+    const products = new Map<string, string>();
+    for (const order of orders) {
+      const day = reportDay(order.orderDate);
+      if (!day || day > end) continue;
+      const history = histories.get(order.customerId) ?? { count: 0, products: new Map<string, string>() };
+      history.count++;
+      for (const line of order.products ?? []) {
+        const name = line.name?.trim(), key = line.sku?.trim().toUpperCase() || name;
+        if (!key) continue;
+        history.products.set(key, name || key);
+        products.set(key, name || key);
+      }
+      histories.set(order.customerId, history);
+    }
+    const buckets = [
+      ["under7", "Dưới 7 ngày", 1, 6],
+      ["7-29", "7–29 ngày", 7, 29],
+      ["30-59", "30–59 ngày", 30, 59],
+      ["60-90", "60–90 ngày", 60, 90],
+      ["91-179", "Trên 90, dưới 180 ngày", 91, 179],
+    ] as const;
+    const bucket = attentionKind === "overdue" ? buckets.find(([key]) => key === params.lateBucket) : undefined;
+    const rows = allRows.map(row => {
+      const customerId = "dueAt" in row ? row.customerId : row.id;
+      const history = histories.get(customerId || "");
+      const lateDays = "dueAt" in row ? Math.max(0, (Date.parse(today) - Date.parse(reportDay(row.dueAt))) / 86400000) : 0;
+      return { row, customerId, history, lateDays };
+    }).filter(({ history, lateDays }) => (!params.product || history?.products.has(params.product)) &&
+      (!bucket || (lateDays >= bucket[2] && lateDays <= bucket[3])));
+    if (params.purchaseSort === "desc" || params.purchaseSort === "asc") {
+      rows.sort((a, b) => ((b.history?.count ?? 0) - (a.history?.count ?? 0)) * (params.purchaseSort === "desc" ? 1 : -1));
+    }
     const size = 20;
     const page = Math.min(pageNumber(params.page), Math.max(1, Math.ceil(rows.length / size)));
+    const visibleRows = rows.slice((page - 1) * size, page * size);
+    const holds = work ? await openHealthHolds(visibleRows.flatMap(({ customerId }) => customerId || [])) : new Set<string>();
+    const query = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1])));
+    query.set("work", work ? "" : "1");
     return <>
       <div className="page-heading compact">
-        <div><h1>Lịch chăm sóc</h1></div>
-        <Link className="secondary-button" href="/care">Mở lịch chăm sóc</Link>
+        <div><h1>Lịch chăm sóc</h1><p>Nhân viên: {owner || "Tất cả nhân viên"}</p></div>
+        {attentionKind !== "archived" && <Link className="secondary-button" href={`/care?${query}#care-attention`}>
+          {work ? "Xem danh sách" : "Mở lịch chăm sóc"}
+        </Link>}
       </div>
       <section id="care-attention" className="panel list-panel">
         <div className="panel-head"><div>
           <h2>{attentionLabels[attentionKind]}</h2>
           <p>{rows.length.toLocaleString("vi-VN")} khách hàng</p>
         </div></div>
+        <form className="list-toolbar" method="get" action="/care#care-attention">
+          {["attention", "from", "to", "channel", "work"].map(name => <input key={name} type="hidden" name={name} value={params[name as keyof typeof params] || ""} />)}
+          {canSeeAll(user) && <label>Nhân viên <select name="owner" defaultValue={owner}>
+            <option value="">Tất cả nhân viên</option>
+            {[...new Set([owner, "Chưa phân công", ...staff.filter(item => item.active).map(item => item.name)])].filter(Boolean).map(name => <option key={name}>{name}</option>)}
+          </select></label>}
+          <label>Sản phẩm đã mua <select name="product" defaultValue={params.product || ""}>
+            <option value="">Tất cả sản phẩm</option>
+            {[...products].sort((a, b) => a[1].localeCompare(b[1], "vi")).map(([key, name]) =>
+              <option key={key} value={key}>{name === key ? name : `${name} (${key})`}</option>)}
+          </select></label>
+          {attentionKind === "overdue" && <label>Thời gian quá hạn <select name="lateBucket" defaultValue={params.lateBucket || ""}>
+            <option value="">Tất cả</option>{buckets.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>}
+          <label>Số lần mua <select name="purchaseSort" defaultValue={params.purchaseSort || ""}>
+            <option value="">Theo ngày hẹn</option><option value="desc">Nhiều nhất trước</option><option value="asc">Ít nhất trước</option>
+          </select></label>
+          <button className="secondary-button">Lọc danh sách</button>
+        </form>
         <div className="table-wrap"><table>
-          <thead><tr><th>Khách hàng</th><th>Phụ trách</th><th>{attentionKind === "archived" ? "Ngày lưu trữ" : "Ngày hẹn"}</th></tr></thead>
-          <tbody>{rows.slice((page - 1) * size, page * size).map(row => {
-            const customerId = "dueAt" in row ? row.customerId : row.id;
+          <thead><tr><th>Khách hàng</th><th>Phụ trách</th><th>{attentionKind === "archived" ? "Ngày lưu trữ" : "Ngày hẹn"}</th><th>Sản phẩm đã mua</th><th>Số lần mua</th>{attentionKind === "overdue" && <th>Quá hạn</th>}{work && <th>Chăm sóc</th>}</tr></thead>
+          <tbody>{visibleRows.map(({ row, customerId, history, lateDays }) => {
             const name = "dueAt" in row ? row.customer : row.name;
             const date = "dueAt" in row ? row.dueAt : row.inactivityArchivedAt;
             const href = hasPermission(user, "customers") && customerId
@@ -92,9 +169,15 @@ export default async function CarePage({
             return <tr key={row.id}>
               <td>{href ? <Link href={href}>{name}</Link> : name}</td>
               <td>{row.owner || "Chưa phân công"}</td>
-              <td>{date ? careDate(date).date : "?"}</td>
+              <td>{date ? careDate(date).date : "—"}</td>
+              <td title={history?.products.size ? [...history.products.values()].join(", ") : undefined}>{history?.products.size ? [...history.products.keys()].join(", ") : "—"}</td>
+              <td>{history?.count ?? 0}</td>
+              {attentionKind === "overdue" && <td>{lateDays} ngày</td>}
+              {work && "dueAt" in row && customerId && <td>{isHealthHeld(row, holds)
+                ? healthHoldMessage : <CreateActivityButton customerId={customerId} orders={[]} task={row}
+                    employees={row.owner ? [row.owner] : [user.name]} />}</td>}
             </tr>;
-          })}{!rows.length && <tr><td colSpan={3}>Chưa có khách hàng phù hợp.</td></tr>}</tbody>
+          })}{!rows.length && <tr><td colSpan={5 + Number(attentionKind === "overdue") + Number(work)}>Chưa có khách hàng phù hợp.</td></tr>}</tbody>
         </table></div>
         <Pagination page={page} size={size} total={rows.length} pathname="/care" params={params} anchor="#care-attention" />
       </section>
@@ -147,6 +230,7 @@ export default async function CarePage({
         <div>
           <p className="eyebrow">CHĂM SÓC KHÁCH HÀNG</p>
           <h1>Lịch chăm sóc</h1>
+          <p>Nhân viên: {owner || "Tất cả nhân viên"}</p>
           <p>CRM tự chuyển sang mốc chăm sóc tiếp theo khi qua ngày hẹn.</p>
         </div>
         <div className="page-actions">
@@ -262,8 +346,9 @@ export default async function CarePage({
             defaultValue={params.date}
             aria-label="Ngày hẹn cụ thể"
           /></label>
-          <MonthFilter name="from" value={params.from} label="Từ tháng" />
-          <MonthFilter name="to" value={params.to} label="Đến tháng" />
+          <input type="hidden" name="careChannel" value={params.careChannel || ""} />
+          <label className="month-filter">Từ ngày<input className="ghost-select" type="date" name="from" defaultValue={monthStart(params.from) || params.from} /></label>
+          <label className="month-filter">Đến ngày<input className="ghost-select" type="date" name="to" defaultValue={monthEnd(params.to) || params.to} /></label>
           {user && ["admin", "super_admin"].includes(user.role) && (
             <select
               className="ghost-select"

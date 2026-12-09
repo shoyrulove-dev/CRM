@@ -139,7 +139,7 @@ export default async function Dashboard({ searchParams }: {
             </Link>
           )}
           {canViewCare && (
-            <Link className="primary-button" href="/care">
+            <Link className="primary-button" href={`/care?${new URLSearchParams({ ...attentionQuery, ...(channel ? { careChannel: channel } : {}) })}`}>
               <CalendarCheck2 size={17} />
               Mở lịch chăm sóc
             </Link>
