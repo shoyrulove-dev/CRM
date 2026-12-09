@@ -221,6 +221,7 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   const b3 = writes.map(row => row.update.$setOnInsert).filter(row => row?.skuCareStep === 'B3');
   assert.equal(b3.length, 1);
   assert.equal(b3[0].skuCareItems.length, 2);
+  assert.equal(b3[0].owner, 'Sales');
   existing.push(b3[0]);
   writes.length = 0;
   await reconcileSkuCare([order, { ...order, id: 'second', orderDate: '2026-12-06', deliveredOn: '2026-12-06' }], customers, now);
@@ -253,12 +254,12 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   customers.set('x', { name: 'X', owner: unassigned });
   customers.set('y', { name: 'Y', owner: unassigned });
   await reconcileSkuCare([{ ...order, id: 'x-order', customerId: 'x' }, { ...order, id: 'y-order', customerId: 'y' }], customers, now);
-  assert.deepEqual(assignments, [{ id: 'x', owner: 'An' }, { id: 'y', owner: 'Linh' }]);
-  assert.equal(writes.find(row => row.update.$setOnInsert?.customerId === 'y').update.$setOnInsert.owner, 'Linh');
+  assert.deepEqual(assignments, []);
+  assert.equal(writes.find(row => row.update.$setOnInsert?.customerId === 'y').update.$setOnInsert.owner, unassigned);
   customers.set('shopee', { name: 'Shopee', owner: unassigned });
   writes.length = 0;
   await reconcileSkuCare([{ ...order, id: 'shopee-order', customerId: 'shopee', channel: 'shopee' }], customers, now);
-  assert.equal(assignments.length, 2);
+  assert.equal(assignments.length, 0);
   assert.equal(writes.find(row => row.update.$setOnInsert?.customerId === 'shopee').update.$setOnInsert.owner, unassigned);
 
   const bundle = { ...order, id: 'bundle-order', products: [{ sku: 'KIT', name: 'Test bundle', quantity: 1 }] };

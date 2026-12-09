@@ -1,6 +1,5 @@
 import type { AnyBulkWriteOperation, Document } from "mongodb";
 import { createHash } from "node:crypto";
-import { writeAudit } from "./audit";
 import { collections } from "./data-store";
 import { stockReportsCollection, summarizeSkuPurchases, treatmentException, treatmentStockReports, type StockReport } from "./customer-sku-preview";
 import { openHealthHolds } from "./health-care-hold";
@@ -19,18 +18,11 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
   const tasks = db.collection(collections.careTasks);
   const today = reportDay(now.toISOString());
   const catchUpFrom = reportDay(new Date(now.getTime() - 7 * 86400000).toISOString());
-  const [configs, settings, existing, staff, groups] = await Promise.all([
+  const [configs, settings, existing] = await Promise.all([
     db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
     db.collection(collections.settings).findOne({ id: skuCareSettingsId }),
     tasks.find({ source }, { projection: { id: 1, status: 1, customerId: 1, dueAt: 1, scheduleCustomized: 1, skuCareItems: 1, pauseReason: 1, groupedInto: 1 } }).toArray(),
-    db.collection(collections.users).find({ role: { $in: ["care", "sales"] }, active: true, archivedAt: { $exists: false }, mustChangePassword: { $ne: true } },
-      { projection: { name: 1, groupId: 1 } }).sort({ name: 1, _id: 1 }).toArray(),
-    db.collection(collections.permissionGroups).find({ permissions: { $all: ["care", "customers"] } }, { projection: { id: 1 } }).toArray(),
   ]);
-  const allowedGroups = new Set(groups.map(group => group.id));
-  const eligible = [...new Set<string>(staff.filter(user => !user.groupId || allowedGroups.has(user.groupId)).map(user => user.name).filter(Boolean))];
-  const unassigned = (owner?: string) => !owner?.trim() || owner === "Chưa phân công";
-  let nextOwner = eligible.length ? await db.collection(collections.auditLogs).countDocuments({ action: "assign", "after.reason": "sku-care-round-robin" }) : 0;
   const configured = new Map(configs.map(row => [row._id, row]));
   const existingById = new Map(existing.map(task => [task.id, task]));
   const ordersByCustomer = new Map<string, SalesOrder[]>();
@@ -54,7 +46,6 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     const customer = customers.get(customerId);
     if (!customer || customer.doNotContact || customer.carePausedReason || customer.inactivityArchivedAt) continue;
     const pending: Array<{ sku: string; name: string; endsOn: string; orderId: string; remindOn: string; channel: string; purpose: string; title?: string }> = [];
-    const taskUpdates: Array<{ owner: string }> = [];
     const future: Array<{ step: string; items: typeof pending; day: string }> = [];
     const purchasesById = new Map(purchases.map(order => [order.id, order]));
     const newReminders = new Map<string, typeof pending[number]>();
@@ -122,19 +113,6 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
     for (const row of future) {
       if (plan(row.step, row.items, true)) break;
     }
-    if (taskUpdates.length && unassigned(customer.owner) && eligible.length) {
-      const customerCollection = db.collection(collections.customers);
-      const owner = eligible[nextOwner % eligible.length];
-      const result = await customerCollection.updateOne({ id: customerId, owner: customer.owner ?? null,
-        doNotContact: { $ne: true }, carePausedReason: { $in: [null, ""] } }, { $set: { owner, ownerSource: "auto-care", updatedAt: now.toISOString() } });
-      if (result.modifiedCount) {
-        nextOwner++;
-        await writeAudit(null, "assign", "customer", customerId, { owner: customer.owner }, { owner, reason: "sku-care-round-robin" });
-      }
-      const currentOwner = result.modifiedCount ? owner : (await customerCollection.findOne({ id: customerId }, { projection: { owner: 1 } }))?.owner;
-      for (const task of taskUpdates) task.owner = currentOwner || "Chưa phân công";
-    }
-
     function plan(step: string, items: typeof pending, createUpcoming = false) {
       const lead = [...items].sort((a, b) => a.remindOn.localeCompare(b.remindOn))[0];
       if (customer!.careCallSuppressed && lead.channel === "Gọi điện") return;
@@ -162,11 +140,9 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
         orderId: lead.orderId, skuCareItems: items.map(({ sku, endsOn, orderId }) => ({ sku, endsOn, orderId })) };
       if (!previous) {
         const insert = { id, ...values, status: "due", createdAt: now.toISOString() };
-        if (!shopee) taskUpdates.push(insert);
         updates.push({ updateOne: { filter: { id }, update: { $setOnInsert: insert }, upsert: true } });
       } else {
         const update = { ...values, status: previous.groupedInto ? "paused" : "due" };
-        if (!shopee) taskUpdates.push(update);
         updates.push({ updateOne: { filter: { id, scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", pauseReason: obsoleteReason }, { status: "paused", groupedInto: { $type: "string" } }] },
           update: { $set: update, $unset: { pauseReason: "", skuCareClosedByPurchase: "" } } } });
       }
