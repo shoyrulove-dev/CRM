@@ -78,10 +78,12 @@ export function CreateActivityButton({
     event.preventDefault();
     if (loading || (!saved && (orderData.loading || orderData.error || taskLookup))) return;
     const form = new FormData(event.currentTarget);
-    const reasons = form.getAll("noPurchaseReason").join("; ");
+    const adverse = feedback === "adverse";
+    const reasons = [...new Set([
+      ...form.getAll("noPurchaseReason"), ...(adverse && result === "Chưa mua" ? ["Phản ứng không mong muốn"] : []),
+    ])].join("; ");
     const outcomeError = saved ? "" : validateCareOutcome(form.get("result"), reasons, form.get("note"));
     if (outcomeError) { setError(outcomeError); return; }
-    const adverse = feedback === "adverse";
     const order = availableOrders.find(item => item.id === form.get("orderId"));
     if (!saved && (adverse || interactionTab === "complaint" || result === "Yêu cầu đổi trả") && !healthTicket.current) {
       const note = String(form.get("note") || "").trim();
