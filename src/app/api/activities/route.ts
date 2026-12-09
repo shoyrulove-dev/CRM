@@ -151,7 +151,7 @@ export async function POST(request: NextRequest) {
     contactStatus: body.contactStatus,
     result: body.result,
     awaitingPurchaseOrder: body.result === "Mua lại" && !body.orderId,
-    ...(followUpAt ? { followUpAt, followUpChannel, followUpTaskId: followUpTask?.id, followUpScheduleLimit: scheduleLimit, followUpOrderId: limitOrderId } : {}),
+    ...(followUpAt ? { followUpAt, followUpChannel, followUpTaskId: followUpTask?.id, followUpScheduleLimit: scheduleLimit, followUpOrderId: limitOrderId, followUpOwner: followUpTask?.owner || customer.owner } : {}),
     ...(body.healthTicketId ? { linkedTicketId: body.healthTicketId } : {}),
     ...(body.pinNote === "on" && String(body.note || "").trim() ? { pinnedAt: new Date().toISOString() } : {}),
     noPurchaseReason: body.noPurchaseReason || "",
@@ -188,7 +188,7 @@ export async function POST(request: NextRequest) {
     const id = `FOLLOW-${saved.id}`;
 
     await tasks.updateOne({ id }, { $setOnInsert: {
-      id, customerId: customer.id, customer: customer.name, phone: customer.phone, owner: saved.employee || customer.owner,
+      id, customerId: customer.id, customer: customer.name, phone: customer.phone, owner: saved.followUpOwner || customer.owner,
       source: "manual", status: "due", channel: saved.followUpChannel, purpose: saved.purpose,
       dueAt: saved.followUpAt, createdAt: saved.createdAt, orderId: saved.followUpOrderId || "",
       ...(saved.followUpScheduleLimit ? { scheduleLimit: saved.followUpScheduleLimit } : {}),
