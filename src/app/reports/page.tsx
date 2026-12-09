@@ -282,11 +282,19 @@ export default async function ReportsPage({
       return {
         channel,
         total: items.length,
+        contacted,
+        closed,
         contactRate: items.length ? contacted / items.length : 0,
         closeRate: items.length ? closed / items.length : 0,
       };
     },
   );
+  const channelTotals = channels.reduce((sum, item) => ({
+    visits: sum.visits + item.total, contacted: sum.contacted + item.contacted, closed: sum.closed + item.closed,
+  }), { visits: 0, contacted: 0, closed: 0 });
+  const matureCohorts = cohorts.filter(([, row]) => row.mature);
+  const matureBuyers = matureCohorts.reduce((sum, [, row]) => sum + row.buyers, 0);
+  const matureRepeats = matureCohorts.reduce((sum, [, row]) => sum + row.repeated, 0);
   const metric = (
     label: string,
     current: number,
@@ -363,6 +371,9 @@ export default async function ReportsPage({
           <tbody>{[...occasionStats.values()].map(row => <tr key={JSON.stringify([row.owner, row.occasion])}>
             <td>{row.owner}</td><td>{row.occasion}</td><td>{row.done}</td><td>{row.missed}</td>
           </tr>)}</tbody>
+          <tfoot className="report-total"><tr><th scope="row" colSpan={2}>Tổng cộng</th>
+            <td>{[...occasionStats.values()].reduce((sum, row) => sum + row.done, 0)}</td>
+            <td>{[...occasionStats.values()].reduce((sum, row) => sum + row.missed, 0)}</td></tr></tfoot>
         </table></div>
         {!occasionStats.size && <p>Chưa có lịch hoàn thành hoặc bỏ lỡ trong kỳ.</p>}
       </details>}
@@ -409,6 +420,9 @@ export default async function ReportsPage({
             <td>{row.mature ? `${(100 * row.repeated / row.buyers).toFixed(1)}%` : "Chưa đủ 90 ngày"}</td></tr>)}
             {!cohorts.length && <tr><td colSpan={4}>Chưa có dữ liệu phù hợp.</td></tr>}
           </tbody>
+          <tfoot className="report-total"><tr><th scope="row">Tổng cộng</th>
+            <td>{cohorts.reduce((sum, [, row]) => sum + row.buyers, 0)}</td><td>{matureRepeats}</td>
+            <td>{matureBuyers ? `${(100 * matureRepeats / matureBuyers).toFixed(1)}%` : "—"}</td></tr></tfoot>
         </table></div>
       </details>
       <section className="report-kpis">
@@ -509,6 +523,18 @@ export default async function ReportsPage({
                 </tr>
               ))}
             </tbody>
+            <tfoot className="report-total"><tr>
+              <th scope="row">Tổng cộng</th>
+              <td>{rows.reduce((sum, row) => sum + row.coverage.due, 0)}</td>
+              <td>{activities.length}</td><td>{new Set(activities.map(item => item.customerId).filter(Boolean)).size}</td>
+              <td colSpan={2}>—</td><td>{rows.reduce((sum, row) => sum + row.outsideSchedule, 0)}</td>
+              <td>—</td><td>{rows.reduce((sum, row) => sum + row.contacted, 0)}</td><td>—</td>
+              <td>{rows.reduce((sum, row) => sum + row.buy, 0)}</td>
+              <td>{rows.reduce((sum, row) => sum + row.appointments, 0)}</td><td>—</td>
+              <td>{rows.reduce((sum, row) => sum + row.reminders, 0)}</td>
+              <td>{rows.reduce((sum, row) => sum + row.timely, 0)}</td>
+              <td>{rows.reduce((sum, row) => sum + row.adverse, 0)}</td><td>—</td>
+            </tr></tfoot>
           </table>
         </div>
       </section>
@@ -659,6 +685,11 @@ export default async function ReportsPage({
                 </tr>
               ))}
             </tbody>
+            <tfoot className="report-total"><tr><th scope="row">Tổng cộng</th>
+              <td>{channelTotals.visits}</td>
+              <td>{channelTotals.visits ? `${(100 * channelTotals.contacted / channelTotals.visits).toFixed(1)}%` : "—"}</td>
+              <td>{channelTotals.visits ? `${(100 * channelTotals.closed / channelTotals.visits).toFixed(1)}%` : "—"}</td>
+            </tr></tfoot>
           </table>
         </section>
       </div>
@@ -695,7 +726,7 @@ export default async function ReportsPage({
           <tbody>{[...healthGroups.entries()].sort(([, a], [, b]) => b.month.localeCompare(a.month) || a.sku.localeCompare(b.sku))
             .map(([key, row]) => <tr key={key}><td>{row.month}</td><td>{row.sku}</td><td>{row.lot}</td><td>{row.count}</td></tr>)}
             {!healthCases.length && <tr><td colSpan={4}>Chưa có phiếu liên quan sức khỏe trong kỳ.</td></tr>}
-          </tbody></table></div>
+          </tbody><tfoot className="report-total"><tr><th scope="row" colSpan={3}>Tổng cộng</th><td>{healthCases.length}</td></tr></tfoot></table></div>
       </details>}
       <section className="panel list-panel">
         <div className="panel-head"><h2>Đơn mua và doanh số theo kênh</h2>
@@ -706,7 +737,7 @@ export default async function ReportsPage({
           <tbody>{[...salesByChannel].sort(([a], [b]) => a.localeCompare(b, "vi")).map(([channel, row]) =>
             <tr key={channel}><td><Link href={`/reports?${new URLSearchParams({ ...orderParams, channel })}#orders-in-period`}>{salesChannelLabel(channelMap, channel)}</Link></td>
               <td>{row.count}</td><td>{money.format(row.revenue)}</td></tr>)}
-            <tr><th scope="row">Tổng</th><td>{purchasedOrders.length}</td><td>{money.format([...salesByChannel.values()].reduce((sum, row) => sum + row.revenue, 0))}</td></tr>
+            <tr className="report-total"><th scope="row">Tổng cộng</th><td>{purchasedOrders.length}</td><td>{money.format([...salesByChannel.values()].reduce((sum, row) => sum + row.revenue, 0))}</td></tr>
           </tbody></table></div>
       </section>
       {canSeeAll(user) && !user?.mustChangePassword && <MarketplaceOrderImport />}

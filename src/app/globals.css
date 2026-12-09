@@ -2318,3 +2318,9 @@ td:has(> svg) {
     display: none;
   }
 }
+
+.report-total th, .report-total td {
+  font-weight: 700;
+  border-top: 1px solid var(--line);
+  background: var(--surface-soft, #faf7ef);
+}

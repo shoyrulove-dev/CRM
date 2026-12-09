@@ -195,3 +195,11 @@ test('dashboard attention excludes new buyers and separates archive from the 180
   const future = await attention.getDashboardAttention({}, { from: '2026-12-09', to: '2026-12-31' });
   assert.equal(future.due.length, 0);
 });
+
+test('report totals sum daily counts and avoid counting sales subtotals twice', () => {
+  const { customerReportTotal } = load('customer-report-totals.ts');
+  assert.deepEqual(plain(customerReportTotal('care-days', [['2026-12-08', 3, 4, 2], ['2026-12-09', 2, 2, 1]], 4).slice(1)), [5, 6, 3]);
+  const all = ['2026-12', 'T\u1ed5ng to\u00e0n \u0111\u1ed9i', 2, 150];
+  const employee = ['2026-12', 'Ly', 1, 50];
+  assert.deepEqual(plain(customerReportTotal('sales-review', [all, employee], 4).slice(1)), ['', 2, 150]);
+});

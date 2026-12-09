@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportPeriod } from "@/lib/report-filters";
 import { reportDay } from "@/lib/report-filters";
+import { customerReportTotal } from "@/lib/customer-report-totals";
 import { customerReportViews, isCustomerReportView } from "@/lib/customer-report-metrics";
 import { attributionSettingsId, getCustomerReport, getDailyCareDetails, reviewPeriods, rfmFields, rfmSettingsId, validatedRfmThresholds } from "@/lib/customer-report-data";
 import { validDay } from "@/lib/month-range";
@@ -85,6 +86,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
     unit: params.unit && Object.hasOwn(reviewPeriods, params.unit) ? params.unit : "month",
   };
   const report = await getCustomerReport(view, filters, user);
+  const totals = customerReportTotal(view, report.rows, report.headers.length);
   const size = 25;
   const page = Math.min(Math.max(1, Math.ceil(report.rows.length / size)), Math.max(1, Math.floor(Number(params.page) || 1)));
   const pagination = { view, ...filters };
@@ -161,7 +163,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
         : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Một đơn đầu có nhiều SKU có thể thuộc nhiều nhóm."
         : view === "sales-attribution" ? `Mỗi đơn được gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Đơn cũ chỉ có ngày sẽ xét từ ngày trước đó. Doanh thu này theo nhân viên chăm sóc.`
         : sales ? "Tính theo đơn CRM và các đợt lịch sử mua đã duyệt. Tỷ lệ khách mua lần đầu tính trên khách có đơn trong kỳ. Một khách có thể mua lần đầu rồi mua lại trong cùng kỳ."
-        : view === "care-days" ? "Mỗi khách chỉ tính một lần mỗi ngày theo giờ Việt Nam. Lượt chăm sóc tính theo số nhật ký đã ghi."
+        : view === "care-days" ? "Mỗi khách chỉ tính một lần mỗi ngày theo giờ Việt Nam. Lượt chăm sóc tính theo số nhật ký đã ghi. Dòng tổng cộng cộng số từng ngày."
           : "Mỗi đơn mua có SKU được tính một lần cho khách và sản phẩm đó. Các dòng thiếu SKU, đơn hủy và đơn trả hàng được loại khỏi báo cáo."}
     </p>
     <section className="panel list-panel">
@@ -180,6 +182,11 @@ export default async function CustomerInsightsPage({ searchParams }: {
                 </form>}</td>}</tr>)}
             {!report.rows.length && <tr><td colSpan={report.headers.length + Number(canApplyRfm) + Number(view === "care-days")}>Chưa có dữ liệu theo bộ lọc.</td></tr>}
           </tbody>
+          <tfoot className="report-total"><tr>
+            <th scope="row">{totals[0]}</th>
+            {totals.slice(1).map((value, index) => <td key={index}>{typeof value === "number" ? value.toLocaleString("vi-VN") : "—"}</td>)}
+            {(canApplyRfm || view === "care-days") && <td />}
+          </tr></tfoot>
         </table>
       </div>
       <Pagination page={page} size={size} total={report.rows.length} pathname={pathname} params={pagination} />

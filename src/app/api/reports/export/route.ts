@@ -6,6 +6,7 @@ import { createExcelFile, excelResponse, type ExcelCell } from "@/lib/excel";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { validDay } from "@/lib/month-range";
 import { reportInRange, reportPeriod } from "@/lib/report-filters";
+import { customerReportTotal } from "@/lib/customer-report-totals";
 import { isCustomerReportView, customerReportViews } from "@/lib/customer-report-metrics";
 import { getCustomerReport, reviewPeriods } from "@/lib/customer-report-data";
 import { loadSalesChannels, salesChannelLabel } from "@/lib/sales-channel-map";
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
       product: (p.get("product") || "").trim().slice(0, 100),
       unit: Object.hasOwn(reviewPeriods, unit) ? unit : "month",
     }, user);
-    const file = await createExcelFile(customerReportViews[template].slice(0, 31), headers, rows);
+    const file = await createExcelFile(customerReportViews[template].slice(0, 31), headers, [...rows, customerReportTotal(template, rows, headers.length)]);
     return excelResponse(file, `${template}-${period.from}-${period.to}.xlsx`);
   }
   const sections: Array<"customers" | "tasks" | "activities" | "orders" | "tickets"> = template === "orders" ? ["customers", "orders"]
