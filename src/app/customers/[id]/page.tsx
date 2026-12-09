@@ -217,7 +217,7 @@ export default async function CustomerProfilePage({
   }, undefined);
   const priorProduct = orderOptions.find(order => order.status === "Mua hàng" && order.products?.some(line => Number(line.unitPrice) > 0))?.products.find(line => Number(line.unitPrice) > 0)?.name;
   const archiveTemplates = customer.inactivityArchivedAt && !customer.doNotContact && !customer.carePausedReason ? [
-    { title: "Hỏi thăm sức khỏe", text: `Chào ${customer.name}, Nichiei gửi lời hỏi thăm sức khỏe. Anh/chị dạo này thế nào ạ?` },
+    { title: "Hỏi thăm sức khỏe", text: `Chào ${customer.name}, Nichiei gửi lời hỏi thăm sức khỏe. Anh/chị dạo này thế nào${priorProduct ? `, và trải nghiệm với ${priorProduct} ra sao` : ""} ạ?` },
     { title: `Ưu đãi tái mua${priorProduct ? ` ${priorProduct}` : ""}`, text: `Chào ${customer.name}, anh/chị có muốn Nichiei gửi thông tin ưu đãi hiện có cho ${priorProduct || "sản phẩm đã mua"} không ạ?` },
     { title: "Gửi cẩm nang và duy trì tương tác", text: `Chào ${customer.name}, nếu anh/chị quan tâm, Nichiei sẵn sàng gửi cẩm nang sử dụng ${priorProduct || "sản phẩm đã mua"} ạ.` },
   ] : [];

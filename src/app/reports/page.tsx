@@ -26,6 +26,9 @@ import { loadPurchaseHistory } from "@/lib/purchase-history";
 import { classifyPurchases, type PurchaseClass } from "@/lib/customer-report-metrics";
 import { reportDay } from "@/lib/report-filters";
 import { loadSalesChannels, salesChannelKey, salesChannelLabel } from "@/lib/sales-channel-map";
+import { collections } from "@/lib/data-store";
+import { getDatabase, hasDatabase } from "@/lib/mongodb";
+import { dayBounds } from "@/lib/month-range";
 import { careOccasionName, careOccasions, isCareOccasion } from "@/lib/care-occasion";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +66,16 @@ export default async function ReportsPage({
     ),
   ).sort((a, b) => a.localeCompare(b, "vi"));
   const selectedEmployee = !user || ["admin", "super_admin"].includes(user.role) ? params.owner : user.name;
+  const refusalRows = canSeeAll(user) && hasDatabase() ? await (await getDatabase()).collection(collections.auditLogs)
+    .aggregate<{ _id: string; count: number }>([
+      { $match: { entity: "customer_contact_preference", createdAt: { $gte: dayBounds(from)!.$gte, $lte: dayBounds(to)!.$lte },
+        ...(selectedEmployee ? { userName: selectedEmployee } : {}) } },
+      { $sort: { createdAt: -1, _id: -1 } },
+      { $group: { _id: "$entityId", reason: { $first: { $ifNull: ["$after.reason", { $cond: ["$after.doNotContact", "all", "normal"] }] } } } },
+      { $match: { reason: { $in: ["zalo-only", "all"] } } },
+      { $group: { _id: "$reason", count: { $sum: 1 } } },
+    ]).toArray() : [];
+  const refusalCounts = new Map(refusalRows.map(row => [row._id, row.count]));
   const employeeMatches = (value: string) => !selectedEmployee || value === selectedEmployee;
   const occasionStats = new Map<string, { owner: string; occasion: string; done: number; missed: number }>();
   if (canSeeAll(user)) for (const task of data.tasks) {
@@ -357,6 +370,18 @@ export default async function ReportsPage({
         {reportQuickPeriods().map(period => <Link key={period.label} className="secondary-button"
           href={`/reports?${new URLSearchParams({ ...reportParams, from: period.from, to: period.to })}`}>{period.label}</Link>)}
       </form>
+      {canSeeAll(user) && <section className="panel list-panel">
+        <div className="panel-head"><div><h2>Lý do từ chối liên hệ</h2>
+          <p>Mỗi khách tính theo lần cập nhật gần nhất trong kỳ. Bộ lọc nhân viên áp dụng theo người ghi nhận.</p></div></div>
+        <div className="table-wrap"><table>
+          <thead><tr><th scope="col">Lý do</th><th scope="col">Số khách</th></tr></thead>
+          <tbody>
+            <tr><td>Ngại nghe gọi · Chỉ nhận tin nhắn Zalo</td><td>{refusalCounts.get("zalo-only") ?? 0}</td></tr>
+            <tr><td>Không làm phiền dưới mọi hình thức</td><td>{refusalCounts.get("all") ?? 0}</td></tr>
+          </tbody>
+          <tfoot className="report-total"><tr><th scope="row">Tổng cộng</th><td>{refusalRows.reduce((sum, row) => sum + row.count, 0)}</td></tr></tfoot>
+        </table></div>
+      </section>}
       {canSeeAll(user) && <details className="panel" open={Boolean(params.occasion)}>
         <summary>Kết quả chăm sóc dịp lễ</summary>
         <form className="report-filter" method="get">
