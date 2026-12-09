@@ -4,10 +4,10 @@ import { Plus, TicketPlus } from "lucide-react";
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./modal";
-import type { Customer, ProductOption, SalesOrder } from "@/lib/types";
-import { useCustomerOrders } from "./use-customer-orders";
+import type { Customer, ProductOption } from "@/lib/types";
+import { useCustomerOrders, type FormOrder } from "./use-customer-orders";
 type Employee = { id: string; name: string };
-export function CreateTicketButton({ customers, employees = [], customerId, orderCode, orders = [], products = [], compact = false, initialOpen = false, loadOrdersOnDemand = false, reactionDraft, requestDraft, requestId, initialPriority, onCreated, onCancel }: { customers: Pick<Customer, "id" | "name" | "phone" | "owner">[]; employees?: Employee[]; customerId?: string; orderCode?: string; orders?: SalesOrder[]; products?: ProductOption[]; compact?: boolean; initialOpen?: boolean; loadOrdersOnDemand?: boolean; reactionDraft?: string; requestDraft?: string; requestId?: string; initialPriority?: string; onCreated?: (id: string) => void; onCancel?: () => void }) {
+export function CreateTicketButton({ customers, employees = [], customerId, orderCode, orders = [], products = [], compact = false, initialOpen = false, loadOrdersOnDemand = false, reactionDraft, reactionSku, requestDraft, requestId, initialPriority, onCreated, onCancel }: { customers: Pick<Customer, "id" | "name" | "phone" | "owner">[]; employees?: Employee[]; customerId?: string; orderCode?: string; orders?: FormOrder[]; products?: ProductOption[]; compact?: boolean; initialOpen?: boolean; loadOrdersOnDemand?: boolean; reactionDraft?: string; reactionSku?: string; requestDraft?: string; requestId?: string; initialPriority?: string; onCreated?: (id: string) => void; onCancel?: () => void }) {
   const [open, setOpen] = useState(initialOpen), [error, setError] = useState(""), [loading, setLoading] = useState(false);
   const [customer, setCustomer] = useState(customerId || ""), [order, setOrder] = useState(orderCode || "");
   const healthSectionId = useId();
@@ -85,12 +85,12 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
         </label>
         <fieldset className="form-grid" id={healthSectionId} hidden={!healthEnabled} disabled={!healthEnabled}>
           {healthTicketFields.map(([field, label]) => <label key={field}>{label}
-            {field === "sku" && current?.products.some(item => item.sku) ? <select name="health.sku" required={Boolean(reactionDraft)} defaultValue="">
+            {field === "sku" && current?.products.some(item => item.sku) ? <select name="health.sku" required={Boolean(reactionDraft)} defaultValue={reactionSku || ""}>
               <option value="">Chọn sản phẩm</option>
               {[...new Map(current.products.filter(item => item.sku).map(item => [item.sku, item])).values()]
                 .map(item => <option value={item.sku} key={item.sku}>{item.name} · {item.sku}</option>)}
             </select> : <input name={`health.${field}`} type={field === "startedOn" ? "date" : "text"}
-              required={Boolean(reactionDraft)} defaultValue={field === "symptoms" ? reactionDraft : undefined}
+              required={Boolean(reactionDraft)} defaultValue={field === "symptoms" ? reactionDraft : field === "sku" ? reactionSku : undefined}
               maxLength={field === "sku" || field === "lot" ? 120 : 1000} />}
           </label>)}
           <label>Đã đi khám hoặc nhập viện<select name="health.visit"><option value="no">Không</option><option value="yes">Có</option></select></label>

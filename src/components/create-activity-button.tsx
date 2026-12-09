@@ -31,10 +31,11 @@ export function CreateActivityButton({
   const [open, setOpen] = useState(false),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false);
-  const [reactionDraft, setReactionDraft] = useState<{ note: string; orderCode?: string; health: boolean; priority?: string } | null>(null);
+  const [reactionDraft, setReactionDraft] = useState<{ note: string; orderCode?: string; health: boolean; priority?: string; sku?: string } | null>(null);
   const healthTicket = useRef("");
   const formRef = useRef<HTMLFormElement>(null);
   const [contact, setContact] = useState("Liên lạc được");
+  const [relatedOrderId, setRelatedOrderId] = useState(task?.orderId || "");
   const [usageStatus, setUsageStatus] = useState("");
   const [feedback, setFeedback] = useState("");
   const [interactionTab, setInteractionTab] = useState<"feedback" | "complaint">("feedback");
@@ -49,6 +50,9 @@ export function CreateActivityButton({
   const pendingCompletion = useRef("");
   const orderData = useCustomerOrders(orders, customerId, "care", Boolean(task && open));
   const availableOrders = orderData.orders as (FormOrder & { channel?: string })[];
+  const relatedOrder = availableOrders.find(item => item.id === relatedOrderId);
+  const reactionProducts = [...new Map((relatedOrder?.products || []).filter(item => item.sku?.trim())
+    .map(item => [item.sku, item])).values()];
   async function openForm() {
     requestId.current = crypto.randomUUID();
     pendingCompletion.current = "";
@@ -59,6 +63,7 @@ export function CreateActivityButton({
     setUsageStatus("");
     setInteractionTab("feedback");
     setTaskOptions([]);
+    setRelatedOrderId(task?.orderId || "");
     setSaved(false);
     setResult("Chưa mua");
     setOtherReason(false);
@@ -89,7 +94,12 @@ export function CreateActivityButton({
       const note = String(form.get("note") || "").trim();
       if (!note) { setError("Nhập ghi chú chi tiết về phản ứng phụ."); return; }
       if (!customer) { setError("Mở hồ sơ khách để tạo phiếu sức khỏe kèm nhật ký."); return; }
-      setReactionDraft({ note, orderCode: order?.code, health: adverse, priority: String(form.get("complaintPriority") || "") });
+      const sku = String(form.get("reactionSku") || "").trim();
+      if (adverse && (!sku || (reactionProducts.length > 0 && !reactionProducts.some(item => item.sku.trim() === sku)))) {
+        setError("Chọn sản phẩm khách phản ánh trước khi tạo phiếu.");
+        return;
+      }
+      setReactionDraft({ note, orderCode: order?.code, health: adverse, sku, priority: String(form.get("complaintPriority") || "") });
       return;
     }
     const completionId = saved ? pendingCompletion.current : form.get("stopUsing") === "on" ? "" : task
@@ -154,7 +164,7 @@ export function CreateActivityButton({
             {!saved && <div className="form-grid">
               <label className="full">
                 Đơn hàng liên quan
-                <select name="orderId" key={orderData.loading ? "loading" : "ready"} defaultValue={task?.orderId}>
+                <select name="orderId" key={orderData.loading ? "loading" : "ready"} value={relatedOrderId} onChange={event => setRelatedOrderId(event.target.value)}>
                   <option value="">Không gắn đơn hàng</option>
                   {availableOrders.map((order) => (
                     <option key={order.id} value={order.id}>
@@ -219,6 +229,12 @@ export function CreateActivityButton({
                   <option value="adverse">Dị ứng / Phản ứng phụ</option>
                 </select></label>
               </>}
+              {feedback === "adverse" && <label className="full">Sản phẩm khách phản ánh
+                {relatedOrder ? <select key={relatedOrder.id} name="reactionSku" required defaultValue={reactionProducts.length === 1 ? reactionProducts[0].sku : ""}>
+                  <option value="">{reactionProducts.length ? "Chọn sản phẩm trong đơn" : "Đơn này chưa có SKU"}</option>
+                  {reactionProducts.map(item => <option key={item.sku} value={item.sku}>{item.name} · {item.sku}</option>)}
+                </select> : <input name="reactionSku" required maxLength={120} placeholder="Chọn đơn phía trên hoặc nhập SKU nếu không gắn đơn" />}
+              </label>}
               {interactionTab === "complaint" && <label>Mức độ phản ánh<select name="complaintPriority"><option>Bình thường</option><option>Cao</option><option>Khẩn cấp</option></select></label>}
               <label>
                 Kết quả
@@ -324,8 +340,8 @@ export function CreateActivityButton({
       <MessageSquarePlus size={16} />Ghi nhận chăm sóc
     </button>}
     {reactionDraft && customer && <CreateTicketButton
-      customers={[customer]} customerId={customerId} orders={orders} orderCode={reactionDraft.orderCode}
-      loadOrdersOnDemand={!orders.length} initialOpen initialPriority={reactionDraft.priority} requestId={requestId.current} reactionDraft={reactionDraft.health ? reactionDraft.note : undefined} requestDraft={!reactionDraft.health ? reactionDraft.note : undefined}
+      customers={[customer]} customerId={customerId} orders={availableOrders} orderCode={reactionDraft.orderCode} reactionSku={reactionDraft.sku}
+      initialOpen initialPriority={reactionDraft.priority} requestId={requestId.current} reactionDraft={reactionDraft.health ? reactionDraft.note : undefined} requestDraft={!reactionDraft.health ? reactionDraft.note : undefined}
       onCancel={() => setReactionDraft(null)} onCreated={id => {
         healthTicket.current = id;
         setReactionDraft(null);
