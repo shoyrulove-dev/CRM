@@ -669,7 +669,7 @@ export async function getReportData(user?: SessionUser | null, options: {
     read<CareActivity>(collections.careActivities, sections.has("activities"), restricted ? {
       $or: [{ employee: user!.name }, { customerId: { $in: customerData.map(item => item.id) } }],
     } : {}, { _id: 0, id: 1, customerId: 1, occurredAt: 1, employee: 1, channel: 1, purpose: 1,
-      contactStatus: 1, result: 1, productEndDate: 1, repurchaseTimely: 1, satisfaction: 1, adverseReaction: 1, noPurchaseReason: 1, taskId: 1 }),
+      contactStatus: 1, result: 1, productEndDate: 1, repurchaseTimely: 1, satisfaction: 1, adverseReaction: 1, noPurchaseReason: 1, taskId: 1, orderId: 1 }),
     read<SalesOrder>(collections.orders, sections.has("orders"), restricted ? {
       $or: [{ owner: user!.name }, { salesperson: user!.name }, { "reportAdjustment.owner": user!.name }, { "reportAdjustment.shares.employee": user!.name }],
     } : {}, { _id: 0, customerId: 1, orderDate: 1, owner: 1, salesperson: 1, channel: 1, status: 1, total: 1, shippingFee: 1, deliveryState: 1, purchaseType: 1, reportAdjustment: 1,

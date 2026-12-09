@@ -72,6 +72,10 @@ export async function PATCH(
       { $set: { ...update, updatedAt: new Date().toISOString() } },
       { returnDocument: "after", projection: { _id: 0 } },
     );
+  if (result && result.result === "Mua lại" && typeof update.orderId === "string" && update.orderId)
+    await collection.updateMany({ customerId: existing.customerId, id: { $ne: id }, orderId: update.orderId, result: "Mua lại",
+      ...(canSeeAll(user) ? {} : { employee: user?.name }) },
+      { $set: { orderId: "", awaitingPurchaseOrder: false } });
   if (result && update.result === "Mua lại" && existing.taskId && !existing.adverseReaction)
     await db.collection(collections.careTasks).updateOne({ id: existing.taskId, customerId: existing.customerId,
       status: { $in: ["due", "overdue"] }, deletedAt: { $exists: false } },
