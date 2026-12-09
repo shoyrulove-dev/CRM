@@ -97,7 +97,7 @@ async function saveContactPreference(id: string, form: FormData) {
     { id, ...(canSeeAll(user) ? {} : { owner: user.name }) },
     { $set: { doNotContact, contactPreferenceAt: now },
       ...(choice === "normal" ? { $unset: { contactRefusalReason: "" } } : { $set: { doNotContact, contactPreferenceAt: now, contactRefusalReason: choice } }),
-    }, { returnDocument: "before", projection: { doNotContact: 1, contactRefusalReason: 1 } },
+    }, { returnDocument: "before", projection: { doNotContact: 1, contactRefusalReason: 1, inactivityArchivedAt: 1, carePausedReason: 1 } },
   );
   if (!previous) notFound();
   const tasks = db.collection(collections.careTasks);
@@ -107,7 +107,7 @@ async function saveContactPreference(id: string, form: FormData) {
   ] }, { $set: { status: "paused", pauseReason: "Khách từ chối liên hệ", contactPreferencePaused: true },
     $unset: { groupedInto: "", groupedPurposes: "" } });
   if (choice === "zalo-only") await tasks.updateMany(pending, { $set: { channel: "Zalo" } });
-  if (choice !== "all") await tasks.updateMany({ customerId: id, contactPreferencePaused: true, status: "paused",
+  if (choice !== "all" && !previous.inactivityArchivedAt && !previous.carePausedReason) await tasks.updateMany({ customerId: id, contactPreferencePaused: true, status: "paused",
     deletedAt: { $exists: false }, dueAt: { $gte: now } }, {
     $set: { status: "due", ...(choice === "zalo-only" ? { channel: "Zalo" } : {}) },
     $unset: { contactPreferencePaused: "", pauseReason: "" },

@@ -9,11 +9,12 @@ import { createEntityId } from "@/lib/entity-id";
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { validateCareOutcome } from "@/lib/care-outcome";
+import { orderCareLimit } from "@/lib/customer-sku-preview";
 import { rollingCareQueue } from "@/lib/care-queue";
 import { dayBounds } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
 import { healthHoldMessage, isHealthHeld, openHealthHolds } from "@/lib/health-care-hold";
-import type { CareTask } from "@/lib/types";
+import type { CareTask, SalesOrder } from "@/lib/types";
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
@@ -88,6 +89,16 @@ export async function POST(request: NextRequest) {
   }))) return NextResponse.json({ error: "Cần ghi chú chi tiết và tạo phiếu sức khỏe cho khách trước khi hoàn tất." }, { status: 400 });
   if (body.orderId && !await db.collection(collections.orders).findOne({ id: body.orderId, customerId: customer.id, ...(body.result === "Mua lại" ? { status: "Mua hàng", deliveryState: { $ne: "returned" } } : {}) }))
     return NextResponse.json({ error: "Đơn hàng không thuộc khách hàng này." }, { status: 400 });
+  const followUpTask = followUpAt ? await db.collection<CareTask>(collections.careTasks).findOne({
+    ...(body.taskId ? { id: body.taskId } : {}), customerId: customer.id, status: { $in: ["due", "overdue"] },
+    deletedAt: { $exists: false }, ...(canSeeAll(user) ? {} : { owner: user!.name }),
+  }, { sort: { followUpPriority: -1, dueAt: 1 } }) : null;
+  const limitOrderId = followUpTask?.orderId || body.orderId;
+  const limitOrder = followUpAt && !followUpTask?.scheduleLimit && limitOrderId
+    ? await db.collection<SalesOrder>(collections.orders).findOne({ id: limitOrderId, customerId: customer.id }) : null;
+  const scheduleLimit = followUpTask?.scheduleLimit || (limitOrder ? await orderCareLimit(limitOrder, followUpTask?.productSku) : "");
+  if (followUpAt && scheduleLimit && reportDay(followUpAt) > scheduleLimit)
+    return NextResponse.json({ error: "Ngày hẹn vượt quá 180 ngày sau khi hết liệu trình." }, { status: 400 });
   const activityCollection = db.collection(collections.careActivities);
   const hasRequestId = typeof body.requestId === "string" && /^[a-f0-9-]{36}$/i.test(body.requestId);
   const activityKey = hasRequestId ? new ObjectId(createHash("sha256").update(JSON.stringify(
@@ -140,7 +151,7 @@ export async function POST(request: NextRequest) {
     contactStatus: body.contactStatus,
     result: body.result,
     awaitingPurchaseOrder: body.result === "Mua lại" && !body.orderId,
-    ...(followUpAt ? { followUpAt, followUpChannel } : {}),
+    ...(followUpAt ? { followUpAt, followUpChannel, followUpTaskId: followUpTask?.id, followUpScheduleLimit: scheduleLimit, followUpOrderId: limitOrderId } : {}),
     ...(body.healthTicketId ? { linkedTicketId: body.healthTicketId } : {}),
     ...(body.pinNote === "on" && String(body.note || "").trim() ? { pinnedAt: new Date().toISOString() } : {}),
     noPurchaseReason: body.noPurchaseReason || "",
@@ -175,17 +186,13 @@ export async function POST(request: NextRequest) {
   if (saved.followUpAt) {
     const tasks = db.collection(collections.careTasks);
     const id = `FOLLOW-${saved.id}`;
-    const followUp = await tasks.findOne({ id });
-    const current = followUp ? null : await tasks.findOne({
-      ...(body.taskId ? { id: body.taskId } : {}),
-      customerId: customer.id, deletedAt: { $exists: false }, status: { $in: ["due", "overdue"] },
-      ...(canSeeAll(user) ? {} : { owner: user!.name }),
-    }, { sort: { followUpPriority: -1, dueAt: 1 } });
+
     await tasks.updateOne({ id }, { $setOnInsert: {
-      id, customerId: customer.id, customer: customer.name, phone: customer.phone, owner: current?.owner || customer.owner,
+      id, customerId: customer.id, customer: customer.name, phone: customer.phone, owner: saved.employee || customer.owner,
       source: "manual", status: "due", channel: saved.followUpChannel, purpose: saved.purpose,
-      dueAt: saved.followUpAt, createdAt: saved.createdAt, orderId: current?.orderId || body.orderId || "",
-      followUpPriority: 1, ...(current ? { replacesTaskId: current.id } : {}),
+      dueAt: saved.followUpAt, createdAt: saved.createdAt, orderId: saved.followUpOrderId || "",
+      ...(saved.followUpScheduleLimit ? { scheduleLimit: saved.followUpScheduleLimit } : {}),
+      followUpPriority: 1, ...(saved.followUpTaskId ? { replacesTaskId: saved.followUpTaskId } : {}),
     } }, { upsert: true });
     const replaced = (await tasks.findOne({ id }, { projection: { replacesTaskId: 1 } }))?.replacesTaskId;
     if (replaced) await tasks.updateOne({ id: replaced, customerId: customer.id, status: { $in: ["due", "overdue"] } },
