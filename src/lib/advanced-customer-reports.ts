@@ -149,7 +149,10 @@ export function attributeOrders(orders: SalesOrder[], activities: CareActivity[]
     if (order.status !== "Mua hàng") return [];
     const day = reportDay(order.orderDate);
     const timestamp = order.haravanCreatedAt && reportDay(order.haravanCreatedAt) === day ? Date.parse(order.haravanCreatedAt) : NaN;
-    const activity = byCustomer.get(order.customerId)?.find(item => {
+    const candidates = byCustomer.get(order.customerId) || [];
+    const explicitlyLinked = candidates.find(item => order.id && item.orderId === order.id && item.result === "Mua lại" &&
+      (Number.isFinite(timestamp) ? Date.parse(item.occurredAt) <= timestamp : reportDay(item.occurredAt) <= day));
+    const activity = explicitlyLinked || candidates.find(item => {
       const gap = (Date.parse(day) - Date.parse(reportDay(item.occurredAt))) / dayMs;
       return Number.isFinite(timestamp) ? timestamp > Date.parse(item.occurredAt) && timestamp - Date.parse(item.occurredAt) <= windowDays * dayMs : gap > 0 && gap <= windowDays;
     });

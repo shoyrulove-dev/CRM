@@ -310,6 +310,8 @@ test('advanced reports calculate SKU intervals, mature LTV and select the latest
   const result = attributeOrders([repeat], [contact('same-day', '2025-03-02'), contact('eligible', '2025-03-01'),
     contact('failed', '2025-03-01T05:00:00Z', 'Không nghe máy'), contact('older', '2025-02-26')]);
   assert.equal(result[0].activity.id, 'eligible');
+  const linked = { ...contact('manual', '2025-02-20'), result: 'Mua lại', orderId: 'ord-2' };
+  assert.equal(attributeOrders([{ ...repeat, id: 'ord-2' }], [contact('eligible', '2025-03-01'), linked])[0].activity.id, 'manual');
 });
 test('SKU reminder grouping uses the first depletion date and the earliest reminder', () => {
   const { groupSkuReminderPreview } = load('sku-usage-cycle', { './month-range': load('month-range') });
