@@ -1,6 +1,8 @@
 import "server-only";
 import { effectiveReportOrders, orderRevenueShares } from "./order-report-adjustment";
 import { loadPurchaseHistory } from "./purchase-history";
+import { dayBounds } from "./month-range";
+import type { CareActivity } from "./types";
 import { collections, getReportData } from "./data-store";
 import { canSeeAll, hasPermission, type SessionUser } from "./session";
 import { reportDay, reportInRange } from "./report-filters";
@@ -36,6 +38,22 @@ export type CustomerReportFilters = {
   includeUnattributed?: boolean;
   careChannel?: string;
 };
+
+export async function getDailyCareDetails(day: string, employee: string, user: SessionUser) {
+  const bounds = dayBounds(day);
+  if (!bounds || user.mustChangePassword || !hasPermission(user, "reports")) return [];
+  const owner = canSeeAll(user) ? employee : user.name;
+  if (!hasDatabase()) {
+    const { activities } = await getReportData(user, { sections: ["activities"] });
+    return activities.filter(item => reportDay(item.occurredAt) === day && (!owner || item.employee === owner))
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id));
+  }
+  return (await getDatabase()).collection<CareActivity>(collections.careActivities).find({
+    ...(owner ? { employee: owner } : {}),
+    $or: [{ occurredAt: day }, { occurredAt: { ...bounds, $regex: /T/ } }],
+  }, { projection: { _id: 0, id: 1, customerId: 1, occurredAt: 1, employee: 1, channel: 1, purpose: 1, contactStatus: 1, result: 1, note: 1 } })
+    .sort({ occurredAt: -1, id: 1 }).toArray();
+}
 
 export async function getCustomerReport(view: CustomerReportView, filters: CustomerReportFilters, user: SessionUser | null) {
   const { from, to, customer, product, unit, channel } = filters;

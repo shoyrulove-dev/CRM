@@ -5,12 +5,13 @@ import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportPeriod } from "@/lib/report-filters";
 import { reportDay } from "@/lib/report-filters";
 import { customerReportViews, isCustomerReportView } from "@/lib/customer-report-metrics";
-import { attributionSettingsId, getCustomerReport, reviewPeriods, rfmFields, rfmSettingsId, validatedRfmThresholds } from "@/lib/customer-report-data";
-import { collections } from "@/lib/data-store";
+import { attributionSettingsId, getCustomerReport, getDailyCareDetails, reviewPeriods, rfmFields, rfmSettingsId, validatedRfmThresholds } from "@/lib/customer-report-data";
+import { validDay } from "@/lib/month-range";
+import { collections, listCustomerContacts } from "@/lib/data-store";
 import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { writeAudit } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
-import { Pagination } from "@/components/pagination";
+import { Pagination, pageNumber } from "@/components/pagination";
 
 export const dynamic = "force-dynamic";
 const pathname = "/reports/customer-insights";
@@ -62,7 +63,7 @@ async function saveAttributionDays(form: FormData) {
 }
 
 export default async function CustomerInsightsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string }>;
+  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, "reports")) redirect("/");
@@ -87,6 +88,14 @@ export default async function CustomerInsightsPage({ searchParams }: {
   const size = 25;
   const page = Math.min(Math.max(1, Math.ceil(report.rows.length / size)), Math.max(1, Math.floor(Number(params.page) || 1)));
   const pagination = { view, ...filters };
+  const selectedDay = validDay(params.detailDay);
+  const detailDay = view === "care-days" && selectedDay && selectedDay >= from && selectedDay <= to ? selectedDay : "";
+  const detailRows = detailDay ? await getDailyCareDetails(detailDay, filters.owner, user) : [];
+  const detailPage = Math.min(pageNumber(params.detailPage), Math.max(1, Math.ceil(detailRows.length / size)));
+  const visibleDetails = detailRows.slice((detailPage - 1) * size, detailPage * size);
+  const contacts = visibleDetails.length ? await listCustomerContacts(visibleDetails.map(row => row.customerId), user) : [];
+  const names = new Map(contacts.map(contact => [contact.id, contact.name]));
+  const reportQuery = { ...pagination, page: String(page) };
   const exportQuery = new URLSearchParams({ ...filters, template: view });
   const viewFilter = { from, to, channel: filters.channel, owner: filters.owner };
   const canApplyRfm = view === "sales-rfm" && manager && !user.mustChangePassword && hasPermission(user, "customers") &&
@@ -160,18 +169,39 @@ export default async function CustomerInsightsPage({ searchParams }: {
       {canApplyRfm && <p className="report-formula">Lưu nhóm RFM theo dữ liệu hiện tại. Phân nhóm nhập tay vẫn được giữ trên hồ sơ.</p>}
       <div className="table-wrap">
         <table>
-          <thead><tr>{report.headers.map(header => <th scope="col" key={header}>{header}</th>)}{canApplyRfm && <th scope="col">Thao tác</th>}</tr></thead>
+          <thead><tr>{report.headers.map(header => <th scope="col" key={header}>{header}</th>)}{view === "care-days" && <th scope="col">Chi tiết</th>}{canApplyRfm && <th scope="col">Thao tác</th>}</tr></thead>
           <tbody>
             {report.rows.slice((page - 1) * size, page * size).map((row, index) =>
               <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}
+                {view === "care-days" && <td><Link className="secondary-button"
+                  href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailDay: String(row[0]) })}#daily-care-detail`}>Xem chi tiết</Link></td>}
                 {canApplyRfm && <td>{row.at(-1) !== "Chờ đánh giá theo chu kỳ SKU" && <form action={applyRfmGroup.bind(null, String(row[0]))}>
                   <button className="secondary-button">Lưu nhóm RFM</button>
                 </form>}</td>}</tr>)}
-            {!report.rows.length && <tr><td colSpan={report.headers.length + Number(canApplyRfm)}>Chưa có dữ liệu theo bộ lọc.</td></tr>}
+            {!report.rows.length && <tr><td colSpan={report.headers.length + Number(canApplyRfm) + Number(view === "care-days")}>Chưa có dữ liệu theo bộ lọc.</td></tr>}
           </tbody>
         </table>
       </div>
       <Pagination page={page} size={size} total={report.rows.length} pathname={pathname} params={pagination} />
     </section>
+    {detailDay && <section id="daily-care-detail" className="panel list-panel">
+      <div className="panel-head">
+        <div><h2>Chi tiết chăm sóc ngày {detailDay.split("-").reverse().join("/")}</h2>
+          <p>{detailRows.length.toLocaleString("vi-VN")} lượt chăm sóc{filters.owner ? ` · ${filters.owner}` : ""}</p></div>
+        <Link className="secondary-button" href={`${pathname}?${new URLSearchParams(reportQuery)}`}>Đóng chi tiết</Link>
+      </div>
+      <div className="table-wrap"><table>
+        <thead><tr>{["Giờ", "Khách hàng", "Nhân viên", "Kênh", "Mục đích", "Liên hệ", "Kết quả", "Ghi chú"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{visibleDetails.map(item => <tr key={item.id}>
+          <td>{item.occurredAt === detailDay ? "—" : new Date(item.occurredAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" })}</td>
+          <td>{names.get(item.customerId) && hasPermission(user, "customers")
+            ? <Link href={`/customers/${encodeURIComponent(item.customerId)}?tab=care`}>{names.get(item.customerId)}</Link>
+            : names.get(item.customerId) || item.customerId}</td>
+          <td>{item.employee}</td><td>{item.channel}</td><td>{item.purpose}</td><td>{item.contactStatus}</td><td>{item.result}</td><td>{item.note || "—"}</td>
+        </tr>)}{!visibleDetails.length && <tr><td colSpan={8}>Chưa có nhật ký phù hợp.</td></tr>}</tbody>
+      </table></div>
+      <Pagination page={detailPage} size={size} total={detailRows.length} pathname={pathname}
+        params={{ ...reportQuery, detailDay }} pageKey="detailPage" anchor="#daily-care-detail" />
+    </section>}
   </>;
 }

@@ -400,9 +400,9 @@ export async function getCustomersPage(
 
 export async function listCustomerContacts(ids: string[], user: SessionUser | null) {
   if (!ids.length) return [];
-  if (!hasDatabase()) return customers.filter((c) => ids.includes(c.id) && (!user || ["admin", "super_admin"].includes(user.role) || c.owner === user.name)).map(({ id, phone }) => ({ id, phone }));
+  if (!hasDatabase()) return customers.filter((c) => ids.includes(c.id) && (!user || ["admin", "super_admin"].includes(user.role) || c.owner === user.name)).map(({ id, name, phone }) => ({ id, name, phone }));
   const db = await getDatabase();
-  return await db.collection(collections.customers).find({ id: { $in: ids }, ...(user && !["admin", "super_admin"].includes(user.role) ? { owner: user.name } : {}) }, { projection: { _id: 0, id: 1, phone: 1 } }).toArray() as unknown as { id: string; phone: string }[];
+  return await db.collection(collections.customers).find({ id: { $in: ids }, ...(user && !["admin", "super_admin"].includes(user.role) ? { owner: user.name } : {}) }, { projection: { _id: 0, id: 1, name: 1, phone: 1 } }).toArray() as unknown as { id: string; name: string; phone: string }[];
 }
 
 export async function getCustomerProfile(
