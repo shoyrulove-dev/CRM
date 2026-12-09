@@ -1045,3 +1045,6 @@
 .ticket-priority-options span { display: grid; place-items: center; min-height: 40px; padding: 4px; text-align: center; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
 .ticket-priority-options input:checked + span { background: #fff0c6; color: #533a03; border-color: #a97c17; }
 .ticket-priority-options input:focus-visible + span { outline: 2px solid #8a6411; outline-offset: 2px; }
+.care-actions .care-complete-button { background: #15734d; color: #fff; border-color: #15734d; }
+.care-actions .care-complete-button:hover:not(:disabled) { background: #105c3d; color: #fff; border-color: #105c3d; }
+.entity-form fieldset[hidden] { display: none; }

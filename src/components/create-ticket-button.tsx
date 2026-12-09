@@ -1,7 +1,7 @@
 "use client";
 import { healthTicketFields } from "@/lib/health-ticket";
 import { Plus, TicketPlus } from "lucide-react";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./modal";
 import type { Customer, ProductOption, SalesOrder } from "@/lib/types";
@@ -10,6 +10,8 @@ type Employee = { id: string; name: string };
 export function CreateTicketButton({ customers, employees = [], customerId, orderCode, orders = [], products = [], compact = false, initialOpen = false, loadOrdersOnDemand = false, reactionDraft, requestDraft, requestId, initialPriority, onCreated, onCancel }: { customers: Pick<Customer, "id" | "name" | "phone" | "owner">[]; employees?: Employee[]; customerId?: string; orderCode?: string; orders?: SalesOrder[]; products?: ProductOption[]; compact?: boolean; initialOpen?: boolean; loadOrdersOnDemand?: boolean; reactionDraft?: string; requestDraft?: string; requestId?: string; initialPriority?: string; onCreated?: (id: string) => void; onCancel?: () => void }) {
   const [open, setOpen] = useState(initialOpen), [error, setError] = useState(""), [loading, setLoading] = useState(false);
   const [customer, setCustomer] = useState(customerId || ""), [order, setOrder] = useState(orderCode || "");
+  const healthSectionId = useId();
+  const [healthEnabled, setHealthEnabled] = useState(Boolean(reactionDraft));
   const [resolution, setResolution] = useState("");
   const [search, setSearch] = useState("");
   const needle = search.trim().toLocaleLowerCase("vi");
@@ -48,7 +50,7 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
     const response = await fetch("/api/tickets", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
       careReaction: Boolean(reactionDraft), requestId, customerId: selected?.id, title: form.get("title"), description: form.get("description"), priority: form.get("priority"), owner: form.get("owner"), resolution: form.get("resolution"), orderCode: order,
       returnProductSku: returned?.sku || "", returnProductName: returned?.name || "", returnQuantity: form.get("returnQuantity"), exchangeProductSku: exchanged?.sku || "", exchangeProductName: exchanged?.name || "", exchangeQuantity: form.get("exchangeQuantity"),
-      ...(form.get("health.related") === "on" ? { health: { ...Object.fromEntries(healthTicketFields.map(([field]) => [field, String(form.get(`health.${field}`) || "")])), medicalVisit: form.get("health.visit") === "yes" } } : {}),
+      ...(healthEnabled ? { health: { ...Object.fromEntries(healthTicketFields.map(([field]) => [field, String(form.get(`health.${field}`) || "")])), medicalVisit: form.get("health.visit") === "yes" } } : {}),
     }) });
     const json = await response.json(); if (!response.ok) { setError(response.status === 401 ? "Phiên đăng nhập đã hết hạn. Nội dung đã được giữ lại; hãy đăng nhập rồi mở lại biểu mẫu." : json.error || "Không thể tạo phiếu"); setLoading(false); return; }
     sessionStorage.removeItem(draftKey);
@@ -75,10 +77,13 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
       <label className="full">Đơn hàng<select value={order} onChange={(e) => setOrder(e.target.value)} disabled={Boolean(orderCode) || orderData.loading}><option value="">{orderData.loading ? "Đang tải đơn của khách..." : "Không gắn đơn hàng"}</option>{available.map((item) => <option key={item.id} value={item.code}>{item.code} · {item.orderDate}</option>)}</select></label>
       <label className="full">Nội dung<input name="title" required defaultValue={reactionDraft ? "Dị ứng / Phản ứng phụ" : orderCode ? `Yêu cầu liên quan đơn ${orderCode}` : ""} placeholder="Tóm tắt yêu cầu" /></label>
       <label className="full">Mô tả<textarea name="description" rows={3} defaultValue={reactionDraft || requestDraft} /></label>
-      <details className="full" open={reactionDraft ? true : undefined}>
-        <summary>Thông tin liên quan sức khỏe</summary>
-        <label className="check-label"><input name="health.related" type="checkbox" defaultChecked={Boolean(reactionDraft)} onClick={event => { if (reactionDraft) event.preventDefault(); }} /> Phiếu liên quan sức khỏe</label>
-        <div className="form-grid">
+      <section className="full">
+        <label className="check-label">
+          <input type="checkbox" role="switch" aria-controls={healthSectionId} checked={healthEnabled} disabled={Boolean(reactionDraft)}
+            onChange={event => setHealthEnabled(event.target.checked)} />
+          Thông tin liên quan sức khỏe
+        </label>
+        <fieldset className="form-grid" id={healthSectionId} hidden={!healthEnabled} disabled={!healthEnabled}>
           {healthTicketFields.map(([field, label]) => <label key={field}>{label}
             {field === "sku" && current?.products.some(item => item.sku) ? <select name="health.sku" required={Boolean(reactionDraft)} defaultValue="">
               <option value="">Chọn sản phẩm</option>
@@ -89,8 +94,8 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
               maxLength={field === "sku" || field === "lot" ? 120 : 1000} />}
           </label>)}
           <label>Đã đi khám hoặc nhập viện<select name="health.visit"><option value="no">Không</option><option value="yes">Có</option></select></label>
-        </div>
-      </details>
+        </fieldset>
+      </section>
       <fieldset className="full"><legend>Ưu tiên</legend><div className="ticket-priority-options">
         {["Thấp", "Bình thường", "Cao", "Khẩn cấp"].map(priority => <label key={priority}>
           <input type="radio" name="priority" value={priority} defaultChecked={priority === (initialPriority || "Bình thường")} required />

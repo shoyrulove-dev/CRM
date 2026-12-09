@@ -70,7 +70,7 @@ export function CareTaskActions({
     <div className="care-actions">
       {task.status === "missed" ? null : <>
       <button
-        className="secondary-button"
+        className={task.status === "done" ? "secondary-button" : "secondary-button care-complete-button"}
         disabled={loading || task.status === "done"}
         onClick={() => isCareOccasion(task) ? setCompleting(true) : patch({ status: "done" })}
       >
