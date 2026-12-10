@@ -223,7 +223,7 @@ export default async function CarePage({
   const cleanupApproval = cleanup ? await (await getDatabase()).collection(collections.settings)
     .findOne({ id: `care_cleanup_${cleanup.revision}` }, { projection: { approvedBy: 1 } }) : null;
   const reactivation = canPreviewCleanup && params.reactivationPage ? await listCareReactivation(
-    Math.min(100000, Math.max(1, Math.floor(Number(params.reactivationPage)) || 1)), 25) : null;
+    Math.min(100000, Math.max(1, Math.floor(Number(params.reactivationPage)) || 1)), 25, new Date(), owner || undefined) : null;
   const specialCare = !user.mustChangePassword && (params.specialCarePage || kind === "special") ? await listSpecialCare(owner || undefined,
     Math.min(100000, Math.max(1, Math.floor(Number(params.specialCarePage)) || 1)), 25) : null;
   const cleanupSize = 25;

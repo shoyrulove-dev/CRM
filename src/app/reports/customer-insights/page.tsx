@@ -93,6 +93,8 @@ export default async function CustomerInsightsPage({ searchParams }: {
   const size = 25;
   const page = Math.min(Math.max(1, Math.ceil(report.rows.length / size)), Math.max(1, Math.floor(Number(params.page) || 1)));
   const pagination = { view, ...filters };
+  const cyclePairs = report.cyclePairs ?? [];
+  const cyclePage = Math.min(pageNumber(params.detailPage), Math.max(1, Math.ceil(cyclePairs.length / size)));
   const groupDetails = report.groupDetails ?? [];
   const groupPage = Math.min(pageNumber(params.detailPage), Math.max(1, Math.ceil(groupDetails.length / size)));
   const hasGroupDetail = view === "sales-ltv12" || view === "sales-retention";
@@ -212,9 +214,9 @@ export default async function CustomerInsightsPage({ searchParams }: {
                   href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailDay: String(row[0]) })}#daily-care-detail`}>Xem chi tiết</Link></td>}
                 {view === "sales-care-summary" && <td><Link className="secondary-button"
                   href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailEmployee: String(row[0]), detailChannel: String(row[1]) })}#care-revenue-detail`}>Xem chi tiết</Link></td>}
-                {hasGroupDetail && <td><Link className="secondary-button"
+                {(hasGroupDetail || view === "sku-cycle") && <td><Link className="secondary-button"
                   href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailGroup: String(row[0]) })}#group-detail`}>Xem chi tiết</Link></td>}
-                {!hasGroupDetail && view !== "care-days" && view !== "sales-care-summary" && <td><details>
+                {!hasGroupDetail && view !== "sku-cycle" && view !== "care-days" && view !== "sales-care-summary" && <td><details>
                   <summary>Xem chi tiết</summary>
                   <dl>{report.headers.map((header, column) => <div key={column}>
                     <dt>{header}</dt><dd>{row[column] ?? "—"}</dd>
@@ -231,6 +233,19 @@ export default async function CustomerInsightsPage({ searchParams }: {
       </div>
       <Pagination page={page} size={size} total={report.rows.length} pathname={pathname} params={pagination} />
     </section>
+    {view === "sku-cycle" && params.detailGroup && report.rows.some(row => row[0] === params.detailGroup) && <section id="group-detail" className="panel list-panel">
+      <div className="panel-head"><div><h2>Cặp đơn tính chu kỳ · {params.detailGroup}</h2><p>{cyclePairs.length.toLocaleString("vi-VN")} cặp đơn</p></div>
+        <Link className="secondary-button" href={`${pathname}?${new URLSearchParams(reportQuery)}`}>Đóng chi tiết</Link></div>
+      <div className="table-wrap"><table><thead><tr><th>Mã khách</th><th>Đơn trước</th><th>Đơn sau</th><th>Số hộp đơn trước</th><th>Số ngày giữa hai đơn</th><th>Ngày / hộp</th></tr></thead>
+        <tbody>{cyclePairs.slice((cyclePage - 1) * size, cyclePage * size).map((pair, index) => <tr key={index}>
+          <td>{hasPermission(user, "customers") ? <Link href={`/customers/${encodeURIComponent(pair.customerId)}?tab=orders`}>{pair.customerId}</Link> : pair.customerId}</td>
+          <td>{pair.firstCode} · {pair.firstDay}</td><td>{pair.nextCode} · {pair.nextDay}</td><td>{pair.quantity}</td><td>{pair.days}</td>
+          <td>{pair.daysPerBox.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}</td>
+        </tr>)}{!cyclePairs.length && <tr><td colSpan={6}>Chưa có cặp đơn đủ dữ liệu trong kỳ.</td></tr>}</tbody>
+      </table></div>
+      <Pagination page={cyclePage} size={size} total={cyclePairs.length} pathname={pathname} pageKey="detailPage"
+        params={{ ...reportQuery, detailGroup: params.detailGroup }} anchor="#group-detail" />
+    </section>}
     {hasGroupDetail && params.detailGroup && report.rows.some(row => row[0] === params.detailGroup) && <section id="group-detail" className="panel list-panel">
       <div className="panel-head"><div><h2>{view === "sales-ltv12" ? "Khách theo SKU đơn đầu" : "Khách theo tháng mua đầu"} · {params.detailGroup}</h2>
         <p>{groupDetails.length.toLocaleString("vi-VN")} khách trong nhóm</p></div>

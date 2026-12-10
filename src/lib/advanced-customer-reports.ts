@@ -59,9 +59,11 @@ const median = (values: number[]) => {
   return values.length ? (values[middle] + values[Math.floor((values.length - 1) / 2)]) / 2 : null;
 };
 
-export function skuCycleRows(orders: SalesOrder[], configs: Map<string, number>, include: (order: SalesOrder) => boolean, asOf: string) {
+export type SkuCyclePair = { customerId: string; firstCode: string; nextCode: string; firstDay: string; nextDay: string; quantity: number; days: number; daysPerBox: number };
+
+export function skuCycleRows(orders: SalesOrder[], configs: Map<string, number>, include: (order: SalesOrder) => boolean, asOf: string, onPair?: (sku: string, pair: SkuCyclePair) => void) {
   const skus = new Map<string, { name: string; revenue: number; buyers: Set<string>; gaps: number[]; mature: number; repeats: number }>();
-  const pairs = new Map<string, { sku: string; dates: { day: string; quantity: number; selected: boolean }[] }>();
+  const pairs = new Map<string, { sku: string; dates: { day: string; quantity: number; selected: boolean; code: string; customerId: string }[] }>();
   for (const order of orders) {
     if (!order.customerId || order.status !== "Mua hàng") continue;
     const day = reportDay(order.orderDate);
@@ -82,7 +84,7 @@ export function skuCycleRows(orders: SalesOrder[], configs: Map<string, number>,
     for (const [sku, quantity] of quantities) {
       const key = JSON.stringify([order.customerId, sku]);
       const pair = pairs.get(key) ?? { sku, dates: [] };
-      pair.dates.push({ day, quantity, selected });
+      pair.dates.push({ day, quantity, selected, code: order.code, customerId: order.customerId });
       pairs.set(key, pair);
     }
   }
@@ -95,7 +97,13 @@ export function skuCycleRows(orders: SalesOrder[], configs: Map<string, number>,
       if (dates[1] && Date.parse(dates[1].day) - first <= 90 * dayMs) row.repeats++;
     }
     dates.slice(1).forEach((current, index) => {
-      if (current.selected) row.gaps.push((Date.parse(current.day) - Date.parse(dates[index].day)) / dayMs / dates[index].quantity);
+      if (!current.selected) return;
+      const previous = dates[index];
+      const days = (Date.parse(current.day) - Date.parse(previous.day)) / dayMs;
+      const daysPerBox = days / previous.quantity;
+      row.gaps.push(daysPerBox);
+      onPair?.(sku, { customerId: current.customerId, firstCode: previous.code, nextCode: current.code,
+        firstDay: previous.day, nextDay: current.day, quantity: previous.quantity, days, daysPerBox });
     });
   }
   const round = (value: number) => Number(value.toFixed(2));

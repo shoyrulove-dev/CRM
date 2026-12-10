@@ -27,7 +27,7 @@ export async function listSpecialCare(owner: string | undefined, page: number, s
 
 type ReactivationRow = { _id: string; archivedAt: string; name: string; owner: string; phone: string };
 
-export async function listCareReactivation(page: number, size: number, now = new Date()): Promise<{ total: number; page: number; rows: ReactivationRow[] }> {
+export async function listCareReactivation(page: number, size: number, now = new Date(), owner?: string): Promise<{ total: number; page: number; rows: ReactivationRow[] }> {
   if (!hasDatabase()) return { total: 0, page: 1, rows: [] };
   const db = await getDatabase();
   const recent = reportDay(new Date(now.getTime() - 180 * 86400000).toISOString());
@@ -44,7 +44,7 @@ export async function listCareReactivation(page: number, size: number, now = new
     { $group: { _id: "$customerId", archivedAt: { $max: "$archivedAt" } } },
     { $lookup: { from: collections.customers, localField: "_id", foreignField: "id", as: "customer" } },
     { $unwind: "$customer" },
-    { $match: { "customer.doNotContact": { $ne: true }, "customer.carePausedReason": { $in: [null, ""] } } },
+    { $match: { ...(owner ? { "customer.owner": owner === "Chưa phân công" ? { $in: [null, "", owner] } : owner } : {}), "customer.doNotContact": { $ne: true }, "customer.carePausedReason": { $in: [null, ""] } } },
     { $lookup: { from: collections.orders, localField: "_id", foreignField: "customerId", as: "recentOrder", pipeline: [
       { $match: { orderDate: { $gte: recent }, status: "Mua hàng", deliveryState: { $nin: ["returned", "not_shipped"] } } }, { $limit: 1 },
     ] } },
@@ -55,7 +55,7 @@ export async function listCareReactivation(page: number, size: number, now = new
   ]).toArray();
   const total = result?.total[0]?.count ?? 0;
   const lastPage = Math.max(1, Math.ceil(total / size));
-  return page > lastPage ? listCareReactivation(lastPage, size, now) : { total, page, rows: result?.rows ?? [] };
+  return page > lastPage ? listCareReactivation(lastPage, size, now, owner) : { total, page, rows: result?.rows ?? [] };
 }
 
 export async function previewCareCleanup(filters: { owner?: string; segment?: string } = {}, now = new Date()) {

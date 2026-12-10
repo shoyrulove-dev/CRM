@@ -6,7 +6,7 @@ import type { CareActivity } from "./types";
 import { collections, getReportData } from "./data-store";
 import { canSeeAll, hasPermission, type SessionUser } from "./session";
 import { reportDay, reportInRange } from "./report-filters";
-import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows, skuReminderOutcomes } from "./advanced-customer-reports";
+import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows, skuReminderOutcomes, type SkuCyclePair } from "./advanced-customer-reports";
 import { getDatabase, hasDatabase } from "./mongodb";
 import { skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "./sales-channel-map";
@@ -251,10 +251,12 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
           (Date.parse(reportDay(order.orderDate)) - Date.parse(reportDay(activity.occurredAt))) / 86400000, order.total]),
       employees, channels, attributionDays,
     };
+    const cyclePairs: SkuCyclePair[] = [];
     const rows = view === "sku-cycle" ? await (async () => {
       const configs = hasDatabase() ? await (await getDatabase()).collection<SkuCycleConfig>(skuCycleCollection).find().toArray() : [];
       return skuCycleRows(orders, new Map(configs.map(row => [row._id, row.daysPerBox])),
-        order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
+        order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf,
+        filters.detailGroup ? (sku, pair) => { if (sku === filters.detailGroup) cyclePairs.push(pair); } : undefined);
     })() : ltv12Rows(orders, await loadPurchaseHistory(orders.map(order => order.customerId)),
       order => matches(order) && sourceMatches(order.customerId) && includesText([order.customerId, names.get(order.customerId)], customer), asOf,
       (sku, first, mature, revenue) => addGroupDetail(sku, first, mature ? revenue : "Chưa đủ 12 tháng"));
@@ -280,7 +282,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
           return [...row, outcome?.reminders ?? 0, outcome?.reminders ? Number((100 * outcome.repurchases / outcome.reminders).toFixed(2)) : "",
             outcome?.cycles ?? 0, outcome?.cycles ? Number((100 * outcome.onCycle / outcome.cycles).toFixed(2)) : "",
             ...(showHealthCount ? [healthCounts.get(String(row[0])) ?? 0] : [])];
-        }), employees, channels, sourceOptions, groupDetails,
+        }), employees, channels, sourceOptions, groupDetails, cyclePairs,
     };
   }
   if (view === "sales-review" || view === "sales-orders") {
