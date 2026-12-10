@@ -7,7 +7,7 @@ import { Modal } from "./modal";
 import type { Customer, ProductOption } from "@/lib/types";
 import { useCustomerOrders, type FormOrder } from "./use-customer-orders";
 type Employee = { id: string; name: string };
-export function CreateTicketButton({ customers, employees = [], customerId, orderCode, orders = [], products = [], compact = false, initialOpen = false, loadOrdersOnDemand = false, reactionDraft, reactionSku, requestDraft, requestId, initialPriority, onCreated, onCancel }: { customers: Pick<Customer, "id" | "name" | "phone" | "owner">[]; employees?: Employee[]; customerId?: string; orderCode?: string; orders?: FormOrder[]; products?: ProductOption[]; compact?: boolean; initialOpen?: boolean; loadOrdersOnDemand?: boolean; reactionDraft?: string; reactionSku?: string; requestDraft?: string; requestId?: string; initialPriority?: string; onCreated?: (id: string) => void; onCancel?: () => void }) {
+export function CreateTicketButton({ customers, employees = [], customerId, orderCode, orders = [], products = [], compact = false, initialOpen = false, loadOrdersOnDemand = false, reactionDraft, reactionSku, requestDraft, requestId, initialPriority, embedded = false, complaintTitle, onCreated, onCancel }: { customers: Pick<Customer, "id" | "name" | "phone" | "owner">[]; employees?: Employee[]; customerId?: string; orderCode?: string; orders?: FormOrder[]; products?: ProductOption[]; compact?: boolean; initialOpen?: boolean; loadOrdersOnDemand?: boolean; reactionDraft?: string; reactionSku?: string; requestDraft?: string; requestId?: string; initialPriority?: string; embedded?: boolean; complaintTitle?: string; onCreated?: (id: string, description: string) => void; onCancel?: () => void }) {
   const [open, setOpen] = useState(initialOpen), [error, setError] = useState(""), [loading, setLoading] = useState(false);
   const [customer, setCustomer] = useState(customerId || ""), [order, setOrder] = useState(orderCode || "");
   const healthSectionId = useId();
@@ -22,7 +22,7 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
   const formRef = useRef<HTMLFormElement>(null);
   const draftKey = `nichiei-ticket-draft-${customerId || "all"}`;
   useEffect(() => {
-    if (!open || !formRef.current || reactionDraft || requestDraft) return;
+    if (!open || !formRef.current || embedded || reactionDraft || requestDraft) return;
     try {
       const draft = JSON.parse(sessionStorage.getItem(draftKey) || "null") as Record<string, string> | null;
       if (!draft) return;
@@ -31,7 +31,7 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
         if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = value;
       }
     } catch { /* A damaged browser draft must not block the form. */ }
-  }, [open, draftKey, customerId, orderCode, reactionDraft, requestDraft]);
+  }, [open, draftKey, customerId, orderCode, embedded, reactionDraft, requestDraft]);
   const router = useRouter();
   const orderData = useCustomerOrders(orders, customer, "tickets", loadOrdersOnDemand && open);
   const available = useMemo(() => orderData.orders.filter((item) => item.customerId === customer), [orderData.orders, customer]);
@@ -53,20 +53,19 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
       ...(healthEnabled ? { health: { ...Object.fromEntries(healthTicketFields.map(([field]) => [field, String(form.get(`health.${field}`) || "")])), medicalVisit: form.get("health.visit") === "yes" } } : {}),
     }) });
     const json = await response.json(); if (!response.ok) { setError(response.status === 401 ? "Phiên đăng nhập đã hết hạn. Nội dung đã được giữ lại; hãy đăng nhập rồi mở lại biểu mẫu." : json.error || "Không thể tạo phiếu"); setLoading(false); return; }
-    sessionStorage.removeItem(draftKey);
+    if (!embedded) sessionStorage.removeItem(draftKey);
     setOpen(false); setLoading(false);
-    if (onCreated) onCreated(json.data.id); else router.refresh();
+    if (onCreated) onCreated(json.data.id, String(form.get("description") || "")); else router.refresh();
     } catch {
       setError("Kết nối bị gián đoạn. Nội dung vẫn còn trên màn hình, vui lòng thử lưu lại.");
       setLoading(false);
     }
   }
   const close = () => { if (!loading) { setOpen(false); onCancel?.(); } };
-  return <>{!reactionDraft && !requestDraft && <button className={compact ? "order-action" : "primary-button"} onClick={() => setOpen(true)}>{compact ? <TicketPlus size={14} /> : <Plus size={18} />}Tạo phiếu yêu cầu</button>}
-    {open && <Modal drawer title={orderCode ? `Tạo phiếu từ đơn ${orderCode}` : "Tạo phiếu yêu cầu"} description="Theo dõi phản ánh, đổi trả hoặc yêu cầu phối hợp." onClose={close}><form ref={formRef} className="entity-form" onSubmit={submit} onChange={(event) => {
+  const form = <form ref={formRef} className="entity-form" onSubmit={submit} onChange={(event) => {
       const form = event.currentTarget;
       const values = Object.fromEntries([...new FormData(form).entries()].filter(([key]) => !key.startsWith("health.")));
-      if (!reactionDraft && !requestDraft) sessionStorage.setItem(draftKey, JSON.stringify({ ...values, orderCode: order }));
+      if (!embedded && !reactionDraft && !requestDraft) sessionStorage.setItem(draftKey, JSON.stringify({ ...values, orderCode: order }));
     }}><div className="form-grid">
       <div className="full">
         {chosen ? <p>Khách hàng đã chọn <strong>{chosen.name} · {chosen.phone}</strong>{!customerId && <> <button type="button" className="secondary-button" onClick={() => { setCustomer(""); setOrder(""); setSearch(""); }}>Chọn khách khác</button></>}</p>
@@ -75,8 +74,8 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
           </>}
       </div>
       <label className="full">Đơn hàng<select value={order} onChange={(e) => setOrder(e.target.value)} disabled={Boolean(orderCode) || orderData.loading}><option value="">{orderData.loading ? "Đang tải đơn của khách..." : "Không gắn đơn hàng"}</option>{available.map((item) => <option key={item.id} value={item.code}>{item.code} · {item.orderDate}</option>)}</select></label>
-      <label className="full">Nội dung<input name="title" required defaultValue={reactionDraft ? "Dị ứng / Phản ứng phụ" : orderCode ? `Yêu cầu liên quan đơn ${orderCode}` : ""} placeholder="Tóm tắt yêu cầu" /></label>
-      <label className="full">Mô tả<textarea name="description" rows={3} defaultValue={reactionDraft || requestDraft} /></label>
+      <label className="full">Nội dung<input name="title" required defaultValue={reactionDraft ? "Dị ứng / Phản ứng phụ" : complaintTitle || (orderCode ? `Yêu cầu liên quan đơn ${orderCode}` : "")} placeholder="Tóm tắt yêu cầu" /></label>
+      <label className="full">Mô tả<textarea name="description" rows={3} required={embedded} defaultValue={reactionDraft || requestDraft} /></label>
       <section className="full">
         <label className="check-label">
           <input type="checkbox" role="switch" aria-controls={healthSectionId} checked={healthEnabled} disabled={Boolean(reactionDraft)}
@@ -106,6 +105,9 @@ export function CreateTicketButton({ customers, employees = [], customerId, orde
       {(resolution === "Thu hàng - Hoàn tiền" || resolution === "Đổi hàng") && <><label>Sản phẩm thu/đổi<select name="returnProductSku" disabled={!current}><option value="">Không chọn</option>{current?.products.map((item, i) => <option key={`${item.sku}-${i}`} value={item.sku}>{item.name}</option>)}</select></label><label>Số lượng<input name="returnQuantity" type="number" min="1" defaultValue="1" /></label>
       </>}
       {resolution === "Đổi hàng" && <><label>Sản phẩm đổi sang<select name="exchangeProductSku"><option value="">Không chọn</option>{products.map((item) => <option key={item.sku} value={item.sku}>{item.name}{item.sku ? ` · ${item.sku}` : ""}</option>)}</select></label><label>Số lượng đổi<input name="exchangeQuantity" type="number" min="1" defaultValue="1" /></label></>}
-    </div>{orderData.error && <p className="form-error">{orderData.error} <button type="button" className="secondary-button" onClick={orderData.retry}>Tải lại đơn</button></p>}{error && <p className="form-error">{error}</p>}<footer><button type="button" className="secondary-button" onClick={close}>Hủy</button><button className="primary-button" disabled={loading || orderData.loading || !!orderData.error}>{loading ? "Đang lưu..." : "Tạo phiếu"}</button></footer></form></Modal>}
+    </div>{orderData.error && <p className="form-error">{orderData.error} <button type="button" className="secondary-button" onClick={orderData.retry}>Tải lại đơn</button></p>}{error && <p className="form-error">{error}</p>}<footer><button type="button" className="secondary-button" onClick={close}>Hủy</button><button className="primary-button" disabled={loading || orderData.loading || !!orderData.error}>{loading ? "Đang lưu..." : "Tạo phiếu"}</button></footer></form>;
+  if (embedded) return open ? form : null;
+  return <>{!reactionDraft && !requestDraft && <button className={compact ? "order-action" : "primary-button"} onClick={() => setOpen(true)}>{compact ? <TicketPlus size={14} /> : <Plus size={18} />}Tạo phiếu yêu cầu</button>}
+    {open && <Modal drawer title={orderCode ? `Tạo phiếu từ đơn ${orderCode}` : "Tạo phiếu yêu cầu"} description="Theo dõi phản ánh, đổi trả hoặc yêu cầu phối hợp." onClose={close}>{form}</Modal>}
   </>;
 }

@@ -2326,3 +2326,18 @@ td:has(> svg) {
 }
 .modal-drawer { place-items: stretch end; padding: 0; }
 .modal-drawer .modal-card { position: relative; width: min(100vw, 610px); height: 100dvh; max-height: 100dvh; border-radius: 0; }
+
+/* Care tools share a row while their expanded lists use the full width. */
+.care-tools-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+}
+.care-tools-grid > .panel:has(.table-wrap),
+.care-tools-grid > .panel:has(form) {
+  grid-column: 1 / -1;
+}
+details.panel > summary.panel-head {
+  cursor: pointer;
+  display: list-item;
+}

@@ -416,7 +416,7 @@ export async function getCustomerProfile(
     const empty = { customer: null, activities: [] as CareActivity[], orders: [] as SalesOrder[], tickets: [] as ServiceTicket[], tasks: [] as CareTask[], counts: { orders: 0, reminders: 0, care: 0, tickets: 0 }, page: 1 };
     if (!customer) return empty;
     const names = { orders: collections.orders, reminders: collections.careTasks, care: collections.careActivities, tickets: collections.tickets };
-    const historyFilter = (name: string) => ({ customerId: id, ...(name === collections.careTasks ? { deletedAt: { $exists: false } } : {}) });
+    const historyFilter = (name: string) => ({ customerId: id, ...(name === collections.orders ? { status: { $ne: "Hủy" }, deliveryState: { $nin: ["returned", "not_shipped"] } } : {}), ...(name === collections.careTasks ? { deletedAt: { $exists: false } } : {}) });
     const reminderToday = dayBounds(reportDay(new Date().toISOString()))!.$gte;
     const reminder = await db.collection<CareTask>(collections.careTasks).aggregate<CareTask>([
       { $match: { ...historyFilter(collections.careTasks), ...openCare } },
@@ -441,7 +441,7 @@ export async function getCustomerProfile(
       await db.collection(names[history.tab]).find(filter, { projection: { _id: 0 } }).sort({ [field]: -1, id: -1 }).skip((page - 1) * history.size).limit(history.size).toArray();
     // Only the active history tab is rendered. Order selectors keep this
     // customer's orders available for creating activities, tickets and care.
-    const orderOptions = await db.collection(collections.orders).find({ customerId: id }, { projection: { _id: 0 } }).sort({ orderDate: -1 }).toArray();
+    const orderOptions = await db.collection(collections.orders).find({ customerId: id }, { projection: { _id: 0 } }).sort({ orderDate: -1, id: -1 }).toArray();
     const [pinnedNote, archivedReminders] = history.tab === "care" ? await Promise.all([
       db.collection<CareActivity>(collections.careActivities).findOne({ customerId: id, pinnedAt: { $type: "string" } },
         { sort: { pinnedAt: -1, id: 1 }, projection: { _id: 0 } }),

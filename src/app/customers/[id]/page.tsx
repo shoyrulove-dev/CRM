@@ -223,6 +223,7 @@ export default async function CustomerProfilePage({
   ] : [];
   const pinnedNote = "pinnedNote" in profile ? profile.pinnedNote : null;
   const archivedReminders = "archivedReminders" in profile ? profile.archivedReminders ?? [] : [];
+  const visibleOrderOptions = orderOptions.filter(order => order.status !== "Hủy" && !["returned", "not_shipped"].includes(order.deliveryState || ""));
   const firstPurchaseDate = orderOptions.filter(order => order.status === "Mua hàng" && order.deliveryState !== "returned")
     .map(order => reportDay(order.orderDate)).filter(Boolean).sort()[0];
   const acquisitionChannel = firstHaravanOrder ? salesChannelLabel(await loadSalesChannels(), firstHaravanOrder.channel) : "";
@@ -282,7 +283,7 @@ export default async function CustomerProfilePage({
             orders={orderOptions}
             products={productCatalog}
           />}
-          {hasPermission(user, "care") && <CreateActivityButton customerId={customer.id} customer={customer} orders={orderOptions}
+          {hasPermission(user, "care") && <CreateActivityButton customerId={customer.id} customer={customer} employees={canSeeAll(user) ? employees.map(employee => employee.name) : [user!.name]} orders={orderOptions}
             archivedTemplates={archiveTemplates.map(item => item.title)} zaloOnly={customer.contactRefusalReason === "zalo-only"} />}
         </div>
       </div>
@@ -292,6 +293,7 @@ export default async function CustomerProfilePage({
         <div className="panel-head"><div><h2>Dự kiến dùng hết theo sản phẩm</h2>
           {nextDepletion?.cycle && <p>{nextDepletion.name} ({nextDepletion.sku}) · {formatDateTime(nextDepletion.cycle.endsOn)}</p>}</div>
           {skuPreview === null && <Link className="secondary-button" href={`?tab=orders&cycles=1#sku-preview`}>Xem dự kiến</Link>}
+          {skuPreview !== null && <Link className="secondary-button" href={`?tab=orders&page=${page}#sku-preview`}>Thu gọn</Link>}
         </div>
         {skuPreview !== null && <>
           {groupedReminders.length > 0 && <div className="panel-head">
@@ -470,7 +472,7 @@ export default async function CustomerProfilePage({
                           timeZone: "Asia/Bangkok",
                         })}{" "}
                         · {task.channel} · {task.owner}
-                        {task.orderId && <> · <Link href={`?tab=orders&page=${Math.max(1, Math.floor(orderOptions.findIndex(order => order.id === task.orderId) / size) + 1)}#order-${encodeURIComponent(task.orderId)}`}>
+                        {task.orderId && <> · <Link href={`?tab=orders&page=${Math.max(1, Math.floor(visibleOrderOptions.findIndex(order => order.id === task.orderId) / size) + 1)}#order-${encodeURIComponent(task.orderId)}`}>
                           {orderOptions.find(order => order.id === task.orderId)?.code || task.orderId}
                         </Link></>}
                       </p>
@@ -494,7 +496,7 @@ export default async function CustomerProfilePage({
                 </div>
                 <CreateActivityButton
                   customerId={customer.id}
-                  orders={orderOptions} customer={customer} archivedTemplates={archiveTemplates.map(item => item.title)}
+                  orders={orderOptions} customer={customer} employees={canSeeAll(user) ? employees.map(employee => employee.name) : [user!.name]} archivedTemplates={archiveTemplates.map(item => item.title)}
                   zaloOnly={customer.contactRefusalReason === "zalo-only"}
                 />
               </div>

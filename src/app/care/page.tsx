@@ -242,9 +242,11 @@ export default async function CarePage({
           <LazyCreateButton kind="care" />
         </div>
       </div>
+      <div className="care-tools-grid">
       {canPreviewCleanup && <section id="cleanup-preview" className="panel list-panel">
         <div className="panel-head"><h2>Xem trước dọn lịch quá hạn</h2>
-          {!cleanup && <Link className="secondary-button" href="/care?cleanup=1#cleanup-preview">Xem phương án</Link>}</div>
+          {!cleanup && <Link className="secondary-button" href="/care?cleanup=1#cleanup-preview">Xem phương án</Link>}
+          {cleanup && <Link className="secondary-button" href={`/care?${new URLSearchParams(Object.entries(params).filter(([key, value]) => Boolean(value) && key !== "cleanup") as [string, string][])}#cleanup-preview`}>Thu gọn</Link>}</div>
         {cleanup && <>
           <form className="panel-head" action="/care#cleanup-preview">
             <input type="hidden" name="cleanup" value="1" />
@@ -284,6 +286,7 @@ export default async function CarePage({
       {canPreviewCleanup && <section id="care-reactivation" className="panel list-panel">
         <div className="panel-head"><h2>Khách hàng lưu trữ</h2>
           {!reactivation && <Link className="secondary-button" href="/care?reactivationPage=1#care-reactivation">Xem danh sách</Link>}
+          {reactivation && <Link className="secondary-button" href={`/care?${new URLSearchParams(Object.entries(params).filter(([key, value]) => Boolean(value) && key !== "reactivationPage") as [string, string][])}#care-reactivation`}>Thu gọn</Link>}
         </div>
         {reactivation && <>
           <div className="table-wrap"><table>
@@ -299,6 +302,7 @@ export default async function CarePage({
       {!user.mustChangePassword && <section id="special-care" className="panel list-panel">
         <div className="panel-head"><h2>CSKH đặc biệt</h2>
           {!specialCare && <Link className="secondary-button" href="/care?specialCarePage=1#special-care">Xem danh sách</Link>}
+          {specialCare && <Link className="secondary-button" href={`/care?${new URLSearchParams(Object.entries(params).filter(([key, value]) => Boolean(value) && key !== "specialCarePage") as [string, string][])}#special-care`}>Thu gọn</Link>}
         </div>
         {specialCare && <>
           <div className="table-wrap"><table>
@@ -311,6 +315,7 @@ export default async function CarePage({
           <Pagination page={specialCare.page} size={25} total={specialCare.total} pathname="/care" params={{}} pageKey="specialCarePage" anchor="#special-care" />
         </>}
       </section>}
+      </div>
       <section className="calendar-summary">
         <article>
           <CalendarDays />

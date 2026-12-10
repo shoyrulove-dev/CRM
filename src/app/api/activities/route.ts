@@ -87,6 +87,14 @@ export async function POST(request: NextRequest) {
   if (followUpAt && (customer.doNotContact || customer.inactivityArchivedAt || customer.carePausedReason ||
       (customer.careCallSuppressed && followUpChannel === "Gọi điện")))
     return NextResponse.json({ error: "Khách đang ngưng chăm sóc hoặc không nhận kênh hẹn này." }, { status: 409 });
+  if (!body.adverseReaction && (body.interactionTab === "complaint" || body.result === "Yêu cầu đổi trả")) {
+    const request = typeof body.requestId === "string" && /^[a-f0-9-]{36}$/i.test(body.requestId)
+      ? createHash("sha256").update(JSON.stringify([user!.id, customer.id, body.requestId])).digest("hex").slice(0, 24).toUpperCase()
+      : "";
+    if (!request || body.healthTicketId !== `YC-${request}` || !await db.collection(collections.tickets).findOne({
+      id: body.healthTicketId, customerId: customer.id,
+    })) return NextResponse.json({ error: "Tạo phiếu yêu cầu trước khi hoàn tất ghi nhận phản ánh." }, { status: 400 });
+  }
   if (body.adverseReaction && (!String(body.note || "").trim() || !body.healthTicketId || !await db.collection(collections.tickets).findOne({
     id: body.healthTicketId, customerId: customer.id, careReaction: true, "health.sku": { $type: "string" },
     ...(canSeeAll(user) ? {} : { owner: user!.name }),

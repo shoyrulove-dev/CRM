@@ -171,22 +171,29 @@ export default async function CustomerInsightsPage({ searchParams }: {
       {canApplyRfm && <p className="report-formula">Lưu nhóm RFM theo dữ liệu hiện tại. Phân nhóm nhập tay vẫn được giữ trên hồ sơ.</p>}
       <div className="table-wrap">
         <table>
-          <thead><tr>{report.headers.map(header => <th scope="col" key={header}>{header}</th>)}{view === "care-days" && <th scope="col">Chi tiết</th>}{canApplyRfm && <th scope="col">Thao tác</th>}</tr></thead>
+          <thead><tr>{report.headers.map(header => <th scope="col" key={header}>{header}</th>)}<th scope="col">Chi tiết</th>{canApplyRfm && <th scope="col">Thao tác</th>}</tr></thead>
           <tbody>
+          <tr className="report-total">
+            <th scope="row">{totals[0]}</th>
+            {totals.slice(1).map((value, index) => <td key={index}>{typeof value === "number" ? value.toLocaleString("vi-VN") : "—"}</td>)}
+            <td />{canApplyRfm && <td />}
+          </tr>
             {report.rows.slice((page - 1) * size, page * size).map((row, index) =>
               <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}
                 {view === "care-days" && <td><Link className="secondary-button"
                   href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailDay: String(row[0]) })}#daily-care-detail`}>Xem chi tiết</Link></td>}
+                {view !== "care-days" && <td><details>
+                  <summary>Xem chi tiết</summary>
+                  <dl>{report.headers.map((header, column) => <div key={column}>
+                    <dt>{header}</dt><dd>{row[column] ?? "—"}</dd>
+                  </div>)}</dl>
+                </details></td>}
                 {canApplyRfm && <td>{row.at(-1) !== "Chờ đánh giá theo chu kỳ SKU" && <form action={applyRfmGroup.bind(null, String(row[0]))}>
                   <button className="secondary-button">Lưu nhóm RFM</button>
                 </form>}</td>}</tr>)}
-            {!report.rows.length && <tr><td colSpan={report.headers.length + Number(canApplyRfm) + Number(view === "care-days")}>Chưa có dữ liệu theo bộ lọc.</td></tr>}
+            {!report.rows.length && <tr><td colSpan={report.headers.length + Number(canApplyRfm) + 1}>Chưa có dữ liệu theo bộ lọc.</td></tr>}
           </tbody>
-          <tfoot className="report-total"><tr>
-            <th scope="row">{totals[0]}</th>
-            {totals.slice(1).map((value, index) => <td key={index}>{typeof value === "number" ? value.toLocaleString("vi-VN") : "—"}</td>)}
-            {(canApplyRfm || view === "care-days") && <td />}
-          </tr></tfoot>
+
         </table>
       </div>
       <Pagination page={page} size={size} total={report.rows.length} pathname={pathname} params={pagination} />

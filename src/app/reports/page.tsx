@@ -370,7 +370,41 @@ export default async function ReportsPage({
         {reportQuickPeriods().map(period => <Link key={period.label} className="secondary-button"
           href={`/reports?${new URLSearchParams({ ...reportParams, from: period.from, to: period.to })}`}>{period.label}</Link>)}
       </form>
-      {canSeeAll(user) && <section className="panel list-panel">
+      <section className="report-kpis">
+        <article>
+          <ContactRound />
+          <div>
+            <span>Khách đã chăm sóc</span>
+            <strong>
+              {new Set(activities.map((item) => item.customerId)).size}
+            </strong>
+          </div>
+        </article>
+        <article>
+          <PhoneCall />
+          <div>
+            <span>Tỷ lệ liên lạc</span>
+            <strong>{(contactRate * 100).toFixed(1)}%</strong>
+          </div>
+        </article>
+        <article>
+          <ShoppingCart />
+          <div>
+            <span>Doanh thu mua lại</span>
+            <strong>{money.format(repurchaseRevenue)}</strong>
+          </div>
+        </article>
+        <article>
+          <AlertTriangle />
+          <div>
+            <span>Phản ứng bất thường</span>
+            <strong>
+              {healthCases.length}
+            </strong>
+          </div>
+        </article>
+      </section>
+      {canSeeAll(user) && <details className="panel list-panel"><summary className="panel-head"><strong>Lý do từ chối liên hệ</strong></summary>
         <div className="panel-head"><div><h2>Lý do từ chối liên hệ</h2>
           <p>Mỗi khách tính theo lần cập nhật gần nhất trong kỳ. Bộ lọc nhân viên áp dụng theo người ghi nhận.</p></div></div>
         <div className="table-wrap"><table>
@@ -381,7 +415,7 @@ export default async function ReportsPage({
           </tbody>
           <tfoot className="report-total"><tr><th scope="row">Tổng cộng</th><td>{refusalRows.reduce((sum, row) => sum + row.count, 0)}</td></tr></tfoot>
         </table></div>
-      </section>}
+      </details>}
       {canSeeAll(user) && <details className="panel" open={Boolean(params.occasion)}>
         <summary>Kết quả chăm sóc dịp lễ</summary>
         <form className="report-filter" method="get">
@@ -450,41 +484,8 @@ export default async function ReportsPage({
             <td>{matureBuyers ? `${(100 * matureRepeats / matureBuyers).toFixed(1)}%` : "—"}</td></tr></tfoot>
         </table></div>
       </details>
-      <section className="report-kpis">
-        <article>
-          <ContactRound />
-          <div>
-            <span>Khách đã chăm sóc</span>
-            <strong>
-              {new Set(activities.map((item) => item.customerId)).size}
-            </strong>
-          </div>
-        </article>
-        <article>
-          <PhoneCall />
-          <div>
-            <span>Tỷ lệ liên lạc</span>
-            <strong>{(contactRate * 100).toFixed(1)}%</strong>
-          </div>
-        </article>
-        <article>
-          <ShoppingCart />
-          <div>
-            <span>Doanh thu mua lại</span>
-            <strong>{money.format(repurchaseRevenue)}</strong>
-          </div>
-        </article>
-        <article>
-          <AlertTriangle />
-          <div>
-            <span>Phản ứng bất thường</span>
-            <strong>
-              {healthCases.length}
-            </strong>
-          </div>
-        </article>
-      </section>
-      <section className="panel report-panel">
+
+      <details className="panel report-panel"><summary className="panel-head"><strong>Kết quả theo nhân viên</strong></summary>
         <div className="panel-head">
           <div>
             <h2>Kết quả theo nhân viên</h2>
@@ -562,9 +563,9 @@ export default async function ReportsPage({
             </tr></tfoot>
           </table>
         </div>
-      </section>
+      </details>
       <div className="report-grid">
-        <section className="panel report-panel">
+        <details className="panel report-panel"><summary className="panel-head"><strong>Báo cáo kỳ và so sánh</strong></summary>
           <div className="panel-head">
             <div>
               <h2>Báo cáo kỳ và so sánh</h2>
@@ -600,8 +601,8 @@ export default async function ReportsPage({
               )}
             </tbody>
           </table>
-        </section>
-        <section className="panel">
+        </details>
+        <details className="panel"><summary className="panel-head"><strong>Kỷ luật chăm sóc</strong></summary>
           <div className="panel-head">
             <div>
               <h2>Kỷ luật chăm sóc</h2>
@@ -630,10 +631,10 @@ export default async function ReportsPage({
               </b>
             </p>
           </div>
-        </section>
+        </details>
       </div>
       <div className="report-grid">
-        <section className="panel report-panel">
+        <details className="panel report-panel"><summary className="panel-head"><strong>Giữ chân và tái mua</strong></summary>
           <div className="panel-head">
             <div>
               <h2>Giữ chân và tái mua</h2>
@@ -683,8 +684,8 @@ export default async function ReportsPage({
             </tbody>
           </table>
           <p className="report-formula">Doanh thu mua lại = tổng giá trị đơn Mua lại có trạng thái Mua hàng trong kỳ. Đơn hủy/đơn trả hàng không được cộng. Chỉ số này không chứng minh doanh thu phát sinh nhờ CSKH và chưa khấu trừ hoàn tiền từng phần nếu Haravan chưa cung cấp số liệu đó. Khách tái mua trong kỳ là khách có ít nhất một đơn Mua lại trong kỳ.</p>
-        </section>
-        <section className="panel report-panel">
+        </details>
+        <details className="panel report-panel"><summary className="panel-head"><strong>Hiệu quả theo kênh</strong></summary>
           <div className="panel-head">
             <div>
               <h2>Hiệu quả theo kênh</h2>
@@ -716,9 +717,9 @@ export default async function ReportsPage({
               <td>{channelTotals.visits ? `${(100 * channelTotals.closed / channelTotals.visits).toFixed(1)}%` : "—"}</td>
             </tr></tfoot>
           </table>
-        </section>
+        </details>
       </div>
-      <section className="panel report-panel">
+      <details className="panel report-panel"><summary className="panel-head"><strong>Lý do khách chưa mua lại</strong></summary>
         <div className="panel-head">
           <div>
             <h2>Lý do khách chưa mua lại</h2>
@@ -744,7 +745,7 @@ export default async function ReportsPage({
             );
           })}
         </div>
-      </section>
+      </details>
       {hasPermission(user, "tickets") && <details className="panel list-panel">
         <summary className="panel-head">Phản ứng sức khỏe theo SKU và số lô · {healthCases.length} phiếu</summary>
         <div className="table-wrap"><table><thead><tr><th>Tháng</th><th>SKU</th><th>Số lô</th><th>Số phiếu</th></tr></thead>
@@ -753,7 +754,7 @@ export default async function ReportsPage({
             {!healthCases.length && <tr><td colSpan={4}>Chưa có phiếu liên quan sức khỏe trong kỳ.</td></tr>}
           </tbody><tfoot className="report-total"><tr><th scope="row" colSpan={3}>Tổng cộng</th><td>{healthCases.length}</td></tr></tfoot></table></div>
       </details>}
-      <section className="panel list-panel">
+      <details className="panel list-panel"><summary className="panel-head"><strong>Đơn mua và doanh số theo kênh</strong></summary>
         <div className="panel-head"><h2>Đơn mua và doanh số theo kênh</h2>
           {canSeeAll(user) && !user?.mustChangePassword && <Link href="/reports/channels">
             Danh mục kênh bán{unmappedChannels.size ? ` · ${unmappedChannels.size} mã chưa phân loại` : ""}
@@ -764,7 +765,7 @@ export default async function ReportsPage({
               <td>{row.count}</td><td>{money.format(row.revenue)}</td></tr>)}
             <tr className="report-total"><th scope="row">Tổng cộng</th><td>{purchasedOrders.length}</td><td>{money.format([...salesByChannel.values()].reduce((sum, row) => sum + row.revenue, 0))}</td></tr>
           </tbody></table></div>
-      </section>
+      </details>
       {canSeeAll(user) && !user?.mustChangePassword && <MarketplaceOrderImport />}
       {showOrders && <section id="orders-in-period" className="panel list-panel">
         <div className="panel-head"><div><h2>Đơn mua từ {from} đến {to}</h2>
