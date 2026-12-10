@@ -2386,3 +2386,10 @@ details.panel > summary.panel-head {
 .report-grid .table-wrap {
   max-width: 100%;
 }
+
+.care-page-heading,
+.care-page-heading > .page-actions {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}

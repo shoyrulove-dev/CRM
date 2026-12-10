@@ -232,7 +232,7 @@ export default async function CarePage({
   const cleanupLabels = { archive: "Đề xuất lưu trữ", reschedule: "Đề xuất dời hạn", review: "Cần rà lại" };
   return (
     <>
-      <div className="page-heading compact">
+      <div className="page-heading compact care-page-heading">
         <div>
           <p className="eyebrow">CHĂM SÓC KHÁCH HÀNG</p>
           <h1>Lịch chăm sóc</h1>
