@@ -12,7 +12,7 @@ import { skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "./sales-channel-map";
 import { customerDepletionDates } from "./customer-sku-preview";
 import {
-  classifyPurchases, countDailyCare, countProductPurchases, purchaseLabels, summarizePurchases,
+  classifyPurchases, countDailyCare, countProductPurchases, periodKey, purchaseLabels, summarizePurchases,
   type CustomerReportView,
 } from "./customer-report-metrics";
 
@@ -39,6 +39,7 @@ export type CustomerReportFilters = {
   careChannel?: string;
   detailEmployee?: string;
   detailGroup?: string;
+  purchasePeriod?: string;
 };
 
 export async function getDailyCareDetails(day: string, employee: string, user: SessionUser) {
@@ -292,7 +293,8 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     };
     return {
       headers: ["Ngày", "Mã đơn", "Kênh", "Mã khách", "Khách hàng", "Phụ trách CRM", "Người bán Haravan", "Doanh số", "Phân loại trên đơn", "Phân loại đối chiếu", "Mã đơn đầu đối chiếu", "Kết quả đối chiếu"],
-      rows: classified.filter(({ order }) => inRange(order.orderDate) && (!owner || (order.owner?.trim() || "Chưa phân công") === owner))
+      rows: classified.filter(({ order }) => inRange(order.orderDate) &&
+        (!filters.purchasePeriod || periodKey(reportDay(order.orderDate), unit) === filters.purchasePeriod) && (!owner || (order.owner?.trim() || "Chưa phân công") === owner))
         .map(({ order, kind, firstCode, repeat, historical }) => [reportDay(order.orderDate), order.code, order.channel || "Chưa rõ", order.customerId, names.get(order.customerId) || "", order.owner?.trim() || "Chưa phân công", order.salesperson || "", order.total, order.purchaseType === "Mua mới" ? "Tạm xếp mua mới" : order.purchaseType, purchaseLabels[kind], firstCode,
           !order.customerId ? "Thiếu mã khách" : historical ? "Có lịch sử mua đã duyệt" : repeat && order.purchaseType !== "Mua lại" ? "Có đơn trước trong CRM"
             : kind === "unknown" ? "Thiếu dữ liệu đơn đầu hoặc SKU" : kind === "new" ? "Cần lịch sử mua cũ để xác nhận" : "Khớp nhóm mua lại"]),

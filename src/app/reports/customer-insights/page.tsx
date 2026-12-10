@@ -64,7 +64,7 @@ async function saveAttributionDays(form: FormData) {
 }
 
 export default async function CustomerInsightsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string; detailGroup?: string }>;
+  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string; detailGroup?: string; purchasePeriod?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, "reports")) redirect("/");
@@ -83,6 +83,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
     source: view === "sales-retention" || view === "sales-ltv12" ? (params.source || "").slice(0, 160) : "",
     customer: legacySales || view === "care-days" ? "" : (params.customer || "").trim().slice(0, 100),
     product: legacySales || view === "care-days" ? "" : (params.product || "").trim().slice(0, 100),
+    purchasePeriod: view === "sales-orders" ? (params.purchasePeriod || "").slice(0, 10) : "",
     unit: params.unit && Object.hasOwn(reviewPeriods, params.unit) ? params.unit : "month",
   };
   const report = await getCustomerReport(view, {
@@ -114,17 +115,13 @@ export default async function CustomerInsightsPage({ searchParams }: {
     const sku = value("SKU");
     const order = value("Mã đơn");
     const customer = value("Mã khách");
-    const cohort = value("Tháng mua đầu");
-    const periodKey = value("Kỳ");
     const employee = value("Phụ trách CRM");
-    const yearMonth = /^\d{4}-\d{2}$/.test(cohort || periodKey) ? cohort || periodKey : "";
-    const starts = yearMonth ? `${yearMonth}-01` : /^\d{4}-\d{2}-\d{2}$/.test(periodKey) ? periodKey : from;
-    const ends = yearMonth ? new Date(Date.UTC(Number(yearMonth.slice(0, 4)), Number(yearMonth.slice(5)), 0)).toISOString().slice(0, 10)
-      : starts === periodKey ? starts : to;
-    const range = { from: starts > from ? starts : from, to: ends < to ? ends : to };
-    if (order) return { label: "Mở đơn hàng", href: `/reports?${new URLSearchParams({ ...viewFilter, orders: "1", order })}#orders-in-period` };
+    if (order) return { label: "Mở đơn hàng", href: `/reports?${new URLSearchParams({
+      ...viewFilter, owner: view === "sales-attribution" ? "" : filters.owner, orders: "1", order,
+    })}#orders-in-period` };
     if (view === "sales-review") return { label: "Xem đơn trong kỳ",
-      href: `${pathname}?${new URLSearchParams({ ...viewFilter, ...range, view: "sales-orders", owner: employee.startsWith("Tổng ") ? filters.owner : employee || filters.owner })}` };
+      href: `${pathname}?${new URLSearchParams({ ...viewFilter, view: "sales-orders", unit: filters.unit, purchasePeriod: value("Kỳ"),
+        owner: employee === "Tổng toàn đội" || employee === "Tổng theo bộ lọc" ? filters.owner : employee || filters.owner })}` };
     if (sku && view !== "product-history") return { label: "Xem khách và lịch sử mua SKU",
       href: `${pathname}?${new URLSearchParams({ ...viewFilter, view: "product-history", product: sku, customer: filters.customer })}` };
     if (customer && hasPermission(user, "customers")) return { label: "Mở lịch sử bán hàng của khách", href: `/customers/${encodeURIComponent(customer)}?tab=orders` };
@@ -145,6 +142,8 @@ export default async function CustomerInsightsPage({ searchParams }: {
     </div>
     <form className="panel report-filter" method="get">
       <input type="hidden" name="view" value={view} />
+      {filters.purchasePeriod && <><input type="hidden" name="purchasePeriod" value={filters.purchasePeriod} /><input type="hidden" name="unit" value={filters.unit} />
+        <Link className="chip" href={`${pathname}?${new URLSearchParams({ ...viewFilter, view: "sales-review", unit: filters.unit })}`}>Kỳ {filters.purchasePeriod} · Về báo cáo kỳ</Link></>}
       <label>Từ ngày<input name="from" type="date" defaultValue={from} required /></label>
       <label>Đến ngày<input name="to" type="date" defaultValue={to} required /></label>
       {manager && <label>{view === "care-days" || view === "sales-attribution" || view === "sales-care-summary" ? "Nhân viên chăm sóc" : "Phụ trách CRM"}

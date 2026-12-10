@@ -31,6 +31,7 @@ export async function GET(request: NextRequest) {
       source: (p.get("source") || "").slice(0, 160),
       customer: (p.get("customer") || "").trim().slice(0, 100),
       product: (p.get("product") || "").trim().slice(0, 100),
+      purchasePeriod: template === "sales-orders" ? (p.get("purchasePeriod") || "").slice(0, 10) : "",
       unit: Object.hasOwn(reviewPeriods, unit) ? unit : "month",
     }, user);
     const file = await createExcelFile(customerReportViews[template].slice(0, 31), headers, [...rows, customerReportTotal(template, rows, headers.length)]);
