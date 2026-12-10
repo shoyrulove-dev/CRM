@@ -2356,3 +2356,14 @@ details.panel > summary.panel-head {
   grid-template-columns: minmax(6rem, 1fr) minmax(3rem, 2fr) auto;
 }
 .report-bars meter { width: 100%; }
+
+.report-channel-share { display:flex; flex-wrap:wrap; gap:1.25rem; align-items:center; padding:0 1.25rem 1.25rem; }
+.report-donut { display:grid; place-items:center; width:9rem; aspect-ratio:1; border-radius:50%; }
+.report-donut b { display:grid; place-items:center; width:65%; aspect-ratio:1; border-radius:50%; background:var(--surface, #fff); }
+.report-channel-share ul { list-style:none; padding:0; margin:.5rem 0 0; }
+.report-channel-share li i { display:inline-block; width:.7em; height:.7em; margin-right:.5em; border-radius:50%; }
+.report-employee-bars { display:grid; gap:.15rem; }
+.report-employee-bars meter { height:.6rem; }
+.report-employee-bars meter:nth-child(1)::-webkit-meter-optimum-value { background:#18344c; }
+.report-employee-bars meter:nth-child(2)::-webkit-meter-optimum-value { background:#28736a; }
+.report-employee-bars meter:nth-child(3)::-webkit-meter-optimum-value { background:#c39e44; }

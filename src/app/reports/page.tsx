@@ -36,7 +36,7 @@ const inRange = reportInRange;
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; owner?: string; channel?: string; orders?: string; page?: string; detail?: string; detailPage?: string; idle?: string; occasion?: string; product?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; owner?: string; channel?: string; orders?: string; page?: string; detail?: string; detailPage?: string; idle?: string; occasion?: string; product?: string; order?: string }>;
 }) {
   const params = await searchParams, user = await getCurrentUser();
   if (!hasPermission(user, "reports")) redirect("/");
@@ -201,8 +201,18 @@ export default async function ReportsPage({
   }
   const chartChannels = [...repurchaseByChannel].sort((a, b) => b[1] - a[1]);
   const chartRevenueMax = Math.max(1, ...chartChannels.map(([, value]) => value));
+  const channelColors = ["#18344c", "#28736a", "#c39e44", "#57788b", "#986d45", "#827b9c"];
+  const orderCounts = [...salesByChannel].filter(([, row]) => row.count > 0).sort((a, b) => b[1].count - a[1].count);
+  const totalChannelOrders = orderCounts.reduce((sum, [, row]) => sum + row.count, 0);
+  let arcStart = 0;
+  const orderArcs = orderCounts.map(([channel, row], i) => {
+    const start = arcStart;
+    arcStart += row.count / totalChannelOrders * 100;
+    return { channel, count: row.count, color: channelColors[i % channelColors.length], start, end: arcStart };
+  });
   const chartCareMax = Math.max(1, ...rows.map(row => row.care));
   const detailOrders = showOrders ? sourceOrders.filter(item => {
+    if (params.order && item.code !== params.order) return false;
     const effective = effectiveReportOrder(item);
     if (!orderMatches(effective) && !(canSeeAll(user) && orderMatches(item))) return false;
     return (!item.reportAdjustment?.excluded && reportSalesEligible(item) && effective.status === "Mua hàng" && inRange(effective.orderDate, from, to)) ||
@@ -211,7 +221,7 @@ export default async function ReportsPage({
   const orderSize = 25;
   const orderPage = Math.min(Math.max(1, Math.floor(Number(params.page) || 1)), Math.max(1, Math.ceil(detailOrders.length / orderSize)));
   const reportParams = { from, to, ...(params.owner ? { owner: params.owner } : {}), ...(params.channel ? { channel: params.channel } : {}), ...(selectedSku ? { product: selectedSku } : {}) };
-  const orderParams = { ...reportParams, orders: "1" };
+  const orderParams = { ...reportParams, orders: "1", ...(params.order ? { order: params.order } : {}) };
   const orderLink = new URLSearchParams(orderParams);
   const seenProducts = new Map<string, Set<string>>();
   const classifications = classifyPurchases(data.orders, history).map(row => {
@@ -432,16 +442,26 @@ export default async function ReportsPage({
               <strong>{money.format(revenue)}</strong>
             </li>)}
           </ul>
+          {orderArcs.length > 0 && <div className="report-channel-share">
+            <div className="report-donut" aria-hidden="true" style={{ background: `conic-gradient(${orderArcs.map(arc => `${arc.color} ${arc.start}% ${arc.end}%`).join(",")})` }}><b>{totalChannelOrders} đơn</b></div>
+            <div><strong>Tỷ trọng đơn mua theo kênh</strong><ul>
+              {orderArcs.map(arc => <li key={arc.channel}><i style={{ backgroundColor: arc.color }} />{salesChannelLabel(channelMap, arc.channel)} · {arc.count} đơn · {(100 * arc.count / totalChannelOrders).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</li>)}
+            </ul></div>
+          </div>}
           {!chartChannels.length && <div className="panel-head"><p>Chưa có doanh thu mua lại trong kỳ.</p></div>}
         </details>
         <details className="panel" open>
           <summary className="panel-head"><strong>Kết quả chăm sóc theo nhân viên</strong></summary>
-          <div className="panel-head"><p>Lượt liên lạc được trên tổng lượt chăm trong kỳ.</p></div>
+          <div className="panel-head"><p>Lượt chăm, lượt liên lạc được và kết quả mua lại hoặc hẹn mua trong kỳ.</p></div>
           <ul className="report-bars">
             {rows.filter(row => row.care).map(row => <li key={row.name}>
               <span>{row.name}</span>
-              <meter min={0} max={chartCareMax} value={row.contacted} aria-label={`Liên lạc được · ${row.name}`} />
-              <strong>{row.contacted}/{row.care}</strong>
+              <div className="report-employee-bars">
+                <meter min={0} max={chartCareMax} value={row.care} aria-label="Lượt chăm" />
+                <meter min={0} max={chartCareMax} value={row.contacted} aria-label="Liên lạc được" />
+                <meter min={0} max={chartCareMax} value={row.buy + row.appointments} aria-label="Mua lại hoặc hẹn mua" />
+              </div>
+              <strong>{row.care} / {row.contacted} / {row.buy + row.appointments}</strong>
             </li>)}
           </ul>
           {!rows.some(row => row.care) && <div className="panel-head"><p>Chưa có lượt chăm sóc trong kỳ.</p></div>}

@@ -88,7 +88,6 @@ export default async function CustomerInsightsPage({ searchParams }: {
   const report = await getCustomerReport(view, {
     ...filters, detailEmployee: params.detailEmployee, careChannel: view === "sales-care-summary" ? params.detailChannel : undefined,
   }, user);
-  const customerColumn = report.headers.indexOf("Mã khách");
   const totals = customerReportTotal(view, report.rows, report.headers.length);
   const size = 25;
   const page = Math.min(Math.max(1, Math.ceil(report.rows.length / size)), Math.max(1, Math.floor(Number(params.page) || 1)));
@@ -107,6 +106,27 @@ export default async function CustomerInsightsPage({ searchParams }: {
   const viewFilter = { from, to, channel: filters.channel, owner: filters.owner };
   const canApplyRfm = view === "sales-rfm" && manager && !user.mustChangePassword && hasPermission(user, "customers") &&
     to >= reportDay(new Date().toISOString());
+  function relatedDetail(row: (string | number)[]) {
+    const value = (column: string) => String(row[report.headers.indexOf(column)] ?? "");
+    const sku = value("SKU");
+    const order = value("Mã đơn");
+    const customer = value("Mã khách");
+    const cohort = value("Tháng mua đầu");
+    const periodKey = value("Kỳ");
+    const employee = value("Phụ trách CRM");
+    const yearMonth = /^\d{4}-\d{2}$/.test(cohort || periodKey) ? cohort || periodKey : "";
+    const starts = yearMonth ? `${yearMonth}-01` : /^\d{4}-\d{2}-\d{2}$/.test(periodKey) ? periodKey : from;
+    const ends = yearMonth ? new Date(Date.UTC(Number(yearMonth.slice(0, 4)), Number(yearMonth.slice(5)), 0)).toISOString().slice(0, 10)
+      : starts === periodKey ? starts : to;
+    const range = { from: starts > from ? starts : from, to: ends < to ? ends : to };
+    if (order) return { label: "Mở đơn hàng", href: `/reports?${new URLSearchParams({ ...viewFilter, orders: "1", order })}#orders-in-period` };
+    if (view === "sales-review" || view === "sales-retention") return { label: view === "sales-retention" ? "Xem đơn trong tháng mua đầu" : "Xem đơn trong kỳ",
+      href: `${pathname}?${new URLSearchParams({ ...viewFilter, ...range, view: "sales-orders", owner: employee.startsWith("Tổng ") ? filters.owner : employee || filters.owner })}` };
+    if (sku && view !== "product-history") return { label: "Xem khách và lịch sử mua SKU",
+      href: `${pathname}?${new URLSearchParams({ ...viewFilter, view: "product-history", product: sku, customer: filters.customer })}` };
+    if (customer && hasPermission(user, "customers")) return { label: "Mở lịch sử bán hàng của khách", href: `/customers/${encodeURIComponent(customer)}?tab=orders` };
+    return null;
+  }
   return <>
     <div className="page-heading compact">
       <div><p className="eyebrow">PHÂN TÍCH KHÁCH HÀNG</p><h1>{customerReportViews[view]}</h1></div>
@@ -183,8 +203,9 @@ export default async function CustomerInsightsPage({ searchParams }: {
             {totals.slice(1).map((value, index) => <td key={index}>{typeof value === "number" ? value.toLocaleString("vi-VN") : "—"}</td>)}
             <td />{canApplyRfm && <td />}
           </tr>
-            {report.rows.slice((page - 1) * size, page * size).map((row, index) =>
-              <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}
+            {report.rows.slice((page - 1) * size, page * size).map((row, index) => {
+              const detail = relatedDetail(row);
+              return <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}
                 {view === "care-days" && <td><Link className="secondary-button"
                   href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailDay: String(row[0]) })}#daily-care-detail`}>Xem chi tiết</Link></td>}
                 {view === "sales-care-summary" && <td><Link className="secondary-button"
@@ -194,13 +215,11 @@ export default async function CustomerInsightsPage({ searchParams }: {
                   <dl>{report.headers.map((header, column) => <div key={column}>
                     <dt>{header}</dt><dd>{row[column] ?? "—"}</dd>
                   </div>)}</dl>
-                  {customerColumn >= 0 && row[customerColumn] && hasPermission(user, "customers") && <Link
-                    href={`/customers/${encodeURIComponent(String(row[customerColumn]))}`}>Mở hồ sơ khách</Link>}
-
+                  {detail && <Link href={detail.href}>{detail.label}</Link>}
                 </details></td>}
                 {canApplyRfm && <td>{row.at(-1) !== "Chờ đánh giá theo chu kỳ SKU" && <form action={applyRfmGroup.bind(null, String(row[0]))}>
                   <button className="secondary-button">Lưu nhóm RFM</button>
-                </form>}</td>}</tr>)}
+                </form>}</td>}</tr>; })}
             {!report.rows.length && <tr><td colSpan={report.headers.length + Number(canApplyRfm) + 1}>Chưa có dữ liệu theo bộ lọc.</td></tr>}
           </tbody>
 
