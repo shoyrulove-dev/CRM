@@ -538,8 +538,8 @@ export async function getCarePageData(params: { date?: string; from?: string; to
   const kindFilter = params.kind === "occasion" ? occasionFilter : params.kind === "treatment" ? { $nor: [occasionFilter] } : {};
   const scope = { ...base, ...(!("owner" in base) && params.owner ? { owner: params.owner } : {}),
     ...(params.careChannel ? { channel: params.careChannel } : {}),
-    $and: [kindFilter, ...(channelOrders ? [{ $or: [{ orderId: { $in: channelOrders.map(order => order.id).filter(Boolean) } },
-      { orderCode: { $in: channelOrders.map(order => order.code).filter(Boolean) } }] }] : [])],
+    ...(channelOrders ? { $and: [{ $or: [{ orderId: { $in: channelOrders.map(order => order.id).filter(Boolean) } },
+      { orderCode: { $in: channelOrders.map(order => order.code).filter(Boolean) } }] }] } : {}),
     ...(search ? { $or: [{ customerId: { $in: customerIds } }, { customer: { $regex: escapeSearch(search), $options: "i" } },
       { phone: { $regex: escapeSearch(search), $options: "i" } }] } : {}),
     deletedAt: { $exists: false },
@@ -568,7 +568,7 @@ export async function getCarePageData(params: { date?: string; from?: string; to
   }
   const col = (await getDatabase()).collection(collections.careTasks);
   const queue = [
-    { $match: { ...base, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
+    { $match: { ...base, ...kindFilter, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
     ...rollingCareQueue(todayBounds.$gte, true),
   ];
   const stats = async (condition: Record<string, unknown>) => summarize(
