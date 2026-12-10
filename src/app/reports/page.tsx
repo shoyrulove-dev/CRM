@@ -490,7 +490,7 @@ export default async function ReportsPage({
           </select></label>
           <button className="secondary-button">Lọc dịp lễ</button>
         </form>
-        <div className="table-scroll"><table><thead><tr><th>Nhân viên</th><th>Dịp lễ</th><th>Hoàn thành</th><th>Bỏ lỡ</th></tr></thead>
+        <div className="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Dịp lễ</th><th>Hoàn thành</th><th>Bỏ lỡ</th></tr></thead>
           <tbody>{[...occasionStats.values()].map(row => <tr key={JSON.stringify([row.owner, row.occasion])}>
             <td>{row.owner}</td><td>{row.occasion}</td><td>{row.done}</td><td>{row.missed}</td>
           </tr>)}</tbody>

@@ -256,6 +256,8 @@ export default async function CarePage({
         {cleanup && <>
           <form className="panel-head" action="/care#cleanup-preview">
             <input type="hidden" name="cleanup" value="1" />
+            {Object.entries(params).filter(([key, value]) => value && !["cleanup", "cleanupOwner", "cleanupSegment", "cleanupPage"].includes(key))
+              .map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
             <label>Nhân viên <select name="cleanupOwner" defaultValue={params.cleanupOwner || ""}>
               <option value="">Tất cả</option><option>Chưa phân công</option>
               {employees.map(employee => <option key={employee.id}>{employee.name}</option>)}
@@ -390,7 +392,7 @@ export default async function CarePage({
             <option value="missed">Bỏ lỡ</option>
           </select>
           <button className="secondary-button">Lọc nhiệm vụ</button>
-          <MonthShortcuts resetPath="/care" />
+          <MonthShortcuts resetPath={kind === "occasion" ? "/care?kind=occasion#care-list" : "/care#care-list"} />
         </form>
         <div className="care-list">
           {displayedTasks.map((item) => (
