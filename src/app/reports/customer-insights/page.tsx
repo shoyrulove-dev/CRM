@@ -86,6 +86,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
     unit: params.unit && Object.hasOwn(reviewPeriods, params.unit) ? params.unit : "month",
   };
   const report = await getCustomerReport(view, filters, user);
+  const customerColumn = report.headers.indexOf("Mã khách");
   const totals = customerReportTotal(view, report.rows, report.headers.length);
   const size = 25;
   const page = Math.min(Math.max(1, Math.ceil(report.rows.length / size)), Math.max(1, Math.floor(Number(params.page) || 1)));
@@ -187,6 +188,9 @@ export default async function CustomerInsightsPage({ searchParams }: {
                   <dl>{report.headers.map((header, column) => <div key={column}>
                     <dt>{header}</dt><dd>{row[column] ?? "—"}</dd>
                   </div>)}</dl>
+                  {customerColumn >= 0 && row[customerColumn] && hasPermission(user, "customers") && <Link
+                    href={`/customers/${encodeURIComponent(String(row[customerColumn]))}`}>Mở hồ sơ khách</Link>}
+
                 </details></td>}
                 {canApplyRfm && <td>{row.at(-1) !== "Chờ đánh giá theo chu kỳ SKU" && <form action={applyRfmGroup.bind(null, String(row[0]))}>
                   <button className="secondary-button">Lưu nhóm RFM</button>
