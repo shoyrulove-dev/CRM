@@ -238,6 +238,7 @@ export function CreateActivityButton({
                     <option value="Mua lại">Mua hàng</option>
                     <option>Cân nhắc</option><option>Đã mua đại lý</option><option>Từ chối</option>
                     <option>Yêu cầu đổi trả</option><option>Hẹn mua</option><option>Chưa mua</option>
+                    <option>Bình thường - dùng duy trì sức khỏe</option>
                   </> : <option>Không liên lạc được</option>}
                   <option>Hẹn gọi lại</option>
                 </select>
@@ -281,7 +282,7 @@ export function CreateActivityButton({
               </label>
               <label>
                 Mục tiêu sức khỏe
-                <select name="healthGoal"><option value="Bình thường - dùng duy trì sức khỏe">Bình thường - dùng duy trì sức khỏe</option>{healthGoals.filter(value => value !== "Bình thường - dùng duy trì sức khỏe").map(value => <option key={value}>{value}</option>)}</select>
+                <select name="healthGoal"><option value="">Chưa ghi nhận</option>{healthGoals.map(value => <option key={value}>{value}</option>)}</select>
               </label>
               </>}
               {interactionTab !== "complaint" && <label className="full">
