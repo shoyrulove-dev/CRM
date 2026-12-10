@@ -635,7 +635,7 @@ export default async function ReportsPage({
               <h2>Báo cáo kỳ và so sánh</h2>
             </div>
           </div>
-          <table>
+          <div className="table-wrap"><table>
             <thead>
               <tr>
                 <th>CHỈ SỐ</th>
@@ -664,7 +664,7 @@ export default async function ReportsPage({
                 previousActivities.length,
               )}
             </tbody>
-          </table>
+          </table></div>
         </details>
         <details className="panel"><summary className="panel-head"><strong>Kỷ luật chăm sóc</strong></summary>
           <div className="panel-head">
@@ -705,7 +705,7 @@ export default async function ReportsPage({
               <p>Các chỉ số trong kỳ dùng cùng bộ lọc ngày và nhân viên. Mỗi khách chỉ tính một lần.</p>
             </div>
           </div>
-          <table>
+          <div className="table-wrap"><table>
             <tbody>
               <tr>
                 <td>Khách có đơn mua trong kỳ</td>
@@ -746,7 +746,7 @@ export default async function ReportsPage({
                 </td>
               </tr>
             </tbody>
-          </table>
+          </table></div>
           <p className="report-formula">Doanh thu mua lại = tổng giá trị đơn Mua lại có trạng thái Mua hàng trong kỳ. Đơn hủy/đơn trả hàng không được cộng. Chỉ số này không chứng minh doanh thu phát sinh nhờ CSKH và chưa khấu trừ hoàn tiền từng phần nếu Haravan chưa cung cấp số liệu đó. Khách tái mua trong kỳ là khách có ít nhất một đơn Mua lại trong kỳ.</p>
         </details>
         <details className="panel report-panel"><summary className="panel-head"><strong>Hiệu quả theo kênh</strong></summary>
@@ -756,7 +756,7 @@ export default async function ReportsPage({
               <p>Liên lạc và chốt theo từng kênh chăm sóc</p>
             </div>
           </div>
-          <table>
+          <div className="table-wrap"><table>
             <thead>
               <tr>
                 <th>KÊNH</th>
@@ -780,7 +780,7 @@ export default async function ReportsPage({
               <td>{channelTotals.visits ? `${(100 * channelTotals.contacted / channelTotals.visits).toFixed(1)}%` : "—"}</td>
               <td>{channelTotals.visits ? `${(100 * channelTotals.closed / channelTotals.visits).toFixed(1)}%` : "—"}</td>
             </tr></tfoot>
-          </table>
+          </table></div>
         </details>
       </div>
       <details className="panel report-panel"><summary className="panel-head"><strong>Lý do khách chưa mua lại</strong></summary>

@@ -1247,6 +1247,7 @@ td:has(> svg) {
 }
 .report-filter {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: 12px;
   padding: 14px 16px;
@@ -1924,7 +1925,7 @@ td:has(> svg) {
 }
 .report-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 15px;
 }
 .discipline-list {
@@ -1973,7 +1974,7 @@ td:has(> svg) {
     grid-template-columns: 1fr 1fr;
   }
   .report-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 450px) {
@@ -2367,3 +2368,21 @@ details.panel > summary.panel-head {
 .report-employee-bars meter:nth-child(1)::-webkit-meter-optimum-value { background:#18344c; }
 .report-employee-bars meter:nth-child(2)::-webkit-meter-optimum-value { background:#28736a; }
 .report-employee-bars meter:nth-child(3)::-webkit-meter-optimum-value { background:#c39e44; }
+
+
+.report-grid > *,
+.care-tools-grid > *,
+.report-filter > label,
+.report-filter select,
+.report-filter input,
+.report-channel-share > div {
+  min-width: 0;
+  max-width: 100%;
+}
+.report-bars li > span,
+.report-channel-share li {
+  overflow-wrap: anywhere;
+}
+.report-grid .table-wrap {
+  max-width: 100%;
+}
