@@ -117,7 +117,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
     const customer = value("Mã khách");
     const employee = value("Phụ trách CRM");
     if (order) return { label: "Mở đơn hàng", href: `/reports?${new URLSearchParams({
-      ...viewFilter, owner: view === "sales-attribution" ? "" : filters.owner, orders: "1", order,
+      ...viewFilter, owner: "", orders: "1", order,
     })}#orders-in-period` };
     if (view === "sales-review") return { label: "Xem đơn trong kỳ",
       href: `${pathname}?${new URLSearchParams({ ...viewFilter, view: "sales-orders", unit: filters.unit, purchasePeriod: value("Kỳ"),

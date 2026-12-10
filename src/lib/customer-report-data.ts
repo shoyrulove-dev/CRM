@@ -1,5 +1,5 @@
 import "server-only";
-import { effectiveReportOrders, orderRevenueShares } from "./order-report-adjustment";
+import { creditedOrderRevenue, effectiveReportOrders, orderRevenueShares } from "./order-report-adjustment";
 import { loadPurchaseHistory } from "./purchase-history";
 import { dayBounds } from "./month-range";
 import type { CareActivity } from "./types";
@@ -291,13 +291,24 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       headers: ["Kỳ", "Phụ trách CRM", "Đơn mua", "Doanh số", "Khách mua", "Khách mua lần đầu", "Tỷ lệ khách mua lần đầu (%)", "Khách mua lại", "Đơn chỉ mua SP cũ", "Đơn chỉ mua SP mới", "Đơn mua cả cũ lẫn mới", "Đơn chưa đủ dữ liệu", "Doanh thu mua lại"],
       rows: summarizePurchases(classified, from, to, owner, unit), employees, channels,
     };
+    const selectedOrders = classified.filter(({ order }) => inRange(order.orderDate) &&
+      (!filters.purchasePeriod || periodKey(reportDay(order.orderDate), unit) === filters.purchasePeriod));
     return {
-      headers: ["Ngày", "Mã đơn", "Kênh", "Mã khách", "Khách hàng", "Phụ trách CRM", "Người bán Haravan", "Doanh số", "Phân loại trên đơn", "Phân loại đối chiếu", "Mã đơn đầu đối chiếu", "Kết quả đối chiếu"],
-      rows: classified.filter(({ order }) => inRange(order.orderDate) &&
-        (!filters.purchasePeriod || periodKey(reportDay(order.orderDate), unit) === filters.purchasePeriod) && (!owner || (order.owner?.trim() || "Chưa phân công") === owner))
-        .map(({ order, kind, firstCode, repeat, historical }) => [reportDay(order.orderDate), order.code, order.channel || "Chưa rõ", order.customerId, names.get(order.customerId) || "", order.owner?.trim() || "Chưa phân công", order.salesperson || "", order.total, order.purchaseType === "Mua mới" ? "Tạm xếp mua mới" : order.purchaseType, purchaseLabels[kind], firstCode,
+      headers: ["Ngày", "Mã đơn", "Kênh", "Mã khách", "Khách hàng", "Phụ trách CRM", "Người bán Haravan",
+        owner ? "Doanh số ghi nhận" : "Doanh số", "Phân loại trên đơn", "Phân loại đối chiếu", "Mã đơn đầu đối chiếu", "Kết quả đối chiếu",
+        ...(owner ? ["Vai trò trên đơn", "Số đơn tính cho nhân viên", "Giá trị đơn"] : [])],
+      rows: selectedOrders.flatMap(({ order, kind, firstCode, repeat, historical }) => {
+        const primary = order.owner?.trim() || "Chưa phân công";
+        const normalized = { ...order, owner: primary };
+        const isPrimary = primary === owner;
+        if (owner && !isPrimary && !orderRevenueShares(normalized).some(share => share.employee === owner)) return [];
+        return [[reportDay(order.orderDate), order.code, order.channel || "Chưa rõ", order.customerId, names.get(order.customerId) || "",
+          primary, order.salesperson || "", creditedOrderRevenue(normalized, owner),
+          order.purchaseType === "Mua mới" ? "Tạm xếp mua mới" : order.purchaseType, purchaseLabels[kind], firstCode,
           !order.customerId ? "Thiếu mã khách" : historical ? "Có lịch sử mua đã duyệt" : repeat && order.purchaseType !== "Mua lại" ? "Có đơn trước trong CRM"
-            : kind === "unknown" ? "Thiếu dữ liệu đơn đầu hoặc SKU" : kind === "new" ? "Cần lịch sử mua cũ để xác nhận" : "Khớp nhóm mua lại"]),
+            : kind === "unknown" ? "Thiếu dữ liệu đơn đầu hoặc SKU" : kind === "new" ? "Cần lịch sử mua cũ để xác nhận" : "Khớp nhóm mua lại",
+          ...(owner ? [isPrimary ? "Phụ trách chính" : "Được chia doanh số", Number(isPrimary), order.total] : [])]];
+      }),
       employees, channels,
     };
   }

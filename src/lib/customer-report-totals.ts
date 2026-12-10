@@ -11,7 +11,7 @@ const additiveColumns: Record<CustomerReportView, readonly number[]> = {
   "sales-retention": [1],
   "sales-rfm": [4, 5],
   "sales-review": [2, 3, 8, 9, 10, 11, 12],
-  "sales-orders": [7],
+  "sales-orders": [7, 13],
 };
 
 export function customerReportTotal(view: CustomerReportView, rows: (string | number)[][], width: number) {
