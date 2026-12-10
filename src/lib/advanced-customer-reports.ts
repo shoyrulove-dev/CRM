@@ -106,7 +106,7 @@ export function skuCycleRows(orders: SalesOrder[], configs: Map<string, number>,
   });
 }
 
-export function ltv12Rows(orders: SalesOrder[], history: Map<string, PurchaseBaseline>, include: (order: SalesOrder) => boolean, asOf: string) {
+export function ltv12Rows(orders: SalesOrder[], history: Map<string, PurchaseBaseline>, include: (order: SalesOrder) => boolean, asOf: string, onBuyer?: (sku: string, first: SalesOrder, mature: boolean, revenue: number) => void) {
   const buyers = new Map<string, SalesOrder[]>();
   for (const order of orders) {
     const day = reportDay(order.orderDate);
@@ -130,6 +130,7 @@ export function ltv12Rows(orders: SalesOrder[], history: Map<string, PurchaseBas
       const row = groups.get(sku) ?? { name: name || sku, mature: 0, pending: 0, revenue: 0 };
       if (mature) { row.mature++; row.revenue += revenue; } else row.pending++;
       groups.set(sku, row);
+      onBuyer?.(sku, first, mature, revenue);
     }
   }
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([sku, row]) =>
@@ -160,7 +161,7 @@ export function attributeOrders(orders: SalesOrder[], activities: CareActivity[]
   });
 }
 
-export function monthlyRetentionRows(orders: SalesOrder[], history: Map<string, PurchaseBaseline>, include: (order: SalesOrder) => boolean, asOf: string) {
+export function monthlyRetentionRows(orders: SalesOrder[], history: Map<string, PurchaseBaseline>, include: (order: SalesOrder) => boolean, asOf: string, onBuyer?: (month: string, first: SalesOrder, months: number[]) => void) {
   const monthIndex = (day: string) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
   const buyers = new Map<string, SalesOrder[]>();
   for (const order of orders) {
@@ -178,9 +179,10 @@ export function monthlyRetentionRows(orders: SalesOrder[], history: Map<string, 
     const month = day.slice(0, 7);
     const row = cohorts.get(month) ?? { total: 0, months: Array<number>(12).fill(0) };
     row.total++;
-    for (const offset of new Set(list.map(order => monthIndex(reportDay(order.orderDate)) - monthIndex(day)))) {
-      if (offset >= 1 && offset <= 12) row.months[offset - 1]++;
-    }
+    const months = [...new Set(list.map(order => monthIndex(reportDay(order.orderDate)) - monthIndex(day)))]
+      .filter(offset => offset >= 1 && offset <= 12);
+    for (const offset of months) row.months[offset - 1]++;
+    onBuyer?.(month, first, months.filter(offset => monthIndex(month) + offset < monthIndex(asOf)).sort((a, b) => a - b));
     cohorts.set(month, row);
   }
   return [...cohorts.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([month, row]) =>

@@ -64,7 +64,7 @@ async function saveAttributionDays(form: FormData) {
 }
 
 export default async function CustomerInsightsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string }>;
+  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string; detailGroup?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, "reports")) redirect("/");
@@ -86,12 +86,15 @@ export default async function CustomerInsightsPage({ searchParams }: {
     unit: params.unit && Object.hasOwn(reviewPeriods, params.unit) ? params.unit : "month",
   };
   const report = await getCustomerReport(view, {
-    ...filters, detailEmployee: params.detailEmployee, careChannel: view === "sales-care-summary" ? params.detailChannel : undefined,
+    ...filters, detailGroup: params.detailGroup, detailEmployee: params.detailEmployee, careChannel: view === "sales-care-summary" ? params.detailChannel : undefined,
   }, user);
   const totals = customerReportTotal(view, report.rows, report.headers.length);
   const size = 25;
   const page = Math.min(Math.max(1, Math.ceil(report.rows.length / size)), Math.max(1, Math.floor(Number(params.page) || 1)));
   const pagination = { view, ...filters };
+  const groupDetails = report.groupDetails ?? [];
+  const groupPage = Math.min(pageNumber(params.detailPage), Math.max(1, Math.ceil(groupDetails.length / size)));
+  const hasGroupDetail = view === "sales-ltv12" || view === "sales-retention";
   const careDetails = report.careDetails ?? [];
   const careDetailPage = Math.min(pageNumber(params.detailPage), Math.max(1, Math.ceil(careDetails.length / size)));
   const selectedDay = validDay(params.detailDay);
@@ -120,7 +123,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
       : starts === periodKey ? starts : to;
     const range = { from: starts > from ? starts : from, to: ends < to ? ends : to };
     if (order) return { label: "Mở đơn hàng", href: `/reports?${new URLSearchParams({ ...viewFilter, orders: "1", order })}#orders-in-period` };
-    if (view === "sales-review" || view === "sales-retention") return { label: view === "sales-retention" ? "Xem đơn trong tháng mua đầu" : "Xem đơn trong kỳ",
+    if (view === "sales-review") return { label: "Xem đơn trong kỳ",
       href: `${pathname}?${new URLSearchParams({ ...viewFilter, ...range, view: "sales-orders", owner: employee.startsWith("Tổng ") ? filters.owner : employee || filters.owner })}` };
     if (sku && view !== "product-history") return { label: "Xem khách và lịch sử mua SKU",
       href: `${pathname}?${new URLSearchParams({ ...viewFilter, view: "product-history", product: sku, customer: filters.customer })}` };
@@ -210,7 +213,9 @@ export default async function CustomerInsightsPage({ searchParams }: {
                   href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailDay: String(row[0]) })}#daily-care-detail`}>Xem chi tiết</Link></td>}
                 {view === "sales-care-summary" && <td><Link className="secondary-button"
                   href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailEmployee: String(row[0]), detailChannel: String(row[1]) })}#care-revenue-detail`}>Xem chi tiết</Link></td>}
-                {view !== "care-days" && view !== "sales-care-summary" && <td><details>
+                {hasGroupDetail && <td><Link className="secondary-button"
+                  href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailGroup: String(row[0]) })}#group-detail`}>Xem chi tiết</Link></td>}
+                {!hasGroupDetail && view !== "care-days" && view !== "sales-care-summary" && <td><details>
                   <summary>Xem chi tiết</summary>
                   <dl>{report.headers.map((header, column) => <div key={column}>
                     <dt>{header}</dt><dd>{row[column] ?? "—"}</dd>
@@ -227,6 +232,19 @@ export default async function CustomerInsightsPage({ searchParams }: {
       </div>
       <Pagination page={page} size={size} total={report.rows.length} pathname={pathname} params={pagination} />
     </section>
+    {hasGroupDetail && params.detailGroup && report.rows.some(row => row[0] === params.detailGroup) && <section id="group-detail" className="panel list-panel">
+      <div className="panel-head"><div><h2>{view === "sales-ltv12" ? "Khách theo SKU đơn đầu" : "Khách theo tháng mua đầu"} · {params.detailGroup}</h2>
+        <p>{groupDetails.length.toLocaleString("vi-VN")} khách trong nhóm</p></div>
+        <Link className="secondary-button" href={`${pathname}?${new URLSearchParams(reportQuery)}`}>Đóng chi tiết</Link></div>
+      <div className="table-wrap"><table><thead><tr><th>Khách hàng</th><th>Đơn đầu</th><th>Ngày mua đầu</th>
+        <th>{view === "sales-ltv12" ? "Doanh thu 12 tháng" : "Tháng tái mua đã kết thúc"}</th></tr></thead>
+        <tbody>{groupDetails.slice((groupPage - 1) * size, groupPage * size).map(row => <tr key={row.customerId}>
+          <td>{hasPermission(user, "customers") ? <Link href={`/customers/${encodeURIComponent(row.customerId)}?tab=orders`}>{row.name}</Link> : row.name}</td>
+          <td>{row.firstCode}</td><td>{row.firstDay}</td><td>{typeof row.value === "number" ? `${row.value.toLocaleString("vi-VN")} đ` : row.value}</td>
+        </tr>)}</tbody></table></div>
+      <Pagination page={groupPage} size={size} total={groupDetails.length} pathname={pathname} pageKey="detailPage"
+        params={{ ...reportQuery, detailGroup: params.detailGroup }} anchor="#group-detail" />
+    </section>}
     {view === "sales-care-summary" && params.detailEmployee !== undefined && params.detailChannel !== undefined && <section id="care-revenue-detail" className="panel list-panel">
       <div className="panel-head"><h2>{params.detailEmployee || "Chưa rõ nhân viên"} · {params.detailChannel || "Chưa rõ kênh"}</h2>
         <Link className="secondary-button" href={`${pathname}?${new URLSearchParams(reportQuery)}`}>Đóng chi tiết</Link></div>

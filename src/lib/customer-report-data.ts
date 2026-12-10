@@ -38,6 +38,7 @@ export type CustomerReportFilters = {
   includeUnattributed?: boolean;
   careChannel?: string;
   detailEmployee?: string;
+  detailGroup?: string;
 };
 
 export async function getDailyCareDetails(day: string, employee: string, user: SessionUser) {
@@ -134,6 +135,12 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   }
   const sourceOptions = [...new Set([...sources.values(), "Chưa có dữ liệu", filters.source || ""].filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
   const sourceMatches = (id: string) => !filters.source || (sources.get(id) ?? "Chưa có dữ liệu") === filters.source;
+  const groupDetails: { customerId: string; name: string; firstCode: string; firstDay: string; value: string | number }[] = [];
+  function addGroupDetail(group: string, first: typeof orders[number], value: string | number) {
+    if (filters.detailGroup !== group) return;
+    groupDetails.push({ customerId: first.customerId, name: names.get(first.customerId) || first.customerId,
+      firstCode: first.code, firstDay: reportDay(first.orderDate), value });
+  }
   if (view === "sales-retention") {
     const asOf = reportDay(new Date().toISOString());
     const history = await loadPurchaseHistory(orders.map(order => order.customerId));
@@ -142,7 +149,9 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       headers: ["Tháng mua đầu", "Số khách", ...Array.from({ length: 12 }, (_, i) => `Tháng +${i + 1} (%)`)],
       rows: monthlyRetentionRows(orders, history, order => inRange(order.orderDate) && channelMatches(order) && sourceMatches(order.customerId) &&
         (!owner || order.owner === owner) && (!needle || order.products?.some(line => `${line.sku} ${line.name}`.toLocaleLowerCase("vi").includes(needle))) &&
-        (!customer || `${order.customerId} ${names.get(order.customerId) || ""}`.toLocaleLowerCase("vi").includes(customer.toLocaleLowerCase("vi"))), asOf),
+        (!customer || `${order.customerId} ${names.get(order.customerId) || ""}`.toLocaleLowerCase("vi").includes(customer.toLocaleLowerCase("vi"))), asOf,
+        (month, first, months) => addGroupDetail(month, first, months.length ? months.map(offset => `+${offset}`).join(", ") : "—")),
+      groupDetails,
       employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels, sourceOptions,
     };
   }
@@ -246,7 +255,8 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       return skuCycleRows(orders, new Map(configs.map(row => [row._id, row.daysPerBox])),
         order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
     })() : ltv12Rows(orders, await loadPurchaseHistory(orders.map(order => order.customerId)),
-      order => matches(order) && sourceMatches(order.customerId) && includesText([order.customerId, names.get(order.customerId)], customer), asOf);
+      order => matches(order) && sourceMatches(order.customerId) && includesText([order.customerId, names.get(order.customerId)], customer), asOf,
+      (sku, first, mature, revenue) => addGroupDetail(sku, first, mature ? revenue : "Chưa đủ 12 tháng"));
     const healthCounts = new Map<string, number>();
     const reminderOutcomes = view === "sku-cycle" ? skuReminderOutcomes(orders,
       tasks.filter(task => (!owner || task.owner === owner) && includesText([task.customerId, names.get(task.customerId ?? "")], customer)),
@@ -269,7 +279,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
           return [...row, outcome?.reminders ?? 0, outcome?.reminders ? Number((100 * outcome.repurchases / outcome.reminders).toFixed(2)) : "",
             outcome?.cycles ?? 0, outcome?.cycles ? Number((100 * outcome.onCycle / outcome.cycles).toFixed(2)) : "",
             ...(showHealthCount ? [healthCounts.get(String(row[0])) ?? 0] : [])];
-        }), employees, channels, sourceOptions,
+        }), employees, channels, sourceOptions, groupDetails,
     };
   }
   if (view === "sales-review" || view === "sales-orders") {
