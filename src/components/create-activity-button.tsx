@@ -4,7 +4,7 @@ import { FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CreateTicketButton } from "./create-ticket-button";
 import { Modal } from "./modal";
-import type { Customer, SalesOrder } from "@/lib/types";
+import type { Customer, ProductOption, SalesOrder } from "@/lib/types";
 import { healthGoals } from "@/lib/customer-options";
 import { useCustomerOrders, type FormOrder } from "./use-customer-orders";
 import { noPurchaseReasons, validateCareOutcome } from "@/lib/care-outcome";
@@ -14,6 +14,7 @@ export function CreateActivityButton({
   orders,
   task,
   employees,
+  products,
   inline = false,
   customer,
   archivedTemplates,
@@ -23,6 +24,7 @@ export function CreateActivityButton({
   orders: SalesOrder[];
   task?: { id: string; orderId?: string; channel: string; purpose: string; owner: string; status: string };
   employees?: string[];
+  products?: ProductOption[];
   inline?: boolean;
   customer?: Pick<Customer, "id" | "name" | "phone" | "owner">;
   archivedTemplates?: string[];
@@ -250,7 +252,7 @@ export function CreateActivityButton({
                   {availableOrders.map(item => <option key={item.id} value={item.id}>{item.code} · {item.orderDate}</option>)}
                 </select>
               </label>}
-              {contact !== "Liên lạc được" || ["Hẹn gọi lại", "Hẹn mua", "Cân nhắc"].includes(result) ? <fieldset className="full">
+              {["Hẹn gọi lại", "Hẹn mua", "Cân nhắc"].includes(result) ? <fieldset className="full">
                 <legend>Lịch hẹn tiếp theo</legend>
                 <label>Ngày giờ <input type="datetime-local" value={followUp} required onChange={event => setFollowUp(event.target.value)} /></label>
                 <label>Kênh hẹn<select name="followUpChannel"><option value="call">Gọi điện</option><option value="same">Tiếp tục kênh hiện tại</option></select></label>
@@ -333,7 +335,7 @@ export function CreateActivityButton({
     </form>
   );
   const ticket = reactionDraft && customer && <CreateTicketButton
-      customers={[customer]} customerId={customerId} orders={availableOrders} orderCode={reactionDraft.orderCode} reactionSku={reactionDraft.sku}
+      customers={[customer]} employees={(employees || [customer.owner]).filter(Boolean).map(name => ({ id: name, name }))} customerId={customerId} orders={availableOrders} products={products} orderCode={reactionDraft.orderCode} reactionSku={reactionDraft.sku}
       initialOpen embedded={!reactionDraft.health} complaintTitle={reactionDraft.complaintTitle} requestId={requestId.current} reactionDraft={reactionDraft.health ? reactionDraft.note : undefined} requestDraft={!reactionDraft.health ? reactionDraft.note : undefined}
       onCancel={() => setReactionDraft(null)} onCreated={(id, description) => {
         if (!reactionDraft.health) complaintNote.current = description;

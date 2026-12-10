@@ -37,6 +37,7 @@ export type CustomerReportFilters = {
   from: string; to: string; owner: string; customer: string; product: string; unit: string; channel?: string; source?: string;
   includeUnattributed?: boolean;
   careChannel?: string;
+  detailEmployee?: string;
 };
 
 export async function getDailyCareDetails(day: string, employee: string, user: SessionUser) {
@@ -156,7 +157,8 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     for (const activity of activities) {
       if (inRange(activity.occurredAt) && (!owner || activity.employee === owner)) group(activity.employee, activity.channel).visits++;
     }
-    for (const { order, activity } of attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities, attributionDays)) {
+    const attributed = attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities, attributionDays);
+    for (const { order, activity } of attributed) {
       if (owner && activity.employee !== owner) continue;
       const row = group(activity.employee, activity.channel);
       row.orders++;
@@ -166,6 +168,14 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       headers: ["Nhân viên chăm sóc", "Kênh chăm sóc", "Lượt chăm trong kỳ", "Đơn được gắn", "Doanh thu được gắn", "Doanh thu / lượt chăm trong kỳ"],
       rows: [...groups.values()].sort((a, b) => b.revenue - a.revenue || a.employee.localeCompare(b.employee, "vi"))
         .map(row => [row.employee, row.channel, row.visits, row.orders, row.revenue, row.visits ? Math.round(row.revenue / row.visits) : ""]),
+      careDetails: filters.detailEmployee !== undefined && (!owner || owner === filters.detailEmployee)
+        ? [
+          ...activities.filter(item => item.employee === filters.detailEmployee && item.channel === filters.careChannel && inRange(item.occurredAt))
+            .map(item => ({ id: item.id, date: item.occurredAt, customerId: item.customerId, name: names.get(item.customerId), label: item.purpose, revenue: null })),
+          ...attributed.filter(({ activity }) => activity.employee === filters.detailEmployee && activity.channel === filters.careChannel)
+            .map(({ order, activity }) => ({ id: order.id, date: order.orderDate, customerId: order.customerId, name: names.get(order.customerId), label: `${order.code} · ${activity.purpose}`, revenue: order.total })),
+        ].sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+        : [],
       employees: [...new Set(activities.map(row => row.employee).filter(Boolean))].sort(), channels, attributionDays,
     };
   }

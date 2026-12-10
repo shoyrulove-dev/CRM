@@ -42,12 +42,13 @@ export async function GET(request: NextRequest) {
   const inRange = (value: string) => reportInRange(value, from || undefined, to || undefined);
   let name = "Chi tiết chăm sóc", headers: string[], rows: ExcelCell[][];
   if (template === "orders") {
+    const sku = (p.get("product") || "").trim().toUpperCase().slice(0, 100);
     const channelMap = await loadSalesChannels();
     name = "Đơn hàng Haravan";
     headers = ["Ngày tính", "Tháng", "Kênh bán", "Mã đơn hàng", "Tên khách", "Số điện thoại", "Tình trạng", "Sản phẩm", "SKU", "Số lượng", "Đơn giá", "Giảm giá dòng", "Thành tiền sản phẩm", "Tổng tiền đơn sau trừ ship", "Phụ trách CRM", "Người bán Haravan", "Phí ship"];
     headers.push("Số lượng bán", "Số lượng tặng", "Cách tách quà");
     const customerById = new Map(data.customers.map((item) => [item.id, item]));
-    rows = effectiveReportOrders(data.orders).filter((item) => inRange(item.orderDate) && (!owner || item.owner === owner) && (!channel || item.channel === channel)).flatMap((item) => {
+    rows = effectiveReportOrders(data.orders).filter((item) => inRange(item.orderDate) && (!owner || item.owner === owner) && (!channel || item.channel === channel) && (!sku || item.products.some(line => line.sku?.trim().toUpperCase() === sku))).flatMap((item) => {
       const customer = customerById.get(item.customerId);
       const products = item.products.length ? item.products : [null];
       return products.map((product, index) => {

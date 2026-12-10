@@ -36,7 +36,7 @@ const inRange = reportInRange;
 export default async function ReportsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string; owner?: string; channel?: string; orders?: string; page?: string; detail?: string; detailPage?: string; idle?: string; occasion?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; owner?: string; channel?: string; orders?: string; page?: string; detail?: string; detailPage?: string; idle?: string; occasion?: string; product?: string }>;
 }) {
   const params = await searchParams, user = await getCurrentUser();
   if (!hasPermission(user, "reports")) redirect("/");
@@ -90,7 +90,14 @@ export default async function ReportsPage({
   }
   const orderChannels = [...new Set([...data.orders.map(item => item.channel), ...sourceOrders.map(item => item.channel), params.channel].filter((value): value is string => Boolean(value)))].sort();
   const unmappedChannels = new Set(orderChannels.filter(channel => !channelMap.has(salesChannelKey(channel))));
-  const orderMatches = (item: { owner: string; channel: string }) =>
+  const selectedSku = (params.product || "").trim().toUpperCase().slice(0, 100);
+  const skuOptions = new Map(data.orders.flatMap(order => (order.products || []).filter(line => line.sku?.trim())
+    .map(line => [line.sku.trim().toUpperCase(), line.name] as const)));
+  if (selectedSku && !skuOptions.has(selectedSku)) skuOptions.set(selectedSku, selectedSku);
+  const productMatches = (order: Pick<typeof data.orders[number], "products">) =>
+    !selectedSku || order.products?.some(line => line.sku?.trim().toUpperCase() === selectedSku);
+  const orderMatches = (item: Pick<typeof data.orders[number], "owner" | "channel" | "products">) =>
+    productMatches(item) &&
     (!selectedEmployee || item.owner === selectedEmployee) && (!params.channel || item.channel === params.channel);
   const activities = data.activities.filter(
       (item) =>
@@ -178,9 +185,10 @@ export default async function ReportsPage({
         .length / activities.length
     : 0;
   const purchasedOrders = orders.filter((item) => item.status === "Mua hàng");
+  const repurchaseByChannel = new Map<string, number>();
   const salesByChannel = new Map<string, { count: number; revenue: number }>();
   for (const order of data.orders) {
-    if (order.status !== "Mua hàng" || !inRange(order.orderDate, from, to) || (params.channel && order.channel !== params.channel)) continue;
+    if (!productMatches(order) || order.status !== "Mua hàng" || !inRange(order.orderDate, from, to) || (params.channel && order.channel !== params.channel)) continue;
     const revenue = creditedOrderRevenue(order, selectedEmployee);
     const primary = !selectedEmployee || order.owner === selectedEmployee;
     if (!primary && !revenue) continue;
@@ -189,7 +197,11 @@ export default async function ReportsPage({
     if (primary) row.count++;
     row.revenue += revenue;
     salesByChannel.set(channel, row);
+    if (order.purchaseType === "Mua lại" && primary) repurchaseByChannel.set(channel, (repurchaseByChannel.get(channel) ?? 0) + order.total);
   }
+  const chartChannels = [...repurchaseByChannel].sort((a, b) => b[1] - a[1]);
+  const chartRevenueMax = Math.max(1, ...chartChannels.map(([, value]) => value));
+  const chartCareMax = Math.max(1, ...rows.map(row => row.care));
   const detailOrders = showOrders ? sourceOrders.filter(item => {
     const effective = effectiveReportOrder(item);
     if (!orderMatches(effective) && !(canSeeAll(user) && orderMatches(item))) return false;
@@ -198,7 +210,7 @@ export default async function ReportsPage({
   }).sort((a, b) => b.orderDate.localeCompare(a.orderDate) || (a.code || "").localeCompare(b.code || "")) : [];
   const orderSize = 25;
   const orderPage = Math.min(Math.max(1, Math.floor(Number(params.page) || 1)), Math.max(1, Math.ceil(detailOrders.length / orderSize)));
-  const reportParams = { from, to, ...(params.owner ? { owner: params.owner } : {}), ...(params.channel ? { channel: params.channel } : {}) };
+  const reportParams = { from, to, ...(params.owner ? { owner: params.owner } : {}), ...(params.channel ? { channel: params.channel } : {}), ...(selectedSku ? { product: selectedSku } : {}) };
   const orderParams = { ...reportParams, orders: "1" };
   const orderLink = new URLSearchParams(orderParams);
   const seenProducts = new Map<string, Set<string>>();
@@ -218,7 +230,7 @@ export default async function ReportsPage({
     seenProducts.set(order.customerId, seen);
     return { ...row, kind };
   });
-  const salesDetails = classifications.filter(({ order }) => inRange(order.orderDate, from, to) &&
+  const salesDetails = classifications.filter(({ order }) => productMatches(order) && inRange(order.orderDate, from, to) &&
     (!params.channel || order.channel === params.channel) &&
     (!selectedEmployee || orderRevenueShares(order).some(share => share.employee === selectedEmployee)));
   const revenueGroups: [string, string, PurchaseClass?][] = [
@@ -240,7 +252,7 @@ export default async function ReportsPage({
       if (!order.customerId || !orderMatches(order) || !inRange(order.orderDate, undefined, asOf)) continue;
       for (const line of order.products ?? []) {
         const sku = line.sku?.trim().toUpperCase();
-        if (!sku) continue;
+        if (!sku || (selectedSku && sku !== selectedSku)) continue;
         const key = JSON.stringify([order.customerId, sku]);
         const day = reportDay(order.orderDate);
         const row = products.get(key) ?? { customer: order.customerId, sku, name: line.name, last: day, value: 0 };
@@ -365,6 +377,11 @@ export default async function ReportsPage({
         </label>
         <label>Kênh đơn hàng<select name="channel" defaultValue={params.channel || ""}><option value="">Tất cả kênh</option>
           {orderChannels.map(channel => <option key={channel} value={channel}>{salesChannelLabel(channelMap, channel)}</option>)}</select></label>
+        <label>Sản phẩm<select name="product" defaultValue={selectedSku}>
+          <option value="">Tất cả sản phẩm</option>
+          {[...skuOptions].sort(([a], [b]) => a.localeCompare(b, "vi", { numeric: true })).map(([sku, name]) =>
+            <option key={sku} value={sku}>{sku} · {name}</option>)}
+        </select></label>
         {showOrders && <input type="hidden" name="orders" value="1" />}
         <button className="primary-button">Áp dụng</button>
         {reportQuickPeriods().map(period => <Link key={period.label} className="secondary-button"
@@ -404,6 +421,33 @@ export default async function ReportsPage({
           </div>
         </article>
       </section>
+      <div className="report-grid">
+        <details className="panel" open>
+          <summary className="panel-head"><strong>Doanh thu mua lại theo kênh</strong></summary>
+          <div className="panel-head"><p>Tổng giá trị đơn mua lại có sản phẩm đã chọn.</p></div>
+          <ul className="report-bars">
+            {chartChannels.map(([channel, revenue]) => <li key={channel}>
+              <span>{salesChannelLabel(channelMap, channel)}</span>
+              <meter min={0} max={chartRevenueMax} value={revenue} aria-label={salesChannelLabel(channelMap, channel)} />
+              <strong>{money.format(revenue)}</strong>
+            </li>)}
+          </ul>
+          {!chartChannels.length && <div className="panel-head"><p>Chưa có doanh thu mua lại trong kỳ.</p></div>}
+        </details>
+        <details className="panel" open>
+          <summary className="panel-head"><strong>Kết quả chăm sóc theo nhân viên</strong></summary>
+          <div className="panel-head"><p>Lượt liên lạc được trên tổng lượt chăm trong kỳ.</p></div>
+          <ul className="report-bars">
+            {rows.filter(row => row.care).map(row => <li key={row.name}>
+              <span>{row.name}</span>
+              <meter min={0} max={chartCareMax} value={row.contacted} aria-label={`Liên lạc được · ${row.name}`} />
+              <strong>{row.contacted}/{row.care}</strong>
+            </li>)}
+          </ul>
+          {!rows.some(row => row.care) && <div className="panel-head"><p>Chưa có lượt chăm sóc trong kỳ.</p></div>}
+          {selectedSku && <div className="panel-head"><p>Bộ lọc sản phẩm chỉ áp dụng cho chỉ số đơn hàng.</p></div>}
+        </details>
+      </div>
       {canSeeAll(user) && <details className="panel list-panel"><summary className="panel-head"><strong>Lý do từ chối liên hệ</strong></summary>
         <div className="panel-head"><div><h2>Lý do từ chối liên hệ</h2>
           <p>Mỗi khách tính theo lần cập nhật gần nhất trong kỳ. Bộ lọc nhân viên áp dụng theo người ghi nhận.</p></div></div>

@@ -283,7 +283,7 @@ export default async function CustomerProfilePage({
             orders={orderOptions}
             products={productCatalog}
           />}
-          {hasPermission(user, "care") && <CreateActivityButton customerId={customer.id} customer={customer} employees={canSeeAll(user) ? employees.map(employee => employee.name) : [user!.name]} orders={orderOptions}
+          {hasPermission(user, "care") && <CreateActivityButton products={productCatalog} customerId={customer.id} customer={customer} employees={canSeeAll(user) ? employees.map(employee => employee.name) : [user!.name]} orders={orderOptions}
             archivedTemplates={archiveTemplates.map(item => item.title)} zaloOnly={customer.contactRefusalReason === "zalo-only"} />}
         </div>
       </div>
@@ -494,7 +494,7 @@ export default async function CustomerProfilePage({
                   <div className="filter-chips">{[["", "Tất cả"], ["call", "Cuộc gọi"], ["message", "Tin nhắn Zalo/Facebook"], ["note", "Ghi chú"]].map(([value, label]) =>
                     <Link key={value} className={`chip ${(query.activityChannel || "") === value ? "active" : ""}`} href={`?tab=care&activityChannel=${value}`}>{label}</Link>)}</div>
                 </div>
-                <CreateActivityButton
+                <CreateActivityButton products={productCatalog}
                   customerId={customer.id}
                   orders={orderOptions} customer={customer} employees={canSeeAll(user) ? employees.map(employee => employee.name) : [user!.name]} archivedTemplates={archiveTemplates.map(item => item.title)}
                   zaloOnly={customer.contactRefusalReason === "zalo-only"}

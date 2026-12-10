@@ -2341,3 +2341,18 @@ details.panel > summary.panel-head {
   cursor: pointer;
   display: list-item;
 }
+
+.report-bars {
+  display: grid;
+  gap: .75rem;
+  list-style: none;
+  margin: 0;
+  padding: 0 1.25rem 1.25rem;
+}
+.report-bars li {
+  align-items: center;
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: minmax(6rem, 1fr) minmax(3rem, 2fr) auto;
+}
+.report-bars meter { width: 100%; }

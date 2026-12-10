@@ -518,7 +518,7 @@ export async function getCareTaskActivities(taskIds: string[], user: SessionUser
   }, { projection: { _id: 0, id: 1, taskId: 1, note: 1, result: 1, occurredAt: 1 } }).sort({ occurredAt: -1 }).toArray();
 }
 
-export async function getCarePageData(params: { date?: string; from?: string; to?: string; owner?: string; status?: string; task?: string; page?: string; q?: string; channel?: string; careChannel?: string }, user: SessionUser | null) {
+export async function getCarePageData(params: { date?: string; from?: string; to?: string; owner?: string; status?: string; task?: string; page?: string; q?: string; channel?: string; careChannel?: string; kind?: string }, user: SessionUser | null) {
   const size = 20;
   const requestedPage = Math.max(1, Math.min(1000000, Math.floor(Number(params.page) || 1)));
   const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
@@ -533,10 +533,13 @@ export async function getCarePageData(params: { date?: string; from?: string; to
   const channelOrders = params.channel && hasDatabase()
     ? await (await getDatabase()).collection(collections.orders).find({ channel: params.channel.slice(0, 120) },
       { projection: { id: 1, code: 1 } }).toArray() : null;
+  const isOccasion = (task: CareTask) => Boolean(task.occasion) || task.source === "birthday" || task.source === "holiday";
+  const occasionFilter = { $or: [{ source: { $in: ["birthday", "holiday"] } }, { occasion: { $exists: true, $nin: [null, ""] } }] };
+  const kindFilter = params.kind === "occasion" ? occasionFilter : params.kind === "treatment" ? { $nor: [occasionFilter] } : {};
   const scope = { ...base, ...(!("owner" in base) && params.owner ? { owner: params.owner } : {}),
     ...(params.careChannel ? { channel: params.careChannel } : {}),
-    ...(channelOrders ? { $and: [{ $or: [{ orderId: { $in: channelOrders.map(order => order.id).filter(Boolean) } },
-      { orderCode: { $in: channelOrders.map(order => order.code).filter(Boolean) } }] }] } : {}),
+    $and: [kindFilter, ...(channelOrders ? [{ $or: [{ orderId: { $in: channelOrders.map(order => order.id).filter(Boolean) } },
+      { orderCode: { $in: channelOrders.map(order => order.code).filter(Boolean) } }] }] : [])],
     ...(search ? { $or: [{ customerId: { $in: customerIds } }, { customer: { $regex: escapeSearch(search), $options: "i" } },
       { phone: { $regex: escapeSearch(search), $options: "i" } }] } : {}),
     deletedAt: { $exists: false },
@@ -552,7 +555,7 @@ export async function getCarePageData(params: { date?: string; from?: string; to
   if (!hasDatabase()) {
     const all = await listCareTasks(user);
     const bounds = scope.dueAt;
-    const scoped = all.filter(task => (!scope.owner || task.owner === scope.owner) && (!scope.id || task.id === scope.id) &&
+    const scoped = all.filter(task => (params.kind === "occasion" ? isOccasion(task) : params.kind !== "treatment" || !isOccasion(task)) && (!scope.owner || task.owner === scope.owner) && (!scope.id || task.id === scope.id) &&
       (!bounds?.$gte || task.dueAt >= bounds.$gte) && (!bounds?.$lte || task.dueAt <= bounds.$lte));
     const overdueTask = (task: CareTask) => task.status !== "done" && !!reportDay(task.dueAt) && reportDay(task.dueAt) < today;
     const selected = scoped.filter(task => !params.status || (params.status === "overdue" ? overdueTask(task) : task.status === params.status));

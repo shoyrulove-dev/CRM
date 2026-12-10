@@ -62,6 +62,7 @@ export default async function CarePage({
     specialCarePage?: string;
     attention?: string;
     careChannel?: string;
+    kind?: string;
     product?: string;
     lateBucket?: string;
     purchaseSort?: string;
@@ -71,6 +72,11 @@ export default async function CarePage({
   const params = await searchParams,
     user = await getCurrentUser();
   if (!user || !hasPermission(user, "care")) redirect("/");
+  const kind = params.kind === "occasion" ? "occasion" : params.kind === "special" ? "special" : "treatment";
+  function careLink(changes: Record<string, string>, anchor = "") {
+    const query = new URLSearchParams(Object.entries({ ...params, ...changes }).filter((entry): entry is [string, string] => Boolean(entry[1])));
+    return `/care?${query}${anchor}`;
+  }
   const owner = canSeeAll(user) ? params.owner || "" : user.name;
   const attentionKind = attentionKinds.find(kind => kind === params.attention);
   if (attentionKind) {
@@ -175,7 +181,7 @@ export default async function CarePage({
               {attentionKind === "overdue" && <td>{lateDays} ngày</td>}
               {work && "dueAt" in row && customerId && <td>{isHealthHeld(row, holds)
                 ? healthHoldMessage : <CreateActivityButton customerId={customerId} orders={[]} task={row} customer={{ id: customerId, name: row.customer, phone: row.phone || "", owner: row.owner }}
-                    employees={row.owner ? [row.owner] : [user.name]} />}</td>}
+                    employees={canSeeAll(user) ? [...new Set([row.owner, ...staff.filter(item => item.active).map(item => item.name)].filter(Boolean))] : [user.name]} />}</td>}
             </tr>;
           })}{!rows.length && <tr><td colSpan={5 + Number(attentionKind === "overdue") + Number(work)}>Chưa có khách hàng phù hợp.</td></tr>}</tbody>
         </table></div>
@@ -184,7 +190,7 @@ export default async function CarePage({
     </>;
   }
   const [careData, allUsers, productCatalog] = await Promise.all([
-      getCarePageData(params, user),
+      getCarePageData({ ...params, kind: params.task ? undefined : kind === "special" ? "treatment" : kind }, user),
       listUsers(),
       listProductCatalog(),
     ]);
@@ -218,7 +224,7 @@ export default async function CarePage({
     .findOne({ id: `care_cleanup_${cleanup.revision}` }, { projection: { approvedBy: 1 } }) : null;
   const reactivation = canPreviewCleanup && params.reactivationPage ? await listCareReactivation(
     Math.min(100000, Math.max(1, Math.floor(Number(params.reactivationPage)) || 1)), 25) : null;
-  const specialCare = !user.mustChangePassword && params.specialCarePage ? await listSpecialCare(canSeeAll(user) ? undefined : user.name,
+  const specialCare = !user.mustChangePassword && (params.specialCarePage || kind === "special") ? await listSpecialCare(owner || undefined,
     Math.min(100000, Math.max(1, Math.floor(Number(params.specialCarePage)) || 1)), 25) : null;
   const cleanupSize = 25;
   const cleanupPage = Math.min(Math.max(1, Math.ceil((cleanup?.changes.length ?? 0) / cleanupSize)),
@@ -245,7 +251,7 @@ export default async function CarePage({
       <div className="care-tools-grid">
       {canPreviewCleanup && <section id="cleanup-preview" className="panel list-panel">
         <div className="panel-head"><h2>Xem trước dọn lịch quá hạn</h2>
-          {!cleanup && <Link className="secondary-button" href="/care?cleanup=1#cleanup-preview">Xem phương án</Link>}
+          {!cleanup && <Link className="secondary-button" href={careLink({ cleanup: "1" }, "#cleanup-preview")}>Xem phương án</Link>}
           {cleanup && <Link className="secondary-button" href={`/care?${new URLSearchParams(Object.entries(params).filter(([key, value]) => Boolean(value) && key !== "cleanup") as [string, string][])}#cleanup-preview`}>Thu gọn</Link>}</div>
         {cleanup && <>
           <form className="panel-head" action="/care#cleanup-preview">
@@ -277,7 +283,7 @@ export default async function CarePage({
             </tbody>
           </table></div>
           <Pagination page={cleanupPage} size={cleanupSize} total={cleanup.changes.length} pathname="/care"
-            params={{ cleanup: "1", cleanupOwner: params.cleanupOwner, cleanupSegment: params.cleanupSegment }} pageKey="cleanupPage" anchor="#cleanup-preview" />
+            params={{ ...params, cleanup: "1" }} pageKey="cleanupPage" anchor="#cleanup-preview" />
           <div className="panel-head"><p>Số liệu xem trước đến {cleanup.today}. Các lịch hiện tại chưa thay đổi.</p></div>
           <CareCleanupApproval revision={cleanup.revision} owner={params.cleanupOwner || ""} segment={params.cleanupSegment || ""}
             approvedBy={cleanupApproval?.approvedBy} canApply={canApplyCareCleanup(user)} changeCount={cleanup.counts.archive + cleanup.counts.reschedule} />
@@ -285,7 +291,7 @@ export default async function CarePage({
       </section>}
       {canPreviewCleanup && <section id="care-reactivation" className="panel list-panel">
         <div className="panel-head"><h2>Khách hàng lưu trữ</h2>
-          {!reactivation && <Link className="secondary-button" href="/care?reactivationPage=1#care-reactivation">Xem danh sách</Link>}
+          {!reactivation && <Link className="secondary-button" href={careLink({ reactivationPage: "1" }, "#care-reactivation")}>Xem danh sách</Link>}
           {reactivation && <Link className="secondary-button" href={`/care?${new URLSearchParams(Object.entries(params).filter(([key, value]) => Boolean(value) && key !== "reactivationPage") as [string, string][])}#care-reactivation`}>Thu gọn</Link>}
         </div>
         {reactivation && <>
@@ -296,13 +302,13 @@ export default async function CarePage({
               <td>{row.phone || "—"}</td><td>{row.owner || "Chưa phân công"}</td><td>{row.archivedAt.slice(0, 10).split("-").reverse().join("/")}</td>
             </tr>)}{!reactivation.total && <tr><td colSpan={4}>Chưa có khách hàng trong danh sách lưu trữ.</td></tr>}</tbody>
           </table></div>
-          <Pagination page={reactivation.page} size={25} total={reactivation.total} pathname="/care" params={{}} pageKey="reactivationPage" anchor="#care-reactivation" />
+          <Pagination page={reactivation.page} size={25} total={reactivation.total} pathname="/care" params={params} pageKey="reactivationPage" anchor="#care-reactivation" />
         </>}
       </section>}
       {!user.mustChangePassword && <section id="special-care" className="panel list-panel">
         <div className="panel-head"><h2>CSKH đặc biệt</h2>
-          {!specialCare && <Link className="secondary-button" href="/care?specialCarePage=1#special-care">Xem danh sách</Link>}
-          {specialCare && <Link className="secondary-button" href={`/care?${new URLSearchParams(Object.entries(params).filter(([key, value]) => Boolean(value) && key !== "specialCarePage") as [string, string][])}#special-care`}>Thu gọn</Link>}
+          {!specialCare && <Link className="secondary-button" href={careLink({ kind: "special", specialCarePage: "1" }, "#special-care")}>Xem danh sách</Link>}
+          {specialCare && <Link className="secondary-button" href={careLink({ specialCarePage: "", kind: "treatment" }, "#special-care")}>Thu gọn</Link>}
         </div>
         {specialCare && <>
           <div className="table-wrap"><table>
@@ -312,7 +318,7 @@ export default async function CarePage({
               <td>{row.sku}</td><td>{row.owner || "Chưa phân công"}</td><td>{row.reportedOn.split("-").reverse().join("/")}</td>
             </tr>)}{!specialCare.total && <tr><td colSpan={4}>Chưa có liệu trình đang tạm ngưng để xử lý vấn đề.</td></tr>}</tbody>
           </table></div>
-          <Pagination page={specialCare.page} size={25} total={specialCare.total} pathname="/care" params={{}} pageKey="specialCarePage" anchor="#special-care" />
+          <Pagination page={specialCare.page} size={25} total={specialCare.total} pathname="/care" params={params} pageKey="specialCarePage" anchor="#special-care" />
         </>}
       </section>}
       </div>
@@ -338,8 +344,14 @@ export default async function CarePage({
           </div>
         </article>
       </section>
-      <section className="panel list-panel">
+      <nav className="filter-chips" aria-label="Loại lịch chăm sóc">
+        {([["treatment", "Lịch liệu trình"], ["occasion", "Sự kiện / Ngày lễ"], ["special", "Lịch chăm sóc đặc biệt"]] as const).map(([key, label]) =>
+          <Link key={key} className={`chip ${kind === key ? "active" : ""}`} aria-current={kind === key ? "page" : undefined}
+            href={careLink({ kind: key, page: "", task: "", specialCarePage: key === "special" ? "1" : "" }, key === "special" ? "#special-care" : "#care-list")}>{label}</Link>)}
+      </nav>
+      {kind !== "special" && <section id="care-list" className="panel list-panel">
         <form className="list-toolbar" method="get">
+          <input type="hidden" name="kind" value={kind} />
           <input name="q" type="search" aria-label="Tìm khách trong lịch chăm sóc" placeholder="Tên khách, số điện thoại" defaultValue={params.q} />
           <select name="channel" aria-label="Kênh mua" defaultValue={params.channel || ""}><option value="">Mọi kênh mua</option>
             {channelCodes.sort().map(code => <option key={code} value={code}>{salesChannelLabel(channelMap, code)}</option>)}
@@ -399,7 +411,7 @@ export default async function CarePage({
                       <p key={activity.id}><strong>{careDate(activity.occurredAt).date} · {activity.result}</strong>{activity.note && ` · ${activity.note}`}</p>)}
                     <div className="page-actions">
                       {hasPermission(user, "customers") && <Link className="secondary-button" href={`/customers/${encodeURIComponent(item.customerId)}?tab=care`}>Xem hồ sơ</Link>}
-                      {!isHealthHeld(item, holds) && <CreateActivityButton customerId={item.customerId} orders={[]} task={item} customer={{ id: item.customerId, name: item.customer, phone: item.phone, owner: item.owner }} employees={formEmployees.map(employee => employee.name)} />}
+                      {!isHealthHeld(item, holds) && <CreateActivityButton customerId={item.customerId} orders={[]} task={item} customer={{ id: item.customerId, name: item.customer, phone: item.phone, owner: item.owner }} employees={formEmployees.map(employee => employee.name)} products={productCatalog} />}
                       <CreateCareButton
                         customerId={item.customerId}
                         customers={[{ id: item.customerId, name: item.customer, phone: item.phone, owner: item.owner }]}
@@ -430,7 +442,7 @@ export default async function CarePage({
                     {item.owner}
                   </span>
                   {item.status !== "done" && isHealthHeld(item, holds) ? <span>{healthHoldMessage}</span>
-                    : <CareTaskActions task={item} employees={formEmployees} activityEmployees={formEmployees.map(employee => employee.name)} />}
+                    : <CareTaskActions task={item} employees={formEmployees} activityEmployees={formEmployees.map(employee => employee.name)} products={productCatalog} />}
                 </div>
               </div>
             </article>
@@ -438,7 +450,7 @@ export default async function CarePage({
           {!displayedTasks.length && <p className="no-data">Chưa có lịch phù hợp với bộ lọc.</p>}
         </div>
         <Pagination page={careData.page} size={careData.size} total={careData.total} pathname="/care" params={params} />
-      </section>
+      </section>}
     </>
   );
 }

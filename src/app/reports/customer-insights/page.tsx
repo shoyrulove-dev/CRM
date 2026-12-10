@@ -64,7 +64,7 @@ async function saveAttributionDays(form: FormData) {
 }
 
 export default async function CustomerInsightsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string }>;
+  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, "reports")) redirect("/");
@@ -85,12 +85,16 @@ export default async function CustomerInsightsPage({ searchParams }: {
     product: legacySales || view === "care-days" ? "" : (params.product || "").trim().slice(0, 100),
     unit: params.unit && Object.hasOwn(reviewPeriods, params.unit) ? params.unit : "month",
   };
-  const report = await getCustomerReport(view, filters, user);
+  const report = await getCustomerReport(view, {
+    ...filters, detailEmployee: params.detailEmployee, careChannel: view === "sales-care-summary" ? params.detailChannel : undefined,
+  }, user);
   const customerColumn = report.headers.indexOf("Mã khách");
   const totals = customerReportTotal(view, report.rows, report.headers.length);
   const size = 25;
   const page = Math.min(Math.max(1, Math.ceil(report.rows.length / size)), Math.max(1, Math.floor(Number(params.page) || 1)));
   const pagination = { view, ...filters };
+  const careDetails = report.careDetails ?? [];
+  const careDetailPage = Math.min(pageNumber(params.detailPage), Math.max(1, Math.ceil(careDetails.length / size)));
   const selectedDay = validDay(params.detailDay);
   const detailDay = view === "care-days" && selectedDay && selectedDay >= from && selectedDay <= to ? selectedDay : "";
   const detailRows = detailDay ? await getDailyCareDetails(detailDay, filters.owner, user) : [];
@@ -183,7 +187,9 @@ export default async function CustomerInsightsPage({ searchParams }: {
               <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}
                 {view === "care-days" && <td><Link className="secondary-button"
                   href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailDay: String(row[0]) })}#daily-care-detail`}>Xem chi tiết</Link></td>}
-                {view !== "care-days" && <td><details>
+                {view === "sales-care-summary" && <td><Link className="secondary-button"
+                  href={`${pathname}?${new URLSearchParams({ ...reportQuery, detailEmployee: String(row[0]), detailChannel: String(row[1]) })}#care-revenue-detail`}>Xem chi tiết</Link></td>}
+                {view !== "care-days" && view !== "sales-care-summary" && <td><details>
                   <summary>Xem chi tiết</summary>
                   <dl>{report.headers.map((header, column) => <div key={column}>
                     <dt>{header}</dt><dd>{row[column] ?? "—"}</dd>
@@ -202,6 +208,19 @@ export default async function CustomerInsightsPage({ searchParams }: {
       </div>
       <Pagination page={page} size={size} total={report.rows.length} pathname={pathname} params={pagination} />
     </section>
+    {view === "sales-care-summary" && params.detailEmployee !== undefined && params.detailChannel !== undefined && <section id="care-revenue-detail" className="panel list-panel">
+      <div className="panel-head"><h2>{params.detailEmployee || "Chưa rõ nhân viên"} · {params.detailChannel || "Chưa rõ kênh"}</h2>
+        <Link className="secondary-button" href={`${pathname}?${new URLSearchParams(reportQuery)}`}>Đóng chi tiết</Link></div>
+      <div className="table-wrap"><table><thead><tr><th>Ngày</th><th>Khách hàng</th><th>Loại</th><th>Nội dung</th><th>Doanh thu</th></tr></thead>
+        <tbody>{careDetails.slice((careDetailPage - 1) * size, careDetailPage * size).map(item => <tr key={`${item.revenue === null}-${item.id}`}>
+          <td>{reportDay(item.date)}</td><td>{hasPermission(user, "customers") ? <Link href={`/customers/${encodeURIComponent(item.customerId)}?tab=${item.revenue === null ? "care" : "orders"}`}>{item.name || item.customerId}</Link> : item.name || item.customerId}</td>
+          <td>{item.revenue === null ? "Lượt chăm trong kỳ" : "Đơn được gắn"}</td><td>{item.label}</td>
+          <td>{item.revenue === null ? "—" : `${item.revenue.toLocaleString("vi-VN")} đ`}</td>
+        </tr>)}{!careDetails.length && <tr><td colSpan={5}>Chưa có dữ liệu phù hợp.</td></tr>}</tbody>
+      </table></div>
+      <Pagination page={careDetailPage} size={size} total={careDetails.length} pathname={pathname} pageKey="detailPage"
+        params={{ ...reportQuery, detailEmployee: params.detailEmployee, detailChannel: params.detailChannel }} anchor="#care-revenue-detail" />
+    </section>}
     {detailDay && <section id="daily-care-detail" className="panel list-panel">
       <div className="panel-head">
         <div><h2>Chi tiết chăm sóc ngày {detailDay.split("-").reverse().join("/")}</h2>
