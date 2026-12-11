@@ -439,12 +439,12 @@ export default async function ReportsPage({
             <summary className="panel-head"><strong>Doanh thu và mua lại &amp; Đơn mua theo kênh</strong></summary>
             <div className="report-sales-grid">
               <section>
-                <div className="panel-head"><div><strong>Doanh thu và mua lại</strong><p>Tổng doanh thu {money.format(breakdownTotal)}</p></div></div>
+                <div className="panel-head"><div><strong>Doanh thu và mua lại</strong><p><Link className="report-detail-link" href={detailHref(revenueGroups[0][0])}>Tổng doanh thu {money.format(breakdownTotal)} <ChevronDown size={16} aria-hidden="true" /></Link></p></div></div>
                 <ul className="report-bars">
                   {revenueBreakdown.map(row => <li key={row.key}>
                     <span>{row.label}</span>
                     <meter min={0} max={Math.max(1, breakdownTotal)} value={Math.max(0, row.total)} aria-label={row.label} />
-                    <strong><Link className="report-detail-link" href={detailHref(row.key)} aria-label={`Xem chi ti?t ${row.label}`}>{money.format(row.total)} <ChevronDown size={16} aria-hidden="true" /></Link></strong>
+                    <strong><Link className="report-detail-link" href={detailHref(row.key)} aria-label={`Xem chi tiết ${row.label}`}>{money.format(row.total)} <ChevronDown size={16} aria-hidden="true" /></Link></strong>
                   </li>)}
                 </ul>
               </section>
