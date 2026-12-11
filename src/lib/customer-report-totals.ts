@@ -6,7 +6,7 @@ const additiveColumns: Record<CustomerReportView, readonly number[]> = {
   "product-history": [4],
   "sku-cycle": [3, 9, 13],
   "sales-ltv12": [2, 3, 4, 5],
-  "sales-attribution": [8],
+  "sales-attribution": [9],
   "sales-care-summary": [2, 3, 4],
   "sales-retention": [1],
   "sales-rfm": [4, 5],

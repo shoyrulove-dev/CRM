@@ -2,7 +2,7 @@ import "server-only";
 import { creditedOrderRevenue, effectiveReportOrders, orderRevenueShares } from "./order-report-adjustment";
 import { loadPurchaseHistory } from "./purchase-history";
 import { dayBounds } from "./month-range";
-import type { CareActivity } from "./types";
+import type { CareActivity, SalesOrder } from "./types";
 import { collections, getReportData } from "./data-store";
 import { canSeeAll, hasPermission, type SessionUser } from "./session";
 import { reportDay, reportInRange } from "./report-filters";
@@ -58,6 +58,14 @@ export async function getDailyCareDetails(day: string, employee: string, user: S
     $or: [{ occurredAt: day }, { occurredAt: { ...bounds, $regex: /T/ } }],
   }, { projection: { _id: 0, id: 1, customerId: 1, occurredAt: 1, employee: 1, channel: 1, purpose: 1, contactStatus: 1, result: 1, note: 1 } })
     .sort({ occurredAt: -1, id: 1 }).toArray();
+}
+
+function depletionMatch(order: SalesOrder, dates: { sku: string; endsOn: string }[] = []) {
+  const purchased = new Set((order.products ?? []).filter(line => line.quantity > 0).map(line => line.sku?.trim().toUpperCase()));
+  const day = Date.parse(reportDay(order.orderDate));
+  const gaps = dates.filter(item => purchased.has(item.sku.trim().toUpperCase()))
+    .map(item => Math.abs(day - Date.parse(item.endsOn)) / 86400000).filter(Number.isFinite);
+  return !gaps.length ? "Chưa đủ dữ liệu" : gaps.some(gap => gap <= 3) ? "Có" : "Không";
 }
 
 export async function getCustomerReport(view: CustomerReportView, filters: CustomerReportFilters, user: SessionUser | null) {
@@ -241,9 +249,8 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
           staff: [...staff.values()].sort((a, b) => b.orders - a.orders || a.employee.localeCompare(b.employee, "vi")) },
       };
     }
-    if (view === "sales-attribution") return {
-      headers: ["Ngày đơn", "Mã đơn", "Khách hàng", "Lượt chăm", "Nhân viên chăm sóc", "Kênh chăm sóc", "Mục đích chăm sóc", "Số ngày từ lượt chăm đến đơn", "Doanh thu được gắn"],
-      rows: attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities, attributionDays)
+    if (view === "sales-attribution") {
+      const attributed = attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities, attributionDays)
         .filter(({ order, activity }) => (!owner || activity.employee === owner) &&
           includesText([order.customerId, names.get(order.customerId)], customer) &&
           includesText((order.products ?? []).flatMap(line => [line.sku, line.name]), product))
@@ -253,12 +260,29 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
           return filters.careGap === "0" ? days === 0 : filters.careGap === "1-6" ? days >= 1 && days <= 6
             : filters.careGap === "7-14" ? days >= 7 && days <= 14 : days >= 15;
         })
-        .sort((a, b) => b.order.orderDate.localeCompare(a.order.orderDate))
-        .map(({ order, activity }) => [reportDay(order.orderDate), order.code, names.get(order.customerId) || order.customerId,
+        .sort((a, b) => b.order.orderDate.localeCompare(a.order.orderDate));
+      const customersByDay = new Map<string, Set<string>>();
+      for (const { order } of attributed) {
+        const day = reportDay(order.orderDate);
+        if (!day || !order.customerId) continue;
+        const ids = customersByDay.get(day) ?? new Set<string>();
+        ids.add(order.customerId);
+        customersByDay.set(day, ids);
+      }
+      const depletionByDay = new Map<string, Awaited<ReturnType<typeof customerDepletionDates>>>();
+      for (const [day, ids] of customersByDay) {
+        const previousDay = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
+        depletionByDay.set(day, await customerDepletionDates([...ids], previousDay));
+      }
+      return {
+        headers: ["Ngày đơn", "Mã đơn", "Khách hàng", "Lượt chăm", "Nhân viên chăm sóc", "Kênh chăm sóc", "Mục đích chăm sóc", "Số ngày từ lượt chăm đến đơn", "Đúng ngày hết liệu trình", "Doanh thu được gắn"],
+        rows: attributed.map(({ order, activity }) => [reportDay(order.orderDate), order.code, names.get(order.customerId) || order.customerId,
           activity.occurredAt, activity.employee, activity.channel, activity.purpose,
-          (Date.parse(reportDay(order.orderDate)) - Date.parse(reportDay(activity.occurredAt))) / 86400000, order.total]),
-      employees, channels, attributionDays,
-    };
+          (Date.parse(reportDay(order.orderDate)) - Date.parse(reportDay(activity.occurredAt))) / 86400000,
+          depletionMatch(order, depletionByDay.get(reportDay(order.orderDate))?.get(order.customerId)), order.total]),
+        employees, channels, attributionDays,
+      };
+    }
     const cyclePairs: SkuCyclePair[] = [];
     const rows = view === "sku-cycle" ? await (async () => {
       const configs = hasDatabase() ? await (await getDatabase()).collection<SkuCycleConfig>(skuCycleCollection).find().toArray() : [];
