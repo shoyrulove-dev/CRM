@@ -12,7 +12,7 @@ import { skuCycleCollection, type SkuCycleConfig } from "./sku-usage-cycle";
 import { loadSalesChannels, salesChannelLabel } from "./sales-channel-map";
 import { customerDepletionDates } from "./customer-sku-preview";
 import {
-  classifyPurchases, countDailyCare, countProductPurchases, periodKey, purchaseLabels, summarizePurchases,
+  classifyPurchases, countDailyCare, countProductPurchases, ltvRevenueInBand, periodKey, purchaseLabels, summarizePurchases,
   type CustomerReportView,
 } from "./customer-report-metrics";
 
@@ -41,6 +41,7 @@ export type CustomerReportFilters = {
   detailGroup?: string;
   purchasePeriod?: string;
   purchaseCount?: string;
+  revenueBand?: string;
   careGap?: string;
 };
 
@@ -338,7 +339,8 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
         "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết", "Lịch B3 đủ 14 ngày", "Mua lại sau B3 (%)",
         "Khách đủ dữ liệu chu kỳ B3", "Mua lại đúng chu kỳ ±15 ngày (%)", ...(showHealthCount ? ["Phiếu sức khỏe trong kỳ"] : [])]
         : ["SKU đơn đầu", "Sản phẩm", "Khách đủ 12 tháng", "Khách chưa đủ 12 tháng", "Doanh thu khách chưa đủ 12 tháng", "Doanh thu khách đủ 12 tháng", "LTV trung bình"],
-      rows: rows.filter(row => includesText(row.slice(0, 2), product))
+      rows: rows.filter(row => includesText(row.slice(0, 2), product) &&
+          (view !== "sales-ltv12" || ltvRevenueInBand(Number(row[4]) + Number(row[5]), filters.revenueBand)))
         .map(row => {
           if (!reminderOutcomes) return row;
           const outcome = reminderOutcomes.get(String(row[0]));

@@ -5,7 +5,7 @@ import { canSeeAll, hasPermission } from "@/lib/session";
 import { reportPeriod } from "@/lib/report-filters";
 import { reportDay } from "@/lib/report-filters";
 import { customerReportTotal } from "@/lib/customer-report-totals";
-import { customerReportViews, isCustomerReportView } from "@/lib/customer-report-metrics";
+import { customerReportViews, isCustomerReportView, ltvRevenueBands } from "@/lib/customer-report-metrics";
 import { attributionSettingsId, getCustomerReport, getDailyCareDetails, reviewPeriods, rfmFields, rfmSettingsId, validatedRfmThresholds } from "@/lib/customer-report-data";
 import { validDay } from "@/lib/month-range";
 import { collections, listCustomerContacts } from "@/lib/data-store";
@@ -64,7 +64,7 @@ async function saveAttributionDays(form: FormData) {
 }
 
 export default async function CustomerInsightsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string; detailGroup?: string; purchasePeriod?: string; purchaseCount?: string; careGap?: string }>;
+  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string; detailGroup?: string; purchasePeriod?: string; purchaseCount?: string; careGap?: string; revenueBand?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, "reports")) redirect("/");
@@ -83,6 +83,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
     source: view === "sales-retention" || view === "sales-ltv12" ? (params.source || "").slice(0, 160) : "",
     customer: legacySales || view === "care-days" ? "" : (params.customer || "").trim().slice(0, 100),
     product: legacySales || view === "care-days" ? "" : (params.product || "").trim().slice(0, 100),
+    revenueBand: view === "sales-ltv12" && ltvRevenueBands.some(band => band.key === params.revenueBand) ? params.revenueBand! : "",
     purchaseCount: (view === "product-history" || view === "product-buyers") && ["1", "2", "3", "4+"].includes(params.purchaseCount || "") ? params.purchaseCount! : "",
     careGap: view === "sales-attribution" && ["0", "1-6", "7-14", "15+"].includes(params.careGap || "") ? params.careGap! : "",
     purchasePeriod: view === "sales-orders" ? (params.purchasePeriod || "").slice(0, 10) : "",
@@ -167,6 +168,10 @@ export default async function CustomerInsightsPage({ searchParams }: {
         <select name="source" defaultValue={filters.source}><option value="">Tất cả nguồn</option>
           {report.sourceOptions?.map(source => <option key={source}>{source}</option>)}</select>
       </label>}
+      {view === "sales-ltv12" && <label>Doanh thu<select name="revenueBand" defaultValue={filters.revenueBand}>
+        <option value="">Tất cả mức doanh thu</option>
+        {ltvRevenueBands.map(band => <option key={band.key} value={band.key}>{band.label}</option>)}
+      </select></label>}
       {!legacySales && view !== "care-days" && view !== "sales-care-summary" && <>
         <label>Khách hàng<input name="customer" placeholder="Tên hoặc mã khách" defaultValue={filters.customer} maxLength={100} /></label>
         {view !== "sales-rfm" && <label>Sản phẩm<input name="product" placeholder="Tên hoặc SKU" defaultValue={filters.product} maxLength={100} /></label>}
@@ -199,7 +204,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
         : view === "sales-retention" ? "Khoảng ngày lọc theo đơn đầu tiên ghi nhận. Mỗi ô là tỷ lệ khách quay lại mua trong tháng tương ứng. Tháng chưa kết thúc để trống."
         : view === "sales-care-summary" ? `Doanh thu lấy theo đơn trong kỳ và gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Doanh số mua lại ghi theo phần doanh số trên đơn và kênh chăm gần nhất; đơn tự mua quy đổi theo kênh bán. Lượt chăm tính trên mọi kênh bán.`
         : view === "sku-cycle" ? "Chu kỳ thực tế là trung vị số ngày giữa hai đơn cùng SKU chia cho số hộp của đơn trước. Tỷ lệ tái mua chỉ tính nhóm đã đủ 90 ngày theo dõi. Chu kỳ lý thuyết lấy từ cấu hình SKU. Phiếu sức khỏe đếm theo ngày tạo phiếu và không lọc theo kênh bán."
-        : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Doanh thu khách chưa đủ 12 tháng tính đến ngày chốt. Nếu đơn đầu có nhiều SKU, khách có thể xuất hiện ở nhiều nhóm. Dòng tổng cộng các nhóm SKU."
+        : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Doanh thu khách chưa đủ 12 tháng tính đến ngày chốt. Nếu đơn đầu có nhiều SKU, khách có thể xuất hiện ở nhiều nhóm. Bộ lọc cộng doanh thu hai nhóm khách của từng dòng SKU. Dòng tổng cộng các nhóm SKU đang hiển thị."
         : view === "sales-attribution" ? `Mỗi đơn được gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Đơn cũ chỉ có ngày sẽ xét từ ngày trước đó. Doanh thu này theo nhân viên chăm sóc. Đúng ngày hết liệu trình khi ít nhất một SKU mua lại có ngày dự kiến hết cách ngày đơn tối đa 3 ngày, theo giờ Việt Nam.`
         : sales ? "Tính theo đơn CRM và các đợt lịch sử mua đã duyệt. Tỷ lệ khách mua lần đầu tính trên khách có đơn trong kỳ. Một khách có thể mua lần đầu rồi mua lại trong cùng kỳ."
         : view === "care-days" ? "Mỗi khách chỉ tính một lần mỗi ngày theo giờ Việt Nam. Lượt chăm sóc tính theo số nhật ký đã ghi. Dòng tổng cộng cộng số từng ngày."

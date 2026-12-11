@@ -144,3 +144,18 @@ export function summarizePurchases(rows: ReturnType<typeof classifyPurchases>, f
     ];
   });
 }
+
+export const ltvRevenueBands = [
+  { key: "under-50", label: "Dưới 50 triệu", min: -Infinity, max: 50_000_000 },
+  { key: "50-100", label: "50–100 triệu", min: 50_000_000, max: 100_000_000 },
+  { key: "100-200", label: "100–200 triệu", min: 100_000_000, max: 200_000_000 },
+  { key: "200-300", label: "200–300 triệu", min: 200_000_000, max: 300_000_000 },
+  { key: "over-300", label: "Trên 300 triệu", min: 300_000_000, max: Infinity },
+] as const;
+
+export function ltvRevenueInBand(total: number, key?: string) {
+  const band = ltvRevenueBands.find(item => item.key === key);
+  if (!band) return true;
+  if (key === "over-300") return total > 300_000_000;
+  return total >= band.min && (key === "200-300" ? total <= 300_000_000 : total < band.max);
+}
