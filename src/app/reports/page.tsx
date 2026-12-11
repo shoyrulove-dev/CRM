@@ -433,24 +433,47 @@ export default async function ReportsPage({
         </article>
       </section>
       <div className="report-grid">
-        <details className="panel" open>
-          <summary className="panel-head"><strong>Doanh thu và mua lại &amp; Đơn mua theo kênh</strong></summary>
-          <div className="panel-head"><div><strong>Doanh thu và mua lại</strong><p>Tổng doanh thu {money.format(breakdownTotal)}</p></div></div>
-          <ul className="report-bars">
-            {revenueBreakdown.map(row => <li key={row.key}>
-              <span>{row.label}</span>
-              <meter min={0} max={Math.max(1, breakdownTotal)} value={Math.max(0, row.total)} aria-label={row.label} />
-              <strong>{money.format(row.total)}</strong>
-            </li>)}
-          </ul>
-          {orderArcs.length > 0 && <div className="report-channel-share">
-            <div className="report-donut" aria-hidden="true" style={{ background: `conic-gradient(${orderArcs.map(arc => `${arc.color} ${arc.start}% ${arc.end}%`).join(",")})` }}><b>{totalChannelOrders} đơn</b></div>
-            <div><strong>Tỷ trọng doanh số theo kênh</strong><ul>
-              {orderArcs.map(arc => <li key={arc.channel}><i style={{ backgroundColor: arc.color }} />{salesChannelLabel(channelMap, arc.channel)} · {money.format(arc.revenue)} · {(100 * arc.revenue / channelRevenue).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</li>)}
-            </ul></div>
-          </div>}
-          {!orderArcs.length && <div className="panel-head"><p>Chưa có doanh số theo kênh trong kỳ.</p></div>}
-        </details>
+        <div className="report-overview-column">
+          <details className="panel" open>
+            <summary className="panel-head"><strong>Doanh thu và mua lại &amp; Đơn mua theo kênh</strong></summary>
+            <div className="report-sales-grid">
+              <section>
+                <div className="panel-head"><div><strong>Doanh thu và mua lại</strong><p>Tổng doanh thu {money.format(breakdownTotal)}</p></div></div>
+                <ul className="report-bars">
+                  {revenueBreakdown.map(row => <li key={row.key}>
+                    <span>{row.label}</span>
+                    <meter min={0} max={Math.max(1, breakdownTotal)} value={Math.max(0, row.total)} aria-label={row.label} />
+                    <strong>{money.format(row.total)}</strong>
+                  </li>)}
+                </ul>
+              </section>
+              <section>
+                {orderArcs.length > 0 && <div className="report-channel-share">
+                  <div className="report-donut" aria-hidden="true" style={{ background: `conic-gradient(${orderArcs.map(arc => `${arc.color} ${arc.start}% ${arc.end}%`).join(",")})` }}><b>{totalChannelOrders} đơn</b></div>
+                  <div><strong>Tỷ trọng doanh số theo kênh</strong><ul>
+                    {orderArcs.map(arc => <li key={arc.channel}><i style={{ backgroundColor: arc.color }} />{salesChannelLabel(channelMap, arc.channel)} · {money.format(arc.revenue)} · {(100 * arc.revenue / channelRevenue).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</li>)}
+                  </ul></div>
+                </div>}
+                {!orderArcs.length && <div className="panel-head"><p>Chưa có doanh số theo kênh trong kỳ.</p></div>}
+              </section>
+            </div>
+          </details>
+          <details className="panel list-panel">
+            <summary className="panel-head">Tỷ lệ khách tái mua trong 90 ngày</summary>
+            <div className="panel-head"><p>Nhóm khách theo tháng mua lần đầu ghi nhận trong CRM. Tính đến {asOf}. Bộ lọc nhân viên và kênh áp dụng theo đơn đầu tiên có trong báo cáo.</p></div>
+            <div className="table-wrap"><table>
+              <thead><tr><th>Tháng mua đầu</th><th>Khách mua đầu</th><th>Khách mua lại trong 90 ngày</th><th>Tỷ lệ</th></tr></thead>
+              <tbody>{cohorts.map(([month, row]) => <tr key={month}><td>{month}</td><td>{row.buyers}</td>
+                <td>{row.mature ? row.repeated : "—"}</td>
+                <td>{row.mature ? `${(100 * row.repeated / row.buyers).toFixed(1)}%` : "Chưa đủ 90 ngày"}</td></tr>)}
+                {!cohorts.length && <tr><td colSpan={4}>Chưa có dữ liệu phù hợp.</td></tr>}
+              </tbody>
+              <tfoot className="report-total"><tr><th scope="row">Tổng cộng</th>
+                <td>{cohorts.reduce((sum, [, row]) => sum + row.buyers, 0)}</td><td>{matureRepeats}</td>
+                <td>{matureBuyers ? `${(100 * matureRepeats / matureBuyers).toFixed(1)}%` : "—"}</td></tr></tfoot>
+            </table></div>
+          </details>
+        </div>
         <details className="panel" open>
           <summary className="panel-head"><strong>Kết quả chăm sóc theo nhân viên</strong></summary>
           <div className="panel-head"><p>Khách cần chăm, khách đã chăm trong kỳ và tỷ lệ chốt.</p></div>
@@ -569,23 +592,6 @@ export default async function ReportsPage({
           </div>}
         </>}
       </section>
-      <details className="panel list-panel">
-        <summary className="panel-head">Tỷ lệ khách tái mua trong 90 ngày</summary>
-        <div className="panel-head"><p>Nhóm khách theo tháng mua lần đầu ghi nhận trong CRM. Tính đến {asOf}. Bộ lọc nhân viên và kênh áp dụng theo đơn đầu tiên có trong báo cáo.</p></div>
-        <div className="table-wrap"><table>
-          <thead><tr><th>Tháng mua đầu</th><th>Khách mua đầu</th><th>Khách mua lại trong 90 ngày</th><th>Tỷ lệ</th></tr></thead>
-          <tbody>{cohorts.map(([month, row]) => <tr key={month}><td>{month}</td><td>{row.buyers}</td>
-            <td>{row.mature ? row.repeated : "—"}</td>
-            <td>{row.mature ? `${(100 * row.repeated / row.buyers).toFixed(1)}%` : "Chưa đủ 90 ngày"}</td></tr>)}
-            {!cohorts.length && <tr><td colSpan={4}>Chưa có dữ liệu phù hợp.</td></tr>}
-          </tbody>
-          <tfoot className="report-total"><tr><th scope="row">Tổng cộng</th>
-            <td>{cohorts.reduce((sum, [, row]) => sum + row.buyers, 0)}</td><td>{matureRepeats}</td>
-            <td>{matureBuyers ? `${(100 * matureRepeats / matureBuyers).toFixed(1)}%` : "—"}</td></tr></tfoot>
-        </table></div>
-      </details>
-
-
       <details className="panel report-paired"><summary className="panel-head"><strong>Giữ chân, tái mua &amp; Hiệu quả theo kênh</strong></summary>
         <div className="report-grid"><section className="panel">
           <div className="panel-head">

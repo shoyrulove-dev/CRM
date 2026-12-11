@@ -2406,5 +2406,29 @@ details.panel > summary.panel-head {
 .insight-filters > .report-filter + .report-filter { margin-inline-start: auto; }
 
 .report-grid { align-items: start; }
+.report-overview-column { display: grid; gap: 15px; }
+.report-overview-column > * { min-width: 0; }
+.report-sales-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+  padding: 0 .75rem .75rem;
+}
+.report-sales-grid > section {
+  min-width: 0;
+  border: 1px solid var(--border, #e7e4dc);
+  border-radius: .75rem;
+}
+.report-sales-grid .report-bars li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .25rem .5rem;
+}
+.report-sales-grid .report-bars li > strong { grid-column: 2; grid-row: 1; }
+.report-sales-grid .report-bars meter { grid-column: 1 / -1; }
+.report-sales-grid .report-channel-share { gap: .75rem; }
+.report-sales-grid .report-donut { width: 6rem; }
+@media (max-width: 1150px) {
+  .report-sales-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .report-paired > .report-grid { padding: 0 1rem 1rem; }
 .report-grid > .report-paired > .report-grid { grid-template-columns: minmax(0, 1fr); }
