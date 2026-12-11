@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll } from "@/lib/session";
+import { lockCareAutomation } from "@/lib/care-automation-lock";
 import { getDatabase } from "@/lib/mongodb";
 import { PROGRAMS } from "@/lib/care-programs";
 import { cleanText, hasBrokenText, validDate } from "@/lib/validation";
@@ -25,8 +26,14 @@ export async function PATCH(request: NextRequest) {
     const rules = body.orderRules;
     if (!Array.isArray(rules) || rules.length > 20 || rules.some(r => !r || !Number.isInteger(r.offset) || r.offset < 0 || r.offset > 3650 || !cleanText(r.purpose, 200) || hasBrokenText(r.purpose))) return NextResponse.json({ error: "Nội dung hoặc số ngày nhắc không hợp lệ." }, { status: 400 });
     const settings = { orderRules: rules.map(r => ({ offset: r.offset, purpose: cleanText(r.purpose, 200), channel: cleanText(r.channel || "Gọi điện", 50) })), birthdays: body.birthdays === true, holidays: body.holidays === true, orders: body.orders === true, activeFrom: validDate(body.activeFrom) ? new Date(body.activeFrom).toISOString() : new Date().toISOString() };
-    await db.collection("settings").updateOne({ id: body.id }, { $set: settings }, { upsert: true });
-    await writeAudit(user, "update", "care_automation", body.id, null, settings);
+    const release = await lockCareAutomation(db);
+    if (!release) return NextResponse.json({ error: "CRM đang chạy lịch tự động. Vui lòng thử lưu lại sau ít phút." }, { status: 409 });
+    try {
+      const before = await db.collection("settings").findOneAndUpdate({ id: body.id }, { $set: settings }, { upsert: true });
+      await writeAudit(user, "update", "care_automation", body.id, before, settings);
+    } finally {
+      await release();
+    }
     return NextResponse.json({ ok: true });
   }
   const existing = await db.collection(PROGRAMS).findOne({ id: body.id });
