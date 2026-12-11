@@ -145,7 +145,7 @@ export function ltv12Rows(orders: SalesOrder[], history: Map<string, PurchaseBas
     [sku, row.name, row.mature, row.pending, row.pendingRevenue, row.revenue, row.mature ? Math.round(row.revenue / row.mature) : "Chưa đủ dữ liệu"]);
 }
 
-export function attributeOrders(orders: SalesOrder[], activities: CareActivity[], windowDays = 7) {
+export function attributeOrders(orders: SalesOrder[], activities: CareActivity[], windowDays = 7, preferExplicit = true) {
   const byCustomer = new Map<string, CareActivity[]>();
   for (const activity of activities) {
     if (!activity.customerId || activity.contactStatus !== "Liên lạc được" || !reportDay(activity.occurredAt)) continue;
@@ -159,7 +159,7 @@ export function attributeOrders(orders: SalesOrder[], activities: CareActivity[]
     const day = reportDay(order.orderDate);
     const timestamp = order.haravanCreatedAt && reportDay(order.haravanCreatedAt) === day ? Date.parse(order.haravanCreatedAt) : NaN;
     const candidates = byCustomer.get(order.customerId) || [];
-    const explicitlyLinked = candidates.find(item => order.id && item.orderId === order.id && item.result === "Mua lại" &&
+    const explicitlyLinked = preferExplicit && candidates.find(item => order.id && item.orderId === order.id && item.result === "Mua lại" &&
       (Number.isFinite(timestamp) ? Date.parse(item.occurredAt) <= timestamp : reportDay(item.occurredAt) <= day));
     const activity = explicitlyLinked || candidates.find(item => {
       const gap = (Date.parse(day) - Date.parse(reportDay(item.occurredAt))) / dayMs;

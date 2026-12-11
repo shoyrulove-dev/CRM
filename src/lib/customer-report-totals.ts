@@ -7,7 +7,7 @@ const additiveColumns: Record<CustomerReportView, readonly number[]> = {
   "sku-cycle": [3, 9, 13],
   "sales-ltv12": [2, 3, 4, 5],
   "sales-attribution": [9],
-  "sales-care-summary": [2, 3, 4],
+  "sales-care-summary": [2, 3, 4, 5],
   "sales-retention": [1],
   "sales-rfm": [4, 5],
   "sales-review": [2, 3, 8, 9, 10, 11, 12],
@@ -24,7 +24,7 @@ export function customerReportTotal(view: CustomerReportView, rows: (string | nu
     if (column < width) total[column] = sum(column);
   }
   if (view === "product-buyers") total[2] = rows.reduce((value, row) => value + Number(row[2]) * Number(row[3]), 0);
-  if (view === "sales-care-summary" && Number(total[2])) total[5] = Math.round(Number(total[4]) / Number(total[2]));
+  if (view === "sales-care-summary" && Number(total[2])) total[6] = Math.round(Number(total[5]) / Number(total[2]));
   if (view === "sales-ltv12" && Number(total[2])) total[6] = Math.round(Number(total[5]) / Number(total[2]));
   return total;
 }

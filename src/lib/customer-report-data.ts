@@ -167,36 +167,67 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     };
   }
   if (view === "sales-care-summary") {
-    const groups = new Map<string, { employee: string; channel: string; visits: number; orders: number; revenue: number }>();
+    const groups = new Map<string, { employee: string; channel: string; visits: number; orders: number; revenue: number; repeatSales: number }>();
     const group = (employee: string, channel: string) => {
       const key = JSON.stringify([employee, channel]);
-      const row = groups.get(key) ?? { employee, channel, visits: 0, orders: 0, revenue: 0 };
+      const row = groups.get(key) ?? { employee, channel, visits: 0, orders: 0, revenue: 0, repeatSales: 0 };
       groups.set(key, row);
       return row;
     };
+    const careChannelLabel = (channel: string) => {
+      const key = channel.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+      if (["facebook", "harasocial", "haravansocial"].includes(key)) return "Facebook";
+      if (key.startsWith("zalo")) return "Zalo";
+      if (["goidien", "telesale", "telesales"].includes(key)) return "Gọi điện";
+      return channel || "Chưa rõ kênh chăm sóc";
+    };
+    const fallbackChannel = (channel: string) => {
+      const key = channel.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+      if (["harasocial", "haravansocial", "facebook"].includes(key)) return "Facebook";
+      if (["zalo", "web", "website", "landingpage", "pos", "cuahangpos"].includes(key)) return "Zalo";
+      return "Chưa rõ kênh chăm sóc";
+    };
     for (const activity of activities) {
-      if (inRange(activity.occurredAt) && (!owner || activity.employee === owner)) group(activity.employee, activity.channel).visits++;
+      if (inRange(activity.occurredAt) && (!owner || activity.employee === owner)) group(activity.employee, careChannelLabel(activity.channel)).visits++;
     }
-    const attributed = attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities, attributionDays);
+    const periodOrders = orders.filter(order => inRange(order.orderDate) && channelMatches(order));
+    const attributed = attributeOrders(periodOrders, activities, attributionDays, false);
+    const nearest = new Map(attributed.map(({ order, activity }) => [order.id, activity]));
     for (const { order, activity } of attributed) {
       if (owner && activity.employee !== owner) continue;
-      const row = group(activity.employee, activity.channel);
+      const row = group(activity.employee, careChannelLabel(activity.channel));
       row.orders++;
       row.revenue += order.total;
     }
+    const history = await loadPurchaseHistory(periodOrders.map(order => order.customerId).filter(Boolean));
+    const repeatSales = classifyPurchases(orders, history).filter(({ order, repeat }) =>
+      (repeat || order.purchaseType === "Mua lại") && inRange(order.orderDate) && channelMatches(order))
+      .flatMap(({ order }) => {
+        const activity = nearest.get(order.id);
+        const channel = activity ? careChannelLabel(activity.channel) : fallbackChannel(order.channel || "");
+        return orderRevenueShares(order).filter(share => share.percent > 0).map(share => ({
+          order, channel, employee: share.employee || "Chưa phân công", amount: order.total * share.percent / 100,
+          label: activity ? `${order.code} · ${activity.purpose}` : `${order.code} · Quy đổi từ kênh bán ${order.channel || "chưa rõ"}`,
+        }));
+      });
+    for (const sale of repeatSales) {
+      if (!owner || sale.employee === owner) group(sale.employee, sale.channel).repeatSales += sale.amount;
+    }
     return {
-      headers: ["Nhân viên chăm sóc", "Kênh chăm sóc", "Lượt chăm trong kỳ", "Đơn được gắn", "Doanh thu được gắn", "Doanh thu / lượt chăm trong kỳ"],
+      headers: ["Nhân viên chăm sóc", "Kênh chăm sóc", "Lượt chăm trong kỳ", "Doanh số mua lại trong kỳ", "Đơn được gắn", "Doanh thu được gắn", "Doanh thu / lượt chăm trong kỳ"],
       rows: [...groups.values()].sort((a, b) => b.revenue - a.revenue || a.employee.localeCompare(b.employee, "vi"))
-        .map(row => [row.employee, row.channel, row.visits, row.orders, row.revenue, row.visits ? Math.round(row.revenue / row.visits) : ""]),
+        .map(row => [row.employee, row.channel, row.visits, row.repeatSales, row.orders, row.revenue, row.visits ? Math.round(row.revenue / row.visits) : ""]),
       careDetails: filters.detailEmployee !== undefined && (!owner || owner === filters.detailEmployee)
         ? [
-          ...activities.filter(item => item.employee === filters.detailEmployee && item.channel === filters.careChannel && inRange(item.occurredAt))
-            .map(item => ({ id: item.id, date: item.occurredAt, customerId: item.customerId, name: names.get(item.customerId), label: item.purpose, revenue: null })),
-          ...attributed.filter(({ activity }) => activity.employee === filters.detailEmployee && activity.channel === filters.careChannel)
-            .map(({ order, activity }) => ({ id: order.id, date: order.orderDate, customerId: order.customerId, name: names.get(order.customerId), label: `${order.code} · ${activity.purpose}`, revenue: order.total })),
+          ...activities.filter(item => item.employee === filters.detailEmployee && careChannelLabel(item.channel) === filters.careChannel && inRange(item.occurredAt))
+            .map(item => ({ id: item.id, date: item.occurredAt, customerId: item.customerId, name: names.get(item.customerId), label: item.purpose, revenue: null, repeatSale: false })),
+          ...attributed.filter(({ activity }) => activity.employee === filters.detailEmployee && careChannelLabel(activity.channel) === filters.careChannel)
+            .map(({ order, activity }) => ({ id: order.id, date: order.orderDate, customerId: order.customerId, name: names.get(order.customerId), label: `${order.code} · ${activity.purpose}`, revenue: order.total, repeatSale: false })),
+          ...repeatSales.filter(sale => sale.employee === filters.detailEmployee && sale.channel === filters.careChannel)
+            .map(sale => ({ id: sale.order.id, date: sale.order.orderDate, customerId: sale.order.customerId, name: names.get(sale.order.customerId), label: sale.label, revenue: sale.amount, repeatSale: true })),
         ].sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
         : [],
-      employees: [...new Set(activities.map(row => row.employee).filter(Boolean))].sort(), channels, attributionDays,
+      employees: [...new Set([...activities.map(row => row.employee), ...repeatSales.map(sale => sale.employee)].filter(Boolean))].sort(), channels, attributionDays,
     };
   }
   if (view === "sku-cycle" || view === "sales-ltv12" || view === "sales-attribution") {

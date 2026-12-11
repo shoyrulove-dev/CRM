@@ -197,7 +197,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
     <p className="report-formula">
       {view === "sales-rfm" ? "Chọn khách có đơn trong kỳ, rồi tính lũy kế đến ngày kết thúc. Ưu tiên nhóm VIP, sau đó đến Khách mới. Các nhóm còn lại dùng ngày dự kiến hết muộn nhất trong các SKU tính được. Bảng chỉ xem trước."
         : view === "sales-retention" ? "Khoảng ngày lọc theo đơn đầu tiên ghi nhận. Mỗi ô là tỷ lệ khách quay lại mua trong tháng tương ứng. Tháng chưa kết thúc để trống."
-        : view === "sales-care-summary" ? `Doanh thu lấy theo đơn trong kỳ và gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Lượt chăm trong kỳ tính trên mọi kênh đơn hàng, kể cả khi đang lọc doanh thu theo kênh bán.`
+        : view === "sales-care-summary" ? `Doanh thu lấy theo đơn trong kỳ và gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Doanh số mua lại ghi theo phần doanh số trên đơn và kênh chăm gần nhất; đơn tự mua quy đổi theo kênh bán. Lượt chăm tính trên mọi kênh bán.`
         : view === "sku-cycle" ? "Chu kỳ thực tế là trung vị số ngày giữa hai đơn cùng SKU chia cho số hộp của đơn trước. Tỷ lệ tái mua chỉ tính nhóm đã đủ 90 ngày theo dõi. Chu kỳ lý thuyết lấy từ cấu hình SKU. Phiếu sức khỏe đếm theo ngày tạo phiếu và không lọc theo kênh bán."
         : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Doanh thu khách chưa đủ 12 tháng tính đến ngày chốt. Nếu đơn đầu có nhiều SKU, khách có thể xuất hiện ở nhiều nhóm. Dòng tổng cộng các nhóm SKU."
         : view === "sales-attribution" ? `Mỗi đơn được gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Đơn cũ chỉ có ngày sẽ xét từ ngày trước đó. Doanh thu này theo nhân viên chăm sóc. Đúng ngày hết liệu trình khi ít nhất một SKU mua lại có ngày dự kiến hết cách ngày đơn tối đa 3 ngày, theo giờ Việt Nam.`
@@ -273,9 +273,9 @@ export default async function CustomerInsightsPage({ searchParams }: {
       <div className="panel-head"><h2>{params.detailEmployee || "Chưa rõ nhân viên"} · {params.detailChannel || "Chưa rõ kênh"}</h2>
         <Link className="secondary-button" href={`${pathname}?${new URLSearchParams(reportQuery)}`}>Đóng chi tiết</Link></div>
       <div className="table-wrap"><table><thead><tr><th>Ngày</th><th>Khách hàng</th><th>Loại</th><th>Nội dung</th><th>Doanh thu</th></tr></thead>
-        <tbody>{careDetails.slice((careDetailPage - 1) * size, careDetailPage * size).map(item => <tr key={`${item.revenue === null}-${item.id}`}>
+        <tbody>{careDetails.slice((careDetailPage - 1) * size, careDetailPage * size).map(item => <tr key={`${item.repeatSale}-${item.revenue === null}-${item.id}`}>
           <td>{reportDay(item.date)}</td><td>{hasPermission(user, "customers") ? <Link href={`/customers/${encodeURIComponent(item.customerId)}?tab=${item.revenue === null ? "care" : "orders"}`}>{item.name || item.customerId}</Link> : item.name || item.customerId}</td>
-          <td>{item.revenue === null ? "Lượt chăm trong kỳ" : "Đơn được gắn"}</td><td>{item.label}</td>
+          <td>{item.repeatSale ? "Doanh số mua lại" : item.revenue === null ? "Lượt chăm trong kỳ" : "Đơn được gắn"}</td><td>{item.label}</td>
           <td>{item.revenue === null ? "—" : `${item.revenue.toLocaleString("vi-VN")} đ`}</td>
         </tr>)}{!careDetails.length && <tr><td colSpan={5}>Chưa có dữ liệu phù hợp.</td></tr>}</tbody>
       </table></div>
