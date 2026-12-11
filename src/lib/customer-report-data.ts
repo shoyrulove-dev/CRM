@@ -138,11 +138,11 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   }
   const sourceOptions = [...new Set([...sources.values(), "Chưa có dữ liệu", filters.source || ""].filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
   const sourceMatches = (id: string) => !filters.source || (sources.get(id) ?? "Chưa có dữ liệu") === filters.source;
-  const groupDetails: { customerId: string; name: string; firstCode: string; firstDay: string; value: string | number }[] = [];
-  function addGroupDetail(group: string, first: typeof orders[number], value: string | number) {
+  const groupDetails: { customerId: string; name: string; firstCode: string; firstDay: string; value: string | number; mature?: boolean }[] = [];
+  function addGroupDetail(group: string, first: typeof orders[number], value: string | number, mature?: boolean) {
     if (filters.detailGroup !== group) return;
     groupDetails.push({ customerId: first.customerId, name: names.get(first.customerId) || first.customerId,
-      firstCode: first.code, firstDay: reportDay(first.orderDate), value });
+      firstCode: first.code, firstDay: reportDay(first.orderDate), value, mature });
   }
   if (view === "sales-retention") {
     const asOf = reportDay(new Date().toISOString());
@@ -267,7 +267,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
         filters.detailGroup ? (sku, pair) => { if (sku === filters.detailGroup) cyclePairs.push(pair); } : undefined);
     })() : ltv12Rows(orders, await loadPurchaseHistory(orders.map(order => order.customerId)),
       order => matches(order) && sourceMatches(order.customerId) && includesText([order.customerId, names.get(order.customerId)], customer), asOf,
-      (sku, first, mature, revenue) => addGroupDetail(sku, first, mature ? revenue : "Chưa đủ 12 tháng"));
+      (sku, first, mature, revenue) => addGroupDetail(sku, first, revenue, mature));
     const healthCounts = new Map<string, number>();
     const reminderOutcomes = view === "sku-cycle" ? skuReminderOutcomes(orders,
       tasks.filter(task => (!owner || task.owner === owner) && includesText([task.customerId, names.get(task.customerId ?? "")], customer)),
@@ -282,7 +282,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       headers: view === "sku-cycle" ? ["SKU", "Sản phẩm", "Khách mua", "Doanh thu theo dòng", "Khách đủ 90 ngày", "Tái mua cùng SKU (%)",
         "Chu kỳ lý thuyết (ngày/hộp)", "Chu kỳ thực tế (ngày/hộp)", "Thực tế / lý thuyết", "Lịch B3 đủ 14 ngày", "Mua lại sau B3 (%)",
         "Khách đủ dữ liệu chu kỳ B3", "Mua lại đúng chu kỳ ±15 ngày (%)", ...(showHealthCount ? ["Phiếu sức khỏe trong kỳ"] : [])]
-        : ["SKU đơn đầu", "Sản phẩm", "Khách đủ 12 tháng", "Khách chưa đủ 12 tháng", "Doanh thu 12 tháng", "LTV trung bình"],
+        : ["SKU đơn đầu", "Sản phẩm", "Khách đủ 12 tháng", "Khách chưa đủ 12 tháng", "Doanh thu khách chưa đủ 12 tháng", "Doanh thu khách đủ 12 tháng", "LTV trung bình"],
       rows: rows.filter(row => includesText(row.slice(0, 2), product))
         .map(row => {
           if (!reminderOutcomes) return row;

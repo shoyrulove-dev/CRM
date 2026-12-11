@@ -199,7 +199,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
         : view === "sales-retention" ? "Khoảng ngày lọc theo đơn đầu tiên ghi nhận. Mỗi ô là tỷ lệ khách quay lại mua trong tháng tương ứng. Tháng chưa kết thúc để trống."
         : view === "sales-care-summary" ? `Doanh thu lấy theo đơn trong kỳ và gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Lượt chăm trong kỳ tính trên mọi kênh đơn hàng, kể cả khi đang lọc doanh thu theo kênh bán.`
         : view === "sku-cycle" ? "Chu kỳ thực tế là trung vị số ngày giữa hai đơn cùng SKU chia cho số hộp của đơn trước. Tỷ lệ tái mua chỉ tính nhóm đã đủ 90 ngày theo dõi. Chu kỳ lý thuyết lấy từ cấu hình SKU. Phiếu sức khỏe đếm theo ngày tạo phiếu và không lọc theo kênh bán."
-        : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Một đơn đầu có nhiều SKU có thể thuộc nhiều nhóm."
+        : view === "sales-ltv12" ? "Chọn kỳ chứa đơn đầu tiên. LTV tính doanh thu 12 tháng đầu theo lịch sử đã có trong CRM và chỉ lấy khách đã đủ thời gian theo dõi tính đến ngày kết thúc báo cáo. Doanh thu khách chưa đủ 12 tháng tính đến ngày chốt. Nếu đơn đầu có nhiều SKU, khách có thể xuất hiện ở nhiều nhóm. Dòng tổng cộng các nhóm SKU."
         : view === "sales-attribution" ? `Mỗi đơn được gắn với lượt liên lạc thành công gần nhất trong ${report.attributionDays} ngày trước đơn. Đơn cũ chỉ có ngày sẽ xét từ ngày trước đó. Doanh thu này theo nhân viên chăm sóc.`
         : sales ? "Tính theo đơn CRM và các đợt lịch sử mua đã duyệt. Tỷ lệ khách mua lần đầu tính trên khách có đơn trong kỳ. Một khách có thể mua lần đầu rồi mua lại trong cùng kỳ."
         : view === "care-days" ? "Mỗi khách chỉ tính một lần mỗi ngày theo giờ Việt Nam. Lượt chăm sóc tính theo số nhật ký đã ghi. Dòng tổng cộng cộng số từng ngày."
@@ -261,10 +261,10 @@ export default async function CustomerInsightsPage({ searchParams }: {
         <p>{groupDetails.length.toLocaleString("vi-VN")} khách trong nhóm</p></div>
         <Link className="secondary-button" href={`${pathname}?${new URLSearchParams(reportQuery)}`}>Đóng chi tiết</Link></div>
       <div className="table-wrap"><table><thead><tr><th>Khách hàng</th><th>Đơn đầu</th><th>Ngày mua đầu</th>
-        <th>{view === "sales-ltv12" ? "Doanh thu 12 tháng" : "Tháng tái mua đã kết thúc"}</th></tr></thead>
+        <th>{view === "sales-ltv12" ? "Doanh thu ghi nhận" : "Tháng tái mua đã kết thúc"}</th></tr></thead>
         <tbody>{groupDetails.slice((groupPage - 1) * size, groupPage * size).map(row => <tr key={row.customerId}>
           <td>{hasPermission(user, "customers") ? <Link href={`/customers/${encodeURIComponent(row.customerId)}?tab=orders`}>{row.name}</Link> : row.name}</td>
-          <td>{row.firstCode}</td><td>{row.firstDay}</td><td>{typeof row.value === "number" ? `${row.value.toLocaleString("vi-VN")} đ` : row.value}</td>
+          <td>{row.firstCode}</td><td>{row.firstDay}</td><td>{typeof row.value === "number" ? `${row.value.toLocaleString("vi-VN")} đ` : row.value}{row.mature === false && <small> · Chưa đủ 12 tháng</small>}</td>
         </tr>)}</tbody></table></div>
       <Pagination page={groupPage} size={size} total={groupDetails.length} pathname={pathname} pageKey="detailPage"
         params={{ ...reportQuery, detailGroup: params.detailGroup }} anchor="#group-detail" />

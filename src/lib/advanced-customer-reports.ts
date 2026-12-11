@@ -123,7 +123,7 @@ export function ltv12Rows(orders: SalesOrder[], history: Map<string, PurchaseBas
     list.push(order);
     buyers.set(order.customerId, list);
   }
-  const groups = new Map<string, { name: string; mature: number; pending: number; revenue: number }>();
+  const groups = new Map<string, { name: string; mature: number; pending: number; revenue: number; pendingRevenue: number }>();
   for (const [id, list] of buyers) {
     list.sort((a, b) => a.orderDate.localeCompare(b.orderDate) || a.code.localeCompare(b.code, undefined, { numeric: true }));
     const first = list[0], day = reportDay(first.orderDate);
@@ -131,18 +131,18 @@ export function ltv12Rows(orders: SalesOrder[], history: Map<string, PurchaseBas
     const [year, month, date] = day.split("-").map(Number);
     const end = new Date(Date.UTC(year + 1, month - 1, Math.min(date, new Date(Date.UTC(year + 1, month, 0)).getUTCDate()))).toISOString().slice(0, 10);
     const mature = end <= asOf;
-    const revenue = mature ? list.reduce((sum, order) => sum + (reportDay(order.orderDate) < end ? order.total : 0), 0) : 0;
+    const revenue = list.reduce((sum, order) => sum + (reportDay(order.orderDate) < end ? order.total : 0), 0);
     const skus = new Map((first.products ?? []).filter(line => skuKey(line.sku) && line.quantity > 0)
       .map(line => [skuKey(line.sku), line.name]));
     for (const [sku, name] of skus) {
-      const row = groups.get(sku) ?? { name: name || sku, mature: 0, pending: 0, revenue: 0 };
-      if (mature) { row.mature++; row.revenue += revenue; } else row.pending++;
+      const row = groups.get(sku) ?? { name: name || sku, mature: 0, pending: 0, revenue: 0, pendingRevenue: 0 };
+      if (mature) { row.mature++; row.revenue += revenue; } else { row.pending++; row.pendingRevenue += revenue; }
       groups.set(sku, row);
       onBuyer?.(sku, first, mature, revenue);
     }
   }
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([sku, row]) =>
-    [sku, row.name, row.mature, row.pending, row.revenue, row.mature ? Math.round(row.revenue / row.mature) : "Chưa đủ dữ liệu"]);
+    [sku, row.name, row.mature, row.pending, row.pendingRevenue, row.revenue, row.mature ? Math.round(row.revenue / row.mature) : "Chưa đủ dữ liệu"]);
 }
 
 export function attributeOrders(orders: SalesOrder[], activities: CareActivity[], windowDays = 7) {
