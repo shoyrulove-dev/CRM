@@ -3,6 +3,7 @@ import {
   CalendarCheck2,
   CheckCircle2,
   ContactRound,
+  ChevronDown,
   PhoneCall,
   ShoppingCart,
 } from "lucide-react";
@@ -443,7 +444,7 @@ export default async function ReportsPage({
                   {revenueBreakdown.map(row => <li key={row.key}>
                     <span>{row.label}</span>
                     <meter min={0} max={Math.max(1, breakdownTotal)} value={Math.max(0, row.total)} aria-label={row.label} />
-                    <strong>{money.format(row.total)}</strong>
+                    <strong><Link className="report-detail-link" href={detailHref(row.key)} aria-label={`Xem chi ti?t ${row.label}`}>{money.format(row.total)} <ChevronDown size={16} aria-hidden="true" /></Link></strong>
                   </li>)}
                 </ul>
               </section>
@@ -456,6 +457,35 @@ export default async function ReportsPage({
                 </div>}
                 {!orderArcs.length && <div className="panel-head"><p>Chưa có doanh số theo kênh trong kỳ.</p></div>}
               </section>
+            </div>
+            <div id="overview-details">
+              <div className="panel-head page-actions">
+                <Link href={detailHref("idle")}>Xem c?nh b?o ch?a mua l?i</Link>
+                <Link href={detailHref("ltv")}>Xem LTV</Link>
+              </div>
+              {(activeGroup || params.detail === "idle" || params.detail === "ltv") && <>
+                <div className="panel-head"><div><h3>{activeGroup?.[1] || (params.detail === "idle" ? "Khách chưa mua lại theo sản phẩm" : "LTV theo khách và sản phẩm")}</h3>
+                  {!activeGroup && <p>Tính đến {asOf}, theo SKU và lịch sử đơn trong CRM. LTV trừ giảm giá từng dòng sản phẩm.</p>}
+                </div><Link href={`/reports?${new URLSearchParams(reportParams)}#overview-details`}>Thu gọn</Link></div>
+                {params.detail === "idle" && <form className="panel-head" action="/reports#overview-details">
+                  {Object.entries(reportParams).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+                  <input type="hidden" name="detail" value="idle" />
+                  <label>Số ngày chưa mua <input name="idle" type="number" min="1" max="3650" defaultValue={idle} required /></label>
+                  <button className="secondary-button">Áp dụng</button>
+                </form>}
+                <div className="table-wrap"><table>
+                  <thead><tr>{(activeGroup ? ["Mã đơn", "Khách hàng", "Ngày tính", "Doanh thu"] : ["Khách hàng", "Sản phẩm", "Mua gần nhất", "Chưa mua", "LTV"]).map(label => <th key={label}>{label}</th>)}</tr></thead>
+                  <tbody>{detailRows.slice((detailPage - 1) * 25, detailPage * 25).map((row, index) =>
+                    <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}
+                    {!detailRows.length && <tr><td colSpan={activeGroup ? 4 : 5}>Không có dữ liệu phù hợp.</td></tr>}
+                  </tbody>
+                </table></div>
+                {maxDetailPage > 1 && <div className="panel-head">
+                  {detailPage > 1 && <Link href={detailHref(params.detail!, detailPage - 1)}>Trang trước</Link>}
+                  <span>Trang {detailPage}/{maxDetailPage}</span>
+                  {detailPage < maxDetailPage && <Link href={detailHref(params.detail!, detailPage + 1)}>Trang sau</Link>}
+                </div>}
+              </>}
             </div>
           </details>
           <details className="panel list-panel">
@@ -559,39 +589,6 @@ export default async function ReportsPage({
         </div>
         </details>
       </div>
-      <section id="overview-details" className="panel list-panel">
-        <div className="panel-head"><h2>Doanh thu và mua lại</h2></div>
-        <div className="table-wrap"><table><tbody>
-          {revenueGroups.map(([key, label, kind]) => <tr key={key}><th scope="row">{label}</th>
-            <td>{money.format(salesDetails.reduce((total, row) => total + (!kind || row.kind === kind ? creditedOrderRevenue(row.order, selectedEmployee) : 0), 0))}</td>
-            <td><Link href={detailHref(key)} aria-label={`Xem chi tiết ${label}`}>Xem chi tiết</Link></td></tr>)}
-          <tr><th scope="row">Cảnh báo khách chưa mua lại theo sản phẩm</th><td>Từ {idle} ngày</td><td><Link href={detailHref("idle")}>Xem cảnh báo</Link></td></tr>
-          <tr><th scope="row">Giá trị mua lũy kế theo khách và sản phẩm (LTV)</th><td>Đến {asOf}</td><td><Link href={detailHref("ltv")}>Xem LTV</Link></td></tr>
-        </tbody></table></div>
-        {(activeGroup || params.detail === "idle" || params.detail === "ltv") && <>
-          <div className="panel-head"><div><h3>{activeGroup?.[1] || (params.detail === "idle" ? "Khách chưa mua lại theo sản phẩm" : "LTV theo khách và sản phẩm")}</h3>
-            {!activeGroup && <p>Tính đến {asOf}, theo SKU và lịch sử đơn trong CRM. LTV trừ giảm giá từng dòng sản phẩm.</p>}
-          </div><Link href={`/reports?${new URLSearchParams(reportParams)}#overview-details`}>Thu gọn</Link></div>
-          {params.detail === "idle" && <form className="panel-head" action="/reports#overview-details">
-            {Object.entries(reportParams).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
-            <input type="hidden" name="detail" value="idle" />
-            <label>Số ngày chưa mua <input name="idle" type="number" min="1" max="3650" defaultValue={idle} required /></label>
-            <button className="secondary-button">Áp dụng</button>
-          </form>}
-          <div className="table-wrap"><table>
-            <thead><tr>{(activeGroup ? ["Mã đơn", "Khách hàng", "Ngày tính", "Doanh thu"] : ["Khách hàng", "Sản phẩm", "Mua gần nhất", "Chưa mua", "LTV"]).map(label => <th key={label}>{label}</th>)}</tr></thead>
-            <tbody>{detailRows.slice((detailPage - 1) * 25, detailPage * 25).map((row, index) =>
-              <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}
-              {!detailRows.length && <tr><td colSpan={activeGroup ? 4 : 5}>Không có dữ liệu phù hợp.</td></tr>}
-            </tbody>
-          </table></div>
-          {maxDetailPage > 1 && <div className="panel-head">
-            {detailPage > 1 && <Link href={detailHref(params.detail!, detailPage - 1)}>Trang trước</Link>}
-            <span>Trang {detailPage}/{maxDetailPage}</span>
-            {detailPage < maxDetailPage && <Link href={detailHref(params.detail!, detailPage + 1)}>Trang sau</Link>}
-          </div>}
-        </>}
-      </section>
       <details className="panel report-paired"><summary className="panel-head"><strong>Giữ chân, tái mua &amp; Hiệu quả theo kênh</strong></summary>
         <div className="report-grid"><section className="panel">
           <div className="panel-head">
