@@ -6,10 +6,25 @@ import { defaultCareAutomation } from "@/lib/care-automation-defaults";
 type Program = { id: string; purpose: string; channel: string; owner: string; assignToCustomerOwner: boolean; targetCount: number; created: number; skipped: number; cursor: number; nextDueAt: string; status: string; recurrence: keyof typeof recurrenceOptions; intervalDays: number; endDate: string; error?: string };
 type PausePreview = { revision: string; today: string; through: string; kept: number; page: number; total: number;
   rows: { id: string; customer: string; dueAt: string; owner: string; purpose: string }[] };
+type OrderPreview = { code: string; day: string; deliveredOn?: string; start: string; legacy: boolean;
+  current: { id: string; dueAt: string; purpose: string; status: string; source: string; groupedInto?: string }[];
+  proposed: { sku: string; quantity: number; endsOn?: string; steps: { step: string; day: string; purpose: string }[] }[] };
 export function CareProgramManager() {
   const [open, setOpen] = useState(false), [items, setItems] = useState<Program[]>([]), [page, setPage] = useState(1), [pages, setPages] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [automation, setAutomation] = useState(defaultCareAutomation), [editing, setEditing] = useState<Program | null>(null);
   const [pausePreview, setPausePreview] = useState<PausePreview | null>(null);
+  const [orderCode, setOrderCode] = useState("");
+  const [orderPreview, setOrderPreview] = useState<OrderPreview | null>(null);
+  async function reviewOrder() {
+    setBusy(true); setError(""); setOrderPreview(null);
+    try {
+      const response = await fetch(`/api/care/programs/order-preview?code=${encodeURIComponent(orderCode.trim())}`, { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      setOrderPreview(data);
+    } catch (e) { setError(e instanceof Error ? e.message : "Không thể đối chiếu đơn."); }
+    finally { setBusy(false); }
+  }
   async function reviewPause(page = 1, revision?: string) {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -62,6 +77,25 @@ export function CareProgramManager() {
               <button className="primary-button" disabled={busy} onClick={() => void reviewPause(pausePreview.page, pausePreview.revision)}>Xác nhận tạm dừng {pausePreview.total} lịch</button>
             </>}
           </section>}
+          <section className="entity-form">
+            <h3>Đối chiếu lịch theo mã đơn</h3>
+            <label>Mã đơn<input maxLength={100} value={orderCode} onChange={event => { setOrderCode(event.target.value); setOrderPreview(null); }} /></label>
+            <button type="button" className="secondary-button" disabled={busy || !orderCode.trim()} onClick={() => void reviewOrder()}>Xem ngày hẹn đối chiếu</button>
+            {orderPreview && <div>
+              <p><strong>{orderPreview.code}</strong> · Mua ngày {orderPreview.day} · Giao thực tế {orderPreview.deliveredOn || "chưa có"} · Bắt đầu theo quy tắc mới {orderPreview.start}</p>
+              <p>{orderPreview.legacy ? "Đơn trước mốc áp dụng liệu trình mới. " : ""}Mốc tham chiếu theo SKU của đơn và quy tắc hiện hành; cần đối chiếu số ngày sử dụng thực tế trước khi sửa lịch.</p>
+              <div className="report-grid">
+                <div className="table-wrap"><table><thead><tr><th>Lịch hiện tại</th><th>Nội dung</th><th>Trạng thái</th></tr></thead>
+                  <tbody>{orderPreview.current.map(item => <tr key={item.id}><td>{new Date(item.dueAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Bangkok" })}</td><td>{item.purpose}</td>
+                    <td>{item.groupedInto ? "Chăm cùng lượt" : ({ done: "Đã hoàn thành", paused: "Tạm dừng", due: "Đang chờ", overdue: "Quá hạn", missed: "Bỏ lỡ" }[item.status] || item.status)}</td></tr>)}
+                    {!orderPreview.current.length && <tr><td colSpan={3}>Chưa có lịch gắn với đơn.</td></tr>}</tbody></table></div>
+                <div className="table-wrap"><table><thead><tr><th>SKU</th><th>Mốc đề xuất</th><th>Nội dung</th></tr></thead><tbody>
+                  {orderPreview.proposed.flatMap(item => item.steps.length ? item.steps.map(step => <tr key={`${item.sku}-${step.step}`}><td>{item.sku} × {item.quantity}</td><td>{step.day}</td><td>{step.purpose}</td></tr>)
+                    : [<tr key={item.sku}><td>{item.sku}</td><td colSpan={2}>Chưa có cấu hình liệu trình</td></tr>])}
+                  {!orderPreview.proposed.length && <tr><td colSpan={3}>Đơn chưa có SKU để tính lịch.</td></tr>}</tbody></table></div>
+              </div>
+            </div>}
+          </section>
         </details>
       </div>
     </Modal>}
