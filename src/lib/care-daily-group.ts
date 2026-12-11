@@ -9,7 +9,7 @@ export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>, a
     deletedAt: { $exists: false },
     $or: [{ status: { $in: ["due", "overdue"] }, scheduleCustomized: { $ne: true } },
       { status: "paused", groupedInto: { $type: "string" }, scheduleCustomized: { $ne: true } }, { status: "done" }],
-  }, { projection: { id: 1, customerId: 1, orderId: 1, dueAt: 1, status: 1, purpose: 1, skuCareStep: 1, groupedInto: 1, groupedPurposes: 1 } }).toArray();
+  }, { projection: { id: 1, customerId: 1, orderId: 1, dueAt: 1, status: 1, skuCareStep: 1, groupedInto: 1, groupedPurposes: 1 } }).toArray();
   const grouped = new Map<string, typeof rows>();
   const parents = [...new Set(rows.map(row => row.groupedInto).filter(Boolean))];
   const deletedParents = new Set(parents.length ? await tasks.distinct("id", { id: { $in: parents }, deletedAt: { $exists: true } }) : []);
@@ -28,14 +28,13 @@ export async function groupDailyOrderCare(db: Db, shopeeOrderIds: Set<string>, a
     const score = (row: typeof rows[number]) => row.status === "done" ? -1 : row.skuCareStep === "B3" ? 0 : row.skuCareStep ? 1 : row.orderId ? 2 : 3;
     bucket.sort((a, b) => score(a) - score(b) || a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
     const [main, ...extras] = bucket;
-    const purposes = [...new Set(extras.map(row => row.purpose).filter(purpose => purpose && purpose !== main.purpose))];
-    if (main.status !== "done" && (main.groupedInto || JSON.stringify(main.groupedPurposes ?? []) !== JSON.stringify(purposes))) {
+    if (main.status !== "done" && (main.groupedInto || main.groupedPurposes?.length)) {
       writes.push({ updateOne: { filter: { _id: main._id, status: main.status, scheduleCustomized: { $ne: true } }, update: {
-        $set: { groupedPurposes: purposes, status: "due" }, $unset: { groupedInto: "" },
+        $set: { status: main.groupedInto ? "due" : main.status }, $unset: { groupedInto: "", groupedPurposes: "" },
       } } });
     }
     for (const row of extras) {
-      if (row.status === "done" || row.groupedInto === main.id) continue;
+      if (row.status === "done" || (row.groupedInto === main.id && !row.groupedPurposes?.length)) continue;
       writes.push({ updateOne: { filter: { _id: row._id, status: row.status, scheduleCustomized: { $ne: true } }, update: {
         $set: { status: "paused", groupedInto: main.id }, $unset: { groupedPurposes: "" },
       } } });

@@ -115,16 +115,19 @@ test('daily care groups open reminders under an already completed visit and resp
   assert.equal(writes[0].updateOne.update.$set.groupedInto, 'done');
 });
 
-test('daily grouping combines holiday follow-up with order care and preserves distinct anonymous orders', async () => {
+test('daily grouping keeps one purpose and preserves distinct anonymous orders', async () => {
   const make = (id, customerId, orderId, source) => ({ _id: id, id, customerId, orderId, source, status: 'due', dueAt: '2027-01-01', purpose: id });
-  const rows = [make('holiday', 'known', undefined, 'holiday'), make('order', 'known', 'A', 'order-rule'),
+  const main = { ...make('order', 'known', 'A', 'order-rule'), status: 'overdue', groupedPurposes: ['survey'] };
+  const rows = [make('survey', 'known', 'A', 'order-rule'), main,
     make('one', 'unknown', 'B', 'order-rule'), make('two', 'unknown', 'C', 'order-rule')];
   const writes = [];
   const { groupDailyOrderCare } = load('care-daily-group', { './data-store': { collections: { careTasks: 'tasks' } },
     './report-filters': { reportDay: value => value.slice(0, 10) } });
   await groupDailyOrderCare({ collection: () => ({ find: () => ({ toArray: async () => rows }),
     bulkWrite: async items => writes.push(...items) }) }, new Set(), new Set(['unknown']));
-  assert.deepEqual(writes.map(row => row.updateOne.filter._id), ['order', 'holiday']);
+  assert.deepEqual(writes.map(row => row.updateOne.filter._id), ['order', 'survey']);
+  assert.equal(writes[0].updateOne.update.$set.status, 'overdue');
+  assert.equal(writes[0].updateOne.update.$unset.groupedPurposes, '');
   assert.equal(writes[1].updateOne.update.$set.groupedInto, 'order');
 });
 

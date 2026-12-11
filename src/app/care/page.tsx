@@ -431,7 +431,6 @@ export default async function CarePage({
                     </div>
                   </details> : <h3>{item.title || item.purpose}</h3>}
                   {item.title && <small>{item.purpose}</small>}
-                  {!!item.groupedPurposes?.length && <small>Chăm cùng lượt: {item.groupedPurposes.join(" · ")}</small>}
                   <p>
                     {item.customer} · {item.phone}
                     {item.orderCode || orderLabels.get(JSON.stringify([item.customerId, item.orderId]))
