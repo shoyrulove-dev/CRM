@@ -2404,3 +2404,7 @@ details.panel > summary.panel-head {
 .insight-filters > .report-filter { margin: 0; min-width: 0; }
 .insight-filters > .report-filter:first-child { flex: 1 1 38rem; }
 .insight-filters > .report-filter + .report-filter { margin-inline-start: auto; }
+
+.report-grid { align-items: start; }
+.report-paired > .report-grid { padding: 0 1rem 1rem; }
+.report-grid > .report-paired > .report-grid { grid-template-columns: minmax(0, 1fr); }

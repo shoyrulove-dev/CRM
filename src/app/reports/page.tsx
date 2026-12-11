@@ -536,38 +536,6 @@ export default async function ReportsPage({
         </div>
         </details>
       </div>
-      {canSeeAll(user) && <details className="panel list-panel"><summary className="panel-head"><strong>Lý do từ chối liên hệ</strong></summary>
-        <div className="panel-head"><div><h2>Lý do từ chối liên hệ</h2>
-          <p>Mỗi khách tính theo lần cập nhật gần nhất trong kỳ. Bộ lọc nhân viên áp dụng theo người ghi nhận.</p></div></div>
-        <div className="table-wrap"><table>
-          <thead><tr><th scope="col">Lý do</th><th scope="col">Số khách</th></tr></thead>
-          <tbody>
-            <tr><td>Ngại nghe gọi · Chỉ nhận tin nhắn Zalo</td><td>{refusalCounts.get("zalo-only") ?? 0}</td></tr>
-            <tr><td>Không làm phiền dưới mọi hình thức</td><td>{refusalCounts.get("all") ?? 0}</td></tr>
-          </tbody>
-          <tfoot className="report-total"><tr><th scope="row">Tổng cộng</th><td>{refusalRows.reduce((sum, row) => sum + row.count, 0)}</td></tr></tfoot>
-        </table></div>
-      </details>}
-      {canSeeAll(user) && <details className="panel" open={Boolean(params.occasion)}>
-        <summary>Kết quả chăm sóc dịp lễ</summary>
-        <form className="report-filter" method="get">
-          <input type="hidden" name="from" value={from} /><input type="hidden" name="to" value={to} />
-          {params.owner && <input type="hidden" name="owner" value={params.owner} />}
-          <label>Dịp lễ<select name="occasion" defaultValue={params.occasion || ""}>
-            <option value="">Tất cả dịp lễ</option>{careOccasions.map(occasion => <option key={occasion}>{occasion}</option>)}
-          </select></label>
-          <button className="secondary-button">Lọc dịp lễ</button>
-        </form>
-        <div className="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Dịp lễ</th><th>Hoàn thành</th><th>Bỏ lỡ</th></tr></thead>
-          <tbody>{[...occasionStats.values()].map(row => <tr key={JSON.stringify([row.owner, row.occasion])}>
-            <td>{row.owner}</td><td>{row.occasion}</td><td>{row.done}</td><td>{row.missed}</td>
-          </tr>)}</tbody>
-          <tfoot className="report-total"><tr><th scope="row" colSpan={2}>Tổng cộng</th>
-            <td>{[...occasionStats.values()].reduce((sum, row) => sum + row.done, 0)}</td>
-            <td>{[...occasionStats.values()].reduce((sum, row) => sum + row.missed, 0)}</td></tr></tfoot>
-        </table></div>
-        {!occasionStats.size && <p>Chưa có lịch hoàn thành hoặc bỏ lỡ trong kỳ.</p>}
-      </details>}
       <section id="overview-details" className="panel list-panel">
         <div className="panel-head"><h2>Doanh thu và mua lại</h2></div>
         <div className="table-wrap"><table><tbody>
@@ -618,77 +586,8 @@ export default async function ReportsPage({
       </details>
 
 
-      <div className="report-grid">
-        <details className="panel report-panel"><summary className="panel-head"><strong>Báo cáo kỳ và so sánh</strong></summary>
-          <div className="panel-head">
-            <div>
-              <h2>Báo cáo kỳ và so sánh</h2>
-            </div>
-          </div>
-          <div className="table-wrap"><table>
-            <thead>
-              <tr>
-                <th>CHỈ SỐ</th>
-                <th>KỲ NÀY</th>
-                <th>KỲ TRƯỚC</th>
-                <th>CHÊNH LỆCH</th>
-              </tr>
-            </thead>
-            <tbody>
-              {metric("Số đơn", orders.length, previousOrders.length)}
-              {metric(
-                "Doanh thu mua lại",
-                repurchaseRevenue,
-                previousRevenue,
-                (value) => money.format(value),
-              )}
-              {metric(
-                "Khách mới",
-                orders.filter((item) => item.purchaseType === "Mua mới").length,
-                previousOrders.filter((item) => item.purchaseType === "Mua mới")
-                  .length,
-              )}
-              {metric(
-                "Lượt chăm sóc",
-                activities.length,
-                previousActivities.length,
-              )}
-            </tbody>
-          </table></div>
-        </details>
-        <details className="panel"><summary className="panel-head"><strong>Kỷ luật chăm sóc</strong></summary>
-          <div className="panel-head">
-            <div>
-              <h2>Kỷ luật chăm sóc</h2>
-            </div>
-          </div>
-          <div className="discipline-list">
-            <p>
-              <CalendarCheck2 />
-              <span>Nhiệm vụ trong kỳ</span>
-              <b>{tasks.length}</b>
-            </p>
-            <p>
-              <CheckCircle2 />
-              <span>Đã hoàn thành</span>
-              <b>
-                {tasks.filter((item) => item.status === "done").length} (
-                {(taskCompletion * 100).toFixed(1)}%)
-              </b>
-            </p>
-            <p>
-              <CheckCircle2 />
-              <span>Nhắc tái mua đúng lúc</span>
-              <b>
-                {timelyReminders}/{totalReminders} (
-                {(timelyRate * 100).toFixed(1)}%)
-              </b>
-            </p>
-          </div>
-        </details>
-      </div>
-      <div className="report-grid">
-        <details className="panel report-panel"><summary className="panel-head"><strong>Giữ chân và tái mua</strong></summary>
+      <details className="panel report-paired"><summary className="panel-head"><strong>Giữ chân, tái mua &amp; Hiệu quả theo kênh</strong></summary>
+        <div className="report-grid"><section className="panel">
           <div className="panel-head">
             <div>
               <h2>Giữ chân và tái mua</h2>
@@ -738,8 +637,7 @@ export default async function ReportsPage({
             </tbody>
           </table></div>
           <p className="report-formula">Doanh thu mua lại = tổng giá trị đơn Mua lại có trạng thái Mua hàng trong kỳ. Đơn hủy/đơn trả hàng không được cộng. Chỉ số này không chứng minh doanh thu phát sinh nhờ CSKH và chưa khấu trừ hoàn tiền từng phần nếu Haravan chưa cung cấp số liệu đó. Khách tái mua trong kỳ là khách có ít nhất một đơn Mua lại trong kỳ.</p>
-        </details>
-        <details className="panel report-panel"><summary className="panel-head"><strong>Hiệu quả theo kênh</strong></summary>
+        </section><section className="panel">
           <div className="panel-head">
             <div>
               <h2>Hiệu quả theo kênh</h2>
@@ -771,9 +669,79 @@ export default async function ReportsPage({
               <td>{channelTotals.visits ? `${(100 * channelTotals.closed / channelTotals.visits).toFixed(1)}%` : "—"}</td>
             </tr></tfoot>
           </table></div>
-        </details>
-      </div>
-      <details className="panel report-panel"><summary className="panel-head"><strong>Lý do khách chưa mua lại</strong></summary>
+        </section></div>
+      </details>
+      <div className="report-grid">
+      <details className="panel report-paired"><summary className="panel-head"><strong>Báo cáo kỳ so sánh &amp; Kỷ luật chăm sóc</strong></summary>
+        <div className="report-grid"><section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>Báo cáo kỳ và so sánh</h2>
+            </div>
+          </div>
+          <div className="table-wrap"><table>
+            <thead>
+              <tr>
+                <th>CHỈ SỐ</th>
+                <th>KỲ NÀY</th>
+                <th>KỲ TRƯỚC</th>
+                <th>CHÊNH LỆCH</th>
+              </tr>
+            </thead>
+            <tbody>
+              {metric("Số đơn", orders.length, previousOrders.length)}
+              {metric(
+                "Doanh thu mua lại",
+                repurchaseRevenue,
+                previousRevenue,
+                (value) => money.format(value),
+              )}
+              {metric(
+                "Khách mới",
+                orders.filter((item) => item.purchaseType === "Mua mới").length,
+                previousOrders.filter((item) => item.purchaseType === "Mua mới")
+                  .length,
+              )}
+              {metric(
+                "Lượt chăm sóc",
+                activities.length,
+                previousActivities.length,
+              )}
+            </tbody>
+          </table></div>
+        </section><section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2>Kỷ luật chăm sóc</h2>
+            </div>
+          </div>
+          <div className="discipline-list">
+            <p>
+              <CalendarCheck2 />
+              <span>Nhiệm vụ trong kỳ</span>
+              <b>{tasks.length}</b>
+            </p>
+            <p>
+              <CheckCircle2 />
+              <span>Đã hoàn thành</span>
+              <b>
+                {tasks.filter((item) => item.status === "done").length} (
+                {(taskCompletion * 100).toFixed(1)}%)
+              </b>
+            </p>
+            <p>
+              <CheckCircle2 />
+              <span>Nhắc tái mua đúng lúc</span>
+              <b>
+                {timelyReminders}/{totalReminders} (
+                {(timelyRate * 100).toFixed(1)}%)
+              </b>
+            </p>
+          </div>
+        </section></div>
+      </details>
+      <details className="panel report-paired"><summary className="panel-head"><strong>Lý do khách chưa mua lại &amp; Từ chối liên hệ</strong></summary>
+        <div className="report-grid"><section className="panel">
         <div className="panel-head">
           <div>
             <h2>Lý do khách chưa mua lại</h2>
@@ -799,15 +767,54 @@ export default async function ReportsPage({
             );
           })}
         </div>
+      </section>      {canSeeAll(user) && <section className="panel"><h3 className="panel-head">Lý do từ chối liên hệ</h3>
+        <div className="panel-head"><div><h2>Lý do từ chối liên hệ</h2>
+          <p>Mỗi khách tính theo lần cập nhật gần nhất trong kỳ. Bộ lọc nhân viên áp dụng theo người ghi nhận.</p></div></div>
+        <div className="table-wrap"><table>
+          <thead><tr><th scope="col">Lý do</th><th scope="col">Số khách</th></tr></thead>
+          <tbody>
+            <tr><td>Ngại nghe gọi · Chỉ nhận tin nhắn Zalo</td><td>{refusalCounts.get("zalo-only") ?? 0}</td></tr>
+            <tr><td>Không làm phiền dưới mọi hình thức</td><td>{refusalCounts.get("all") ?? 0}</td></tr>
+          </tbody>
+          <tfoot className="report-total"><tr><th scope="row">Tổng cộng</th><td>{refusalRows.reduce((sum, row) => sum + row.count, 0)}</td></tr></tfoot>
+        </table></div>
+      </section>}
+</div>
       </details>
-      {hasPermission(user, "tickets") && <details className="panel list-panel">
-        <summary className="panel-head">Phản ứng sức khỏe theo SKU và số lô · {healthCases.length} phiếu</summary>
+      <details className="panel report-paired" open={Boolean(params.occasion)}><summary className="panel-head"><strong>Kết quả chăm sóc dịp lễ &amp; Phản ứng sức khỏe SKU</strong></summary>
+        <div className="report-grid">      {canSeeAll(user) && <section className="panel"><h3 className="panel-head">Kết quả chăm sóc dịp lễ</h3>
+        <form className="report-filter" method="get">
+          <input type="hidden" name="from" value={from} /><input type="hidden" name="to" value={to} />
+          {params.owner && <input type="hidden" name="owner" value={params.owner} />}
+          <label>Dịp lễ<select name="occasion" defaultValue={params.occasion || ""}>
+            <option value="">Tất cả dịp lễ</option>{careOccasions.map(occasion => <option key={occasion}>{occasion}</option>)}
+          </select></label>
+          <button className="secondary-button">Lọc dịp lễ</button>
+        </form>
+        <div className="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Dịp lễ</th><th>Hoàn thành</th><th>Bỏ lỡ</th></tr></thead>
+          <tbody>{[...occasionStats.values()].map(row => <tr key={JSON.stringify([row.owner, row.occasion])}>
+            <td>{row.owner}</td><td>{row.occasion}</td><td>{row.done}</td><td>{row.missed}</td>
+          </tr>)}</tbody>
+          <tfoot className="report-total"><tr><th scope="row" colSpan={2}>Tổng cộng</th>
+            <td>{[...occasionStats.values()].reduce((sum, row) => sum + row.done, 0)}</td>
+            <td>{[...occasionStats.values()].reduce((sum, row) => sum + row.missed, 0)}</td></tr></tfoot>
+        </table></div>
+        {!occasionStats.size && <p>Chưa có lịch hoàn thành hoặc bỏ lỡ trong kỳ.</p>}
+      </section>}
+      {hasPermission(user, "tickets") && <section className="panel"><h3 className="panel-head">Phản ứng sức khỏe theo SKU và số lô</h3>
         <div className="table-wrap"><table><thead><tr><th>Tháng</th><th>SKU</th><th>Số lô</th><th>Số phiếu</th></tr></thead>
           <tbody>{[...healthGroups.entries()].sort(([, a], [, b]) => b.month.localeCompare(a.month) || a.sku.localeCompare(b.sku))
             .map(([key, row]) => <tr key={key}><td>{row.month}</td><td>{row.sku}</td><td>{row.lot}</td><td>{row.count}</td></tr>)}
             {!healthCases.length && <tr><td colSpan={4}>Chưa có phiếu liên quan sức khỏe trong kỳ.</td></tr>}
           </tbody><tfoot className="report-total"><tr><th scope="row" colSpan={3}>Tổng cộng</th><td>{healthCases.length}</td></tr></tfoot></table></div>
+      </section>}
+</div>
+      </details>
+      {canSeeAll(user) && !user?.mustChangePassword && <details className="panel report-paired">
+        <summary className="panel-head"><strong>Nhập đơn sàn từ Excel</strong></summary>
+        <MarketplaceOrderImport />
       </details>}
+      </div>
       <details className="panel list-panel"><summary className="panel-head"><strong>Đơn mua và doanh số theo kênh</strong></summary>
         <div className="panel-head"><h2>Đơn mua và doanh số theo kênh</h2>
           {canSeeAll(user) && !user?.mustChangePassword && <Link href="/reports/channels">
@@ -820,7 +827,6 @@ export default async function ReportsPage({
             <tr className="report-total"><th scope="row">Tổng cộng</th><td>{purchasedOrders.length}</td><td>{money.format([...salesByChannel.values()].reduce((sum, row) => sum + row.revenue, 0))}</td></tr>
           </tbody></table></div>
       </details>
-      {canSeeAll(user) && !user?.mustChangePassword && <MarketplaceOrderImport />}
       {showOrders && <section id="orders-in-period" className="panel list-panel">
         <div className="panel-head"><div><h2>Đơn mua từ {from} đến {to}</h2>
           <p>Đếm theo ngày tạo đơn (giờ Việt Nam), trạng thái Mua hàng và người phụ trách CRM.</p></div></div>
