@@ -2393,3 +2393,14 @@ details.panel > summary.panel-head {
   min-width: 0;
   max-width: 100%;
 }
+
+.month-shortcuts .care-shortcut-active,
+.care-page-heading ~ .panel .month-shortcuts .reset-filter:active {
+  background: #dff3e9;
+  border-color: #9bcdb6;
+  color: #174e3a;
+}
+.insight-filters { display: flex; flex-wrap: wrap; align-items: end; margin-bottom: 15px; }
+.insight-filters > .report-filter { margin: 0; min-width: 0; }
+.insight-filters > .report-filter:first-child { flex: 1 1 38rem; }
+.insight-filters > .report-filter + .report-filter { margin-inline-start: auto; }

@@ -1,6 +1,6 @@
 "use client";
 import type { MouseEvent } from "react";
-export function MonthShortcuts({ resetPath, currentMonthThroughToday = false }: { resetPath: string; currentMonthThroughToday?: boolean }) {
+export function MonthShortcuts({ resetPath, currentMonthThroughToday = false, activeMonth }: { resetPath: string; currentMonthThroughToday?: boolean; activeMonth?: 0 | -1 }) {
   function choose(event: MouseEvent<HTMLButtonElement>, offset: number) {
     const form = event.currentTarget.form;
     if (!form) return;
@@ -17,5 +17,5 @@ export function MonthShortcuts({ resetPath, currentMonthThroughToday = false }: 
     if (day) day.value = "";
     form.requestSubmit();
   }
-  return <span className="month-shortcuts"><button type="button" className="secondary-button" onClick={event => choose(event, 0)}>Tháng này</button><button type="button" className="secondary-button" onClick={event => choose(event, -1)}>Tháng trước</button><a className="secondary-button" href={resetPath}>Xóa lọc</a></span>;
+  return <span className="month-shortcuts"><button type="button" className={`secondary-button ${activeMonth === 0 ? "care-shortcut-active" : ""}`} aria-pressed={activeMonth === 0} onClick={event => choose(event, 0)}>Tháng này</button><button type="button" className={`secondary-button ${activeMonth === -1 ? "care-shortcut-active" : ""}`} aria-pressed={activeMonth === -1} onClick={event => choose(event, -1)}>Tháng trước</button><a className="secondary-button reset-filter" href={resetPath}>Xóa lọc</a></span>;
 }

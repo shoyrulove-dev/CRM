@@ -64,7 +64,7 @@ async function saveAttributionDays(form: FormData) {
 }
 
 export default async function CustomerInsightsPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string; detailGroup?: string; purchasePeriod?: string }>;
+  searchParams: Promise<{ view?: string; from?: string; to?: string; owner?: string; customer?: string; product?: string; unit?: string; page?: string; channel?: string; source?: string; rfm?: string; detailDay?: string; detailPage?: string; detailEmployee?: string; detailChannel?: string; detailGroup?: string; purchasePeriod?: string; purchaseCount?: string; careGap?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, "reports")) redirect("/");
@@ -83,6 +83,8 @@ export default async function CustomerInsightsPage({ searchParams }: {
     source: view === "sales-retention" || view === "sales-ltv12" ? (params.source || "").slice(0, 160) : "",
     customer: legacySales || view === "care-days" ? "" : (params.customer || "").trim().slice(0, 100),
     product: legacySales || view === "care-days" ? "" : (params.product || "").trim().slice(0, 100),
+    purchaseCount: (view === "product-history" || view === "product-buyers") && ["1", "2", "3", "4+"].includes(params.purchaseCount || "") ? params.purchaseCount! : "",
+    careGap: view === "sales-attribution" && ["0", "1-6", "7-14", "15+"].includes(params.careGap || "") ? params.careGap! : "",
     purchasePeriod: view === "sales-orders" ? (params.purchasePeriod || "").slice(0, 10) : "",
     unit: params.unit && Object.hasOwn(reviewPeriods, params.unit) ? params.unit : "month",
   };
@@ -125,7 +127,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
       href: `${pathname}?${new URLSearchParams({ ...viewFilter, view: "sales-orders", unit: filters.unit, purchasePeriod: value("Kỳ"),
         owner: employee === "Tổng toàn đội" || employee === "Tổng theo bộ lọc" ? filters.owner : employee || filters.owner })}` };
     if (sku && view !== "product-history") return { label: "Xem khách và lịch sử mua SKU",
-      href: `${pathname}?${new URLSearchParams({ ...viewFilter, view: "product-history", product: sku, customer: filters.customer })}` };
+      href: `${pathname}?${new URLSearchParams({ ...viewFilter, view: "product-history", product: sku, customer: filters.customer, purchaseCount: filters.purchaseCount })}` };
     if (customer && hasPermission(user, "customers")) return { label: "Mở lịch sử bán hàng của khách", href: `/customers/${encodeURIComponent(customer)}?tab=orders` };
     return null;
   }
@@ -142,7 +144,8 @@ export default async function CustomerInsightsPage({ searchParams }: {
         <Link key={key} className={`chip ${key === view ? "active" : ""}`} aria-current={key === view ? "page" : undefined}
           href={`${pathname}?${new URLSearchParams({ ...viewFilter, view: key, unit: filters.unit })}`}>{label}</Link>)}
     </div>
-    <form className="panel report-filter" method="get">
+    <div className="panel insight-filters">
+    <form className="report-filter" method="get">
       <input type="hidden" name="view" value={view} />
       {filters.purchasePeriod && <><input type="hidden" name="purchasePeriod" value={filters.purchasePeriod} /><input type="hidden" name="unit" value={filters.unit} />
         <Link className="chip" href={`${pathname}?${new URLSearchParams({ ...viewFilter, view: "sales-review", unit: filters.unit })}`}>Kỳ {filters.purchasePeriod} · Về báo cáo kỳ</Link></>}
@@ -168,15 +171,22 @@ export default async function CustomerInsightsPage({ searchParams }: {
         <label>Khách hàng<input name="customer" placeholder="Tên hoặc mã khách" defaultValue={filters.customer} maxLength={100} /></label>
         {view !== "sales-rfm" && <label>Sản phẩm<input name="product" placeholder="Tên hoặc SKU" defaultValue={filters.product} maxLength={100} /></label>}
       </>}
+      {(view === "product-buyers" || view === "product-history") && <label>Số lần mua<select name="purchaseCount" defaultValue={filters.purchaseCount}>
+        <option value="">Tất cả</option><option value="1">1 lượt</option><option value="2">2 lượt</option><option value="3">3 lượt</option><option value="4+">Trên 3 lượt</option>
+      </select></label>}
+      {view === "sales-attribution" && <label>Ngày từ lượt chăm đến mua<select name="careGap" defaultValue={filters.careGap}>
+        <option value="">Tất cả</option><option value="0">0 ngày</option><option value="1-6">1–6 ngày</option><option value="7-14">7–14 ngày</option><option value="15+">Trên 14 ngày</option>
+      </select></label>}
       <button className="secondary-button">Xem báo cáo</button>
       <a className="secondary-button" href={`/api/reports/export?${exportQuery}`}>Xuất Excel</a>
     </form>
-    {manager && !user.mustChangePassword && report.attributionDays !== undefined && <form className="panel report-filter" action={saveAttributionDays}>
+    {manager && !user.mustChangePassword && report.attributionDays !== undefined && <form className="report-filter" action={saveAttributionDays}>
       <label>Số ngày xét lượt chăm trước đơn
         <input type="number" name="days" min="1" max="90" step="1" defaultValue={report.attributionDays} required />
       </label>
       <button className="secondary-button">Lưu cấu hình chung</button>
     </form>}
+    </div>
     {manager && !user.mustChangePassword && report.thresholds && <form className="panel report-filter" action={saveRfmThresholds}>
       {rfmFields.map(field => <label key={field.key}>{field.label}
         <input name={field.key} type="number" min={field.min} max={field.max} step="1" defaultValue={report.thresholds?.[field.key]} required />

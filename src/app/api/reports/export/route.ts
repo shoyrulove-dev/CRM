@@ -31,6 +31,8 @@ export async function GET(request: NextRequest) {
       source: (p.get("source") || "").slice(0, 160),
       customer: (p.get("customer") || "").trim().slice(0, 100),
       product: (p.get("product") || "").trim().slice(0, 100),
+      purchaseCount: (template === "product-history" || template === "product-buyers") && ["1", "2", "3", "4+"].includes(p.get("purchaseCount") || "") ? p.get("purchaseCount")! : "",
+      careGap: template === "sales-attribution" && ["0", "1-6", "7-14", "15+"].includes(p.get("careGap") || "") ? p.get("careGap")! : "",
       purchasePeriod: template === "sales-orders" ? (p.get("purchasePeriod") || "").slice(0, 10) : "",
       unit: Object.hasOwn(reviewPeriods, unit) ? unit : "month",
     }, user);

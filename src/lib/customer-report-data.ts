@@ -40,6 +40,8 @@ export type CustomerReportFilters = {
   detailEmployee?: string;
   detailGroup?: string;
   purchasePeriod?: string;
+  purchaseCount?: string;
+  careGap?: string;
 };
 
 export async function getDailyCareDetails(day: string, employee: string, user: SessionUser) {
@@ -245,6 +247,12 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
         .filter(({ order, activity }) => (!owner || activity.employee === owner) &&
           includesText([order.customerId, names.get(order.customerId)], customer) &&
           includesText((order.products ?? []).flatMap(line => [line.sku, line.name]), product))
+        .filter(({ order, activity }) => {
+          if (!filters.careGap) return true;
+          const days = (Date.parse(reportDay(order.orderDate)) - Date.parse(reportDay(activity.occurredAt))) / 86400000;
+          return filters.careGap === "0" ? days === 0 : filters.careGap === "1-6" ? days >= 1 && days <= 6
+            : filters.careGap === "7-14" ? days >= 7 && days <= 14 : days >= 15;
+        })
         .sort((a, b) => b.order.orderDate.localeCompare(a.order.orderDate))
         .map(({ order, activity }) => [reportDay(order.orderDate), order.code, names.get(order.customerId) || order.customerId,
           activity.occurredAt, activity.employee, activity.channel, activity.purpose,
@@ -319,7 +327,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   const customerNeedle = customer.toLocaleLowerCase("vi");
   const employees = [...new Set(orders.map(item => item.owner).filter(Boolean))].sort();
   const pairs = countProductPurchases(orders.filter(item => inRange(item.orderDate) && (!owner || item.owner === owner) && channelMatches(item)))
-    .filter(row => (!needle || `${row.sku} ${row.product || ""}`.toLocaleLowerCase("vi").includes(needle)) &&
+    .filter(row => (!filters.purchaseCount || (filters.purchaseCount === "4+" ? row.times > 3 : row.times === Number(filters.purchaseCount))) && (!needle || `${row.sku} ${row.product || ""}`.toLocaleLowerCase("vi").includes(needle)) &&
       (!customerNeedle || `${row.customerId} ${names.get(row.customerId) || ""}`.toLocaleLowerCase("vi").includes(customerNeedle)));
   if (view === "product-history") return {
     headers: ["Mã khách", "Khách hàng", "SKU", "Sản phẩm", "Số lần mua"],

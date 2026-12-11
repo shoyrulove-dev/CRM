@@ -185,7 +185,6 @@ export default async function ReportsPage({
         .length / activities.length
     : 0;
   const purchasedOrders = orders.filter((item) => item.status === "Mua hàng");
-  const repurchaseByChannel = new Map<string, number>();
   const salesByChannel = new Map<string, { count: number; revenue: number }>();
   for (const order of data.orders) {
     if (!productMatches(order) || order.status !== "Mua hàng" || !inRange(order.orderDate, from, to) || (params.channel && order.channel !== params.channel)) continue;
@@ -197,20 +196,18 @@ export default async function ReportsPage({
     if (primary) row.count++;
     row.revenue += revenue;
     salesByChannel.set(channel, row);
-    if (order.purchaseType === "Mua lại" && primary) repurchaseByChannel.set(channel, (repurchaseByChannel.get(channel) ?? 0) + order.total);
   }
-  const chartChannels = [...repurchaseByChannel].sort((a, b) => b[1] - a[1]);
-  const chartRevenueMax = Math.max(1, ...chartChannels.map(([, value]) => value));
   const channelColors = ["#18344c", "#28736a", "#c39e44", "#57788b", "#986d45", "#827b9c"];
-  const orderCounts = [...salesByChannel].filter(([, row]) => row.count > 0).sort((a, b) => b[1].count - a[1].count);
+  const orderCounts = [...salesByChannel].filter(([, row]) => row.revenue > 0).sort((a, b) => b[1].revenue - a[1].revenue);
   const totalChannelOrders = orderCounts.reduce((sum, [, row]) => sum + row.count, 0);
+  const channelRevenue = orderCounts.reduce((sum, [, row]) => sum + row.revenue, 0);
   let arcStart = 0;
   const orderArcs = orderCounts.map(([channel, row], i) => {
     const start = arcStart;
-    arcStart += row.count / totalChannelOrders * 100;
-    return { channel, count: row.count, color: channelColors[i % channelColors.length], start, end: arcStart };
+    arcStart += row.revenue / channelRevenue * 100;
+    return { channel, revenue: row.revenue, color: channelColors[i % channelColors.length], start, end: arcStart };
   });
-  const chartCareMax = Math.max(1, ...rows.map(row => row.care));
+  const chartCareMax = Math.max(1, ...rows.map(row => row.coverage.due));
   const detailOrders = showOrders ? sourceOrders.filter(item => {
     if (params.order && item.code !== params.order) return false;
     const effective = effectiveReportOrder(item);
@@ -274,6 +271,10 @@ export default async function ReportsPage({
   }
   const detailHref = (detail: string, detailPage = 1) =>
     `/reports?${new URLSearchParams({ ...reportParams, detail, detailPage: String(detailPage), idle: String(idle) })}#overview-details`;
+  const revenueBreakdown = revenueGroups.slice(1).map(([key, label, kind]) => ({
+    key, label, total: salesDetails.reduce((sum, row) => sum + (row.kind === kind ? creditedOrderRevenue(row.order, selectedEmployee) : 0), 0),
+  }));
+  const breakdownTotal = revenueBreakdown.reduce((sum, row) => sum + row.total, 0);
   const activeGroup = revenueGroups.find(([key]) => key === params.detail);
   const productRows = [...products.values()].map(row => ({ ...row, days: (Date.parse(asOf) - Date.parse(row.last)) / 86400000 }))
     .filter(row => params.detail !== "idle" || row.days >= idle)
@@ -433,39 +434,106 @@ export default async function ReportsPage({
       </section>
       <div className="report-grid">
         <details className="panel" open>
-          <summary className="panel-head"><strong>Doanh thu mua lại theo kênh</strong></summary>
-          <div className="panel-head"><p>Tổng giá trị đơn mua lại có sản phẩm đã chọn.</p></div>
+          <summary className="panel-head"><strong>Doanh thu và mua lại &amp; Đơn mua theo kênh</strong></summary>
+          <div className="panel-head"><div><strong>Doanh thu và mua lại</strong><p>Tổng doanh thu {money.format(breakdownTotal)}</p></div></div>
           <ul className="report-bars">
-            {chartChannels.map(([channel, revenue]) => <li key={channel}>
-              <span>{salesChannelLabel(channelMap, channel)}</span>
-              <meter min={0} max={chartRevenueMax} value={revenue} aria-label={salesChannelLabel(channelMap, channel)} />
-              <strong>{money.format(revenue)}</strong>
+            {revenueBreakdown.map(row => <li key={row.key}>
+              <span>{row.label}</span>
+              <meter min={0} max={Math.max(1, breakdownTotal)} value={Math.max(0, row.total)} aria-label={row.label} />
+              <strong>{money.format(row.total)}</strong>
             </li>)}
           </ul>
           {orderArcs.length > 0 && <div className="report-channel-share">
             <div className="report-donut" aria-hidden="true" style={{ background: `conic-gradient(${orderArcs.map(arc => `${arc.color} ${arc.start}% ${arc.end}%`).join(",")})` }}><b>{totalChannelOrders} đơn</b></div>
-            <div><strong>Tỷ trọng đơn mua theo kênh</strong><ul>
-              {orderArcs.map(arc => <li key={arc.channel}><i style={{ backgroundColor: arc.color }} />{salesChannelLabel(channelMap, arc.channel)} · {arc.count} đơn · {(100 * arc.count / totalChannelOrders).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</li>)}
+            <div><strong>Tỷ trọng doanh số theo kênh</strong><ul>
+              {orderArcs.map(arc => <li key={arc.channel}><i style={{ backgroundColor: arc.color }} />{salesChannelLabel(channelMap, arc.channel)} · {money.format(arc.revenue)} · {(100 * arc.revenue / channelRevenue).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%</li>)}
             </ul></div>
           </div>}
-          {!chartChannels.length && <div className="panel-head"><p>Chưa có doanh thu mua lại trong kỳ.</p></div>}
+          {!orderArcs.length && <div className="panel-head"><p>Chưa có doanh số theo kênh trong kỳ.</p></div>}
         </details>
         <details className="panel" open>
           <summary className="panel-head"><strong>Kết quả chăm sóc theo nhân viên</strong></summary>
-          <div className="panel-head"><p>Lượt chăm, lượt liên lạc được và kết quả mua lại hoặc hẹn mua trong kỳ.</p></div>
+          <div className="panel-head"><p>Khách cần chăm, khách đã chăm trong kỳ và tỷ lệ chốt.</p></div>
           <ul className="report-bars">
-            {rows.filter(row => row.care).map(row => <li key={row.name}>
+            {rows.filter(row => row.coverage.due || row.care).map(row => <li key={row.name}>
               <span>{row.name}</span>
               <div className="report-employee-bars">
-                <meter min={0} max={chartCareMax} value={row.care} aria-label="Lượt chăm" />
-                <meter min={0} max={chartCareMax} value={row.contacted} aria-label="Liên lạc được" />
-                <meter min={0} max={chartCareMax} value={row.buy + row.appointments} aria-label="Mua lại hoặc hẹn mua" />
+                <meter min={0} max={chartCareMax} value={row.coverage.due} aria-label="Khách cần chăm" />
+                <meter min={0} max={chartCareMax} value={row.coverage.reached} aria-label="Khách đã chăm" />
               </div>
-              <strong>{row.care} / {row.contacted} / {row.buy + row.appointments}</strong>
+              <strong>{row.coverage.reached}/{row.coverage.due} · Chốt {(row.closeRate * 100).toFixed(1)}%</strong>
             </li>)}
           </ul>
           {!rows.some(row => row.care) && <div className="panel-head"><p>Chưa có lượt chăm sóc trong kỳ.</p></div>}
           {selectedSku && <div className="panel-head"><p>Bộ lọc sản phẩm chỉ áp dụng cho chỉ số đơn hàng.</p></div>}
+          <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>NHÂN VIÊN</th>
+                <th>KHÁCH CẦN CHĂM</th>
+                <th>LƯỢT CHĂM</th>
+                <th>SỐ KHÁCH</th>
+                <th>ĐÃ CHĂM / CẦN CHĂM</th>
+                <th>HOÀN THÀNH ĐÚNG HẠN</th>
+                <th>CHĂM NGOÀI LỊCH</th>
+                <th>CHĂM GẦN NHẤT</th>
+                <th>LIÊN LẠC</th>
+                <th>TỶ LỆ</th>
+                <th>MUA LẠI</th>
+                <th>HẸN MUA</th>
+                <th>TỶ LỆ CHỐT</th>
+                <th>NHẮC TÁI MUA</th>
+                <th>ĐÚNG LÚC</th>
+                <th>BẤT THƯỜNG</th>
+                <th>HÀI LÒNG</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.name}>
+                  <td>
+                    <strong>{row.name}</strong>
+                  </td>
+                  <td>{row.coverage.due}</td>
+                  <td>{row.care}</td>
+                  <td>{row.customers}</td>
+                  <td>{row.coverage.rate === null ? "—" : `${row.coverage.reached}/${row.coverage.due} (${(row.coverage.rate * 100).toFixed(1)}%)`}</td>
+                  <td>{row.onTimeRate === null ? "—" : `${(row.onTimeRate * 100).toFixed(1)}%`}</td>
+                  <td>{row.outsideSchedule}</td>
+                  <td>{row.lastCare?.split("-").reverse().join("/") || "—"}</td>
+                  <td>{row.contacted}</td>
+                  <td>{(row.contactRate * 100).toFixed(1)}%</td>
+                  <td>{row.buy}</td>
+                  <td>{row.appointments}</td>
+                  <td>{(row.closeRate * 100).toFixed(1)}%</td>
+                  <td>{row.reminders}</td>
+                  <td>{row.timely}</td>
+                  <td className={row.adverse ? "danger-text" : ""}>
+                    {row.adverse}
+                  </td>
+                  <td>
+                    {row.satisfaction
+                      ? `${row.satisfaction.toFixed(1)} / 5`
+                      : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="report-total"><tr>
+              <th scope="row">Tổng cộng</th>
+              <td>{rows.reduce((sum, row) => sum + row.coverage.due, 0)}</td>
+              <td>{activities.length}</td><td>{new Set(activities.map(item => item.customerId).filter(Boolean)).size}</td>
+              <td colSpan={2}>—</td><td>{rows.reduce((sum, row) => sum + row.outsideSchedule, 0)}</td>
+              <td>—</td><td>{rows.reduce((sum, row) => sum + row.contacted, 0)}</td><td>—</td>
+              <td>{rows.reduce((sum, row) => sum + row.buy, 0)}</td>
+              <td>{rows.reduce((sum, row) => sum + row.appointments, 0)}</td><td>—</td>
+              <td>{rows.reduce((sum, row) => sum + row.reminders, 0)}</td>
+              <td>{rows.reduce((sum, row) => sum + row.timely, 0)}</td>
+              <td>{rows.reduce((sum, row) => sum + row.adverse, 0)}</td><td>—</td>
+            </tr></tfoot>
+          </table>
+        </div>
         </details>
       </div>
       {canSeeAll(user) && <details className="panel list-panel"><summary className="panel-head"><strong>Lý do từ chối liên hệ</strong></summary>
@@ -549,85 +617,7 @@ export default async function ReportsPage({
         </table></div>
       </details>
 
-      <details className="panel report-panel"><summary className="panel-head"><strong>Kết quả theo nhân viên</strong></summary>
-        <div className="panel-head">
-          <div>
-            <h2>Kết quả theo nhân viên</h2>
-            <p>Tỷ lệ đã chăm chỉ tính khách có lịch đến hạn và có nhật ký của nhân viên trong cùng kỳ.</p>
-            <p>
-              Tổng hợp công việc và kết quả chăm sóc trong thời gian đã chọn.
-            </p>
-          </div>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>NHÂN VIÊN</th>
-                <th>KHÁCH CẦN CHĂM</th>
-                <th>LƯỢT CHĂM</th>
-                <th>SỐ KHÁCH</th>
-                <th>ĐÃ CHĂM / CẦN CHĂM</th>
-                <th>HOÀN THÀNH ĐÚNG HẠN</th>
-                <th>CHĂM NGOÀI LỊCH</th>
-                <th>CHĂM GẦN NHẤT</th>
-                <th>LIÊN LẠC</th>
-                <th>TỶ LỆ</th>
-                <th>MUA LẠI</th>
-                <th>HẸN MUA</th>
-                <th>TỶ LỆ CHỐT</th>
-                <th>NHẮC TÁI MUA</th>
-                <th>ĐÚNG LÚC</th>
-                <th>BẤT THƯỜNG</th>
-                <th>HÀI LÒNG</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.name}>
-                  <td>
-                    <strong>{row.name}</strong>
-                  </td>
-                  <td>{row.coverage.due}</td>
-                  <td>{row.care}</td>
-                  <td>{row.customers}</td>
-                  <td>{row.coverage.rate === null ? "—" : `${row.coverage.reached}/${row.coverage.due} (${(row.coverage.rate * 100).toFixed(1)}%)`}</td>
-                  <td>{row.onTimeRate === null ? "—" : `${(row.onTimeRate * 100).toFixed(1)}%`}</td>
-                  <td>{row.outsideSchedule}</td>
-                  <td>{row.lastCare?.split("-").reverse().join("/") || "—"}</td>
-                  <td>{row.contacted}</td>
-                  <td>{(row.contactRate * 100).toFixed(1)}%</td>
-                  <td>{row.buy}</td>
-                  <td>{row.appointments}</td>
-                  <td>{(row.closeRate * 100).toFixed(1)}%</td>
-                  <td>{row.reminders}</td>
-                  <td>{row.timely}</td>
-                  <td className={row.adverse ? "danger-text" : ""}>
-                    {row.adverse}
-                  </td>
-                  <td>
-                    {row.satisfaction
-                      ? `${row.satisfaction.toFixed(1)} / 5`
-                      : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot className="report-total"><tr>
-              <th scope="row">Tổng cộng</th>
-              <td>{rows.reduce((sum, row) => sum + row.coverage.due, 0)}</td>
-              <td>{activities.length}</td><td>{new Set(activities.map(item => item.customerId).filter(Boolean)).size}</td>
-              <td colSpan={2}>—</td><td>{rows.reduce((sum, row) => sum + row.outsideSchedule, 0)}</td>
-              <td>—</td><td>{rows.reduce((sum, row) => sum + row.contacted, 0)}</td><td>—</td>
-              <td>{rows.reduce((sum, row) => sum + row.buy, 0)}</td>
-              <td>{rows.reduce((sum, row) => sum + row.appointments, 0)}</td><td>—</td>
-              <td>{rows.reduce((sum, row) => sum + row.reminders, 0)}</td>
-              <td>{rows.reduce((sum, row) => sum + row.timely, 0)}</td>
-              <td>{rows.reduce((sum, row) => sum + row.adverse, 0)}</td><td>—</td>
-            </tr></tfoot>
-          </table>
-        </div>
-      </details>
+
       <div className="report-grid">
         <details className="panel report-panel"><summary className="panel-head"><strong>Báo cáo kỳ và so sánh</strong></summary>
           <div className="panel-head">

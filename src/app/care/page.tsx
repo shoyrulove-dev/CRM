@@ -72,6 +72,13 @@ export default async function CarePage({
   const params = await searchParams,
     user = await getCurrentUser();
   if (!user || !hasPermission(user, "care")) redirect("/");
+  const monthDate = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7);
+  const [year, month] = monthDate.split("-").map(Number);
+  const activeMonth = ([0, -1] as const).find(offset => {
+    const start = new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 10);
+    const end = new Date(Date.UTC(year, month + offset, 0)).toISOString().slice(0, 10);
+    return !params.date && params.from === start && params.to === end;
+  });
   const kind = params.kind === "occasion" ? "occasion" : params.kind === "special" ? "special" : "treatment";
   function careLink(changes: Record<string, string>, anchor = "") {
     const query = new URLSearchParams(Object.entries({ ...params, ...changes }).filter((entry): entry is [string, string] => Boolean(entry[1])));
@@ -392,7 +399,7 @@ export default async function CarePage({
             <option value="missed">Bỏ lỡ</option>
           </select>
           <button className="secondary-button">Lọc nhiệm vụ</button>
-          <MonthShortcuts resetPath={kind === "occasion" ? "/care?kind=occasion#care-list" : "/care#care-list"} />
+          <MonthShortcuts activeMonth={activeMonth} resetPath={kind === "occasion" ? "/care?kind=occasion#care-list" : "/care#care-list"} />
         </form>
         <div className="care-list">
           {displayedTasks.map((item) => (

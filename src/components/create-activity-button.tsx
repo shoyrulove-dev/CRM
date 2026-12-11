@@ -222,7 +222,7 @@ export function CreateActivityButton({
                 {usageStatus === "Sử dụng chậm" && <a className="secondary-button" target="_blank" rel="noopener"
                   href={`/customers/${encodeURIComponent(customerId)}?tab=orders&cycles=1#sku-preview`}>Đổi ngày dự kiến hết</a>}
                 <label>Khách chia sẻ<select value={feedback} onChange={event => setFeedback(event.target.value)}>
-                  <option value="">Chưa ghi nhận</option><option>Hài lòng - cho feedback</option><option>Hài lòng - chưa feedback</option><option>Chưa thấy hiệu quả</option>
+                  <option value="">Chưa ghi nhận</option><option>Hài lòng - cho feedback</option><option value="Hài lòng - chưa feedback">Hài lòng</option><option>Bình thường - dùng duy trì sức khỏe</option><option>Chưa thấy hiệu quả</option>
                   <option value="adverse">Dị ứng / Phản ứng phụ</option>
                 </select></label>
               </>}
@@ -240,7 +240,7 @@ export function CreateActivityButton({
                     <option value="Mua lại">Mua hàng</option>
                     <option>Cân nhắc</option><option>Đã mua đại lý</option><option>Từ chối</option>
                     <option>Yêu cầu đổi trả</option><option>Hẹn mua</option><option>Chưa mua</option>
-                    <option>Bình thường - dùng duy trì sức khỏe</option>
+                    <option>Chưa ghi nhận</option>
                   </> : <option>Không liên lạc được</option>}
                   <option>Hẹn gọi lại</option>
                 </select>
