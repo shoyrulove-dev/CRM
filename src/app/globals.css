@@ -2431,6 +2431,26 @@ details.panel > summary.panel-head {
   gap: .25rem;
 }
 .report-detail-link svg { flex: none; }
+.customer-contact-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.customer-contact-settings form {
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+}
+.customer-contact-settings input:not([type="checkbox"]),
+.customer-contact-settings select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.customer-contact-settings button { justify-self: start; }
 .report-sales-grid .report-channel-share { gap: .75rem; }
 .report-sales-grid .report-donut { width: 6rem; }
 @media (max-width: 1150px) {

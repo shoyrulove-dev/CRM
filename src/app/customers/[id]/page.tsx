@@ -671,7 +671,7 @@ export default async function CustomerProfilePage({
         </article>
       </section>
       <section id="contact-preference" className="panel list-panel">
-        <div className="panel-head">
+        <div className="panel-head customer-contact-settings">
           <div><h2>Tùy chọn liên hệ</h2>
             {customer.doNotContact && <p>Khách không muốn được liên hệ.</p>}
             {query.contact === "saved" && <p role="status">Đã lưu tùy chọn liên hệ.</p>}
