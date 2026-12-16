@@ -3,7 +3,7 @@ import { getDatabase, hasDatabase } from "./mongodb";
 import { reportDay } from "./report-filters";
 import { previewSkuCare, skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import { isHealthHeld, openHealthHolds } from "./health-care-hold";
-import { rescheduleTreatment, treatmentAlert, treatmentPlan, treatmentPlanStart, treatmentScheduleLimit, treatmentStart } from "./sku-treatment-plan";
+import { recentSkuRepurchase, rescheduleTreatment, treatmentAlert, treatmentPlan, treatmentPlanStart, treatmentScheduleLimit, treatmentStart } from "./sku-treatment-plan";
 import type { SalesOrder } from "./types";
 import type { Filter } from "mongodb";
 
@@ -64,7 +64,7 @@ export async function customerSkuPreview(customerId: string) {
     const original = activeCorrection && !activeCorrection.mode ? skuUsageCycle(currentPurchases) : null;
     const usesTreatment = cycle && (newCycle || activeCorrection?.mode === "switch");
     const plan = usesTreatment ? treatmentPlan(sku, activeCorrection?.mode === "switch" ? activeCorrection.reportedOn : row.deliveredOn || row.last,
-      original?.endsOn ?? cycle.endsOn, row.lastQuantity, row.orders.size > 1, Boolean(activeCorrection && !original)) : [];
+      original?.endsOn ?? cycle.endsOn, row.lastQuantity, recentSkuRepurchase(row.purchases, row.lastOrderId, row.last), Boolean(activeCorrection && !original)) : [];
     const held = isHealthHeld({ customerId, productSku: sku, purpose: "Nhắc tái mua" }, holds);
     return {
       sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held, hasUsageCycle,

@@ -23,6 +23,14 @@ export function treatmentStart(order: Pick<SalesOrder, "channel" | "orderDate" |
   return immediate ? order.orderDate : shift(order.orderDate, 3);
 }
 
+export function recentSkuRepurchase(purchases: { orderId?: string; orderedOn: string }[], orderId: string, day: string) {
+  const current = Date.parse(day);
+  return purchases.some(purchase => {
+    const gap = current - Date.parse(purchase.orderedOn);
+    return purchase.orderId !== orderId && gap >= 0 && gap <= 30 * dayMs;
+  });
+}
+
 export function treatmentPlan(sku: string, start: string, endsOn: string, quantity: number, repeat: boolean, corrected: boolean) {
   const duration = Math.round((Date.parse(endsOn) - Date.parse(start)) / dayMs);
   const reminders = [...oneBoxReminder].find(([, codes]) => codes.includes(sku));
@@ -30,7 +38,7 @@ export function treatmentPlan(sku: string, start: string, endsOn: string, quanti
   const beforeEnd = shift(start, Math.max(0, endOffset));
   const rows = new Map<number, string>();
   for (const [offset, codes, purpose] of followUps) {
-    if (codes.split(" ").includes(sku) && !(repeat && offset === 7)) rows.set(offset, purpose);
+    if (codes.split(" ").includes(sku) && !(repeat && (offset === 7 || offset === 14))) rows.set(offset, purpose);
   }
   if (!repeat && !rows.size) rows.set(7, "Hỏi thăm tình trạng sử dụng và phản ứng ban đầu");
   if (endOffset >= 60) for (let offset = 30; offset < endOffset && offset <= 3650; offset += 30) {

@@ -182,16 +182,17 @@ export async function runScheduler() {
     const anonymousCustomerIds = new Set(customers.filter(customer => customer.name?.trim() === "Khách Haravan" && !customer.phone?.trim()).map(customer => customer.id));
     const sheetOrders = new Set(salesOrders.filter(order => order.orderDate >= treatmentPlanStart && !anonymousCustomerIds.has(order.customerId) &&
       order.products?.some(line => timedSkus.has(line.sku?.trim().toUpperCase()))).map(order => order.id));
-    const previouslyBought = new Map<string, Set<string>>();
+    const previouslyBought = new Map<string, Map<string, string>>();
     const orderLimits = new Map<string, string>();
     const currentOrders = new Map(salesOrders.map(order => [order.customerId, order]));
     for (const order of salesOrders) {
       const customer = customerMap.get(order.customerId);
       if (!customer || customer.doNotContact || customer.carePausedReason || customer.inactivityArchivedAt) continue;
-      const seen = previouslyBought.get(order.customerId) ?? new Set<string>();
+      const seen = previouslyBought.get(order.customerId) ?? new Map<string, string>();
       const skus = (order.products ?? []).map(line => line.sku?.trim().toUpperCase());
-      const repeatSameSku = skus.length > 0 && skus.every(sku => sku && seen.has(sku));
-      for (const sku of skus) if (sku) seen.add(sku);
+      const repeatSameSku = skus.length > 0 && skus.every(sku => sku && seen.has(sku) &&
+        Date.parse(order.orderDate) - Date.parse(seen.get(sku)!) <= 30 * 86400000);
+      for (const sku of skus) if (sku) seen.set(sku, order.orderDate);
       previouslyBought.set(order.customerId, seen);
       const current = currentOrders.get(order.customerId)!;
       if (current.orderDate >= treatmentPlanStart && current.id !== order.id) continue;
@@ -217,8 +218,7 @@ export async function runScheduler() {
         if (customizedTasks.has(id)) continue;
         if (useB1) orderOperations.push({ updateOne: { filter: { id, status: "paused", pauseReason: "Đơn không còn đủ điều kiện chăm sóc" },
           update: { $set: { status: "due" }, $unset: { pauseReason: "" } } } });
-        if (repeatSameSku && rule.offset === 7 && /khảo sát|hỏi thăm/i.test(rule.purpose)) {
-          // The new policy applies to purchases from December 7 onward.
+        if (repeatSameSku && (useB1 || ([7, 14].includes(rule.offset) && /khảo sát|hỏi thăm/i.test(rule.purpose)))) {
           const pauseReason = "Khách mua lại cùng SKU";
           orderOperations.push({ updateOne: { filter: { id, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },
             update: { $set: { status: "paused", pauseReason }, $unset: { groupedInto: "", groupedPurposes: "" } } } });

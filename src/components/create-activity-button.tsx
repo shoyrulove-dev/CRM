@@ -107,7 +107,7 @@ export function CreateActivityButton({
       return;
     }
     const completionId = saved ? pendingCompletion.current : form.get("stopUsing") === "on" ? "" : task
-      ? (!adverse && form.get("stopUsing") !== "on" && !followUp && (result === "Mua lại" || form.get("completeTask") === "on") ? task.id : "") : String(form.get("selectedTask") || "");
+      ? (!adverse && !followUp && task.status !== "done" && (inline || result === "Mua lại" || form.get("completeTask") === "on") ? task.id : "") : String(form.get("selectedTask") || "");
     const linkedTaskId = task?.id || completionId;
     setLoading(true);
     setError("");

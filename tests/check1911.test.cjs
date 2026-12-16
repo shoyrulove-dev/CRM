@@ -132,7 +132,7 @@ test('daily grouping keeps one purpose and preserves distinct anonymous orders',
 });
 
 test('treatment sheet uses shipping rules, HH007 repeat milestones, and exact alert thresholds', () => {
-  const { treatmentStart, treatmentPlan, treatmentAlert, rescheduleTreatment } = load('sku-treatment-plan');
+  const { recentSkuRepurchase, treatmentStart, treatmentPlan, treatmentAlert, rescheduleTreatment } = load('sku-treatment-plan');
   for (const order of [{ channel: 'POS' }, { shippingCarrier: 'Ahamove' }, { shippingCarrier: 'Khác' }])
     assert.equal(treatmentStart({ ...order, orderDate: '2026-12-01' }), '2026-12-01');
   assert.equal(treatmentStart({ shippingCarrier: 'J&T', orderDate: '2026-12-01' }), '2026-12-04');
@@ -141,7 +141,10 @@ test('treatment sheet uses shipping rules, HH007 repeat milestones, and exact al
   assert.equal(treatmentPlan('HH007', start, '2027-01-13', 2, true, false).map(x => x.day).join(','), '2027-01-11');
   assert.equal(treatmentPlan('HH007', start, '2027-02-12', 4, true, false).map(x => x.day).join(','), '2027-02-08');
   assert.equal(treatmentPlan('HH007', start, '2027-03-12', 6, true, false).map(x => x.step).join(','), 'LT-30,LT-60,B3');
-  assert.equal(treatmentPlan('HH010', start, '2027-03-12', 3, true, true).map(x => x.day).join(','), '2026-12-28,2027-01-13,2027-02-12,2027-03-12');
+  assert.equal(treatmentPlan('HH010', start, '2027-03-12', 3, true, true).map(x => x.day).join(','), '2027-01-13,2027-02-12,2027-03-12');
+  assert.equal(recentSkuRepurchase([{ orderId: 'prior', orderedOn: '2026-11-14' }], 'current', start), true);
+  assert.equal(recentSkuRepurchase([{ orderId: 'prior', orderedOn: '2026-11-13' }], 'current', start), false);
+  assert.equal(recentSkuRepurchase([{ orderId: 'current', orderedOn: start }], 'current', start), false);
   const original = treatmentPlan('HH010', start, '2027-03-08', 3, true, false);
   assert.equal(rescheduleTreatment(original, '2027-01-01', '2027-03-18').map(x => x.day).join(','), '2027-01-23,2027-02-22,2027-03-18');
   assert.equal(treatmentAlert('2026-01-01', '2026-01-30'), undefined);

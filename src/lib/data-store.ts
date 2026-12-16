@@ -569,7 +569,7 @@ export async function getCarePageData(params: { date?: string; from?: string; to
   const col = (await getDatabase()).collection(collections.careTasks);
   const queue = [
     { $match: { ...base, ...kindFilter, deletedAt: { $exists: false }, status: { $in: ["due", "overdue", "done", "missed"] } } },
-    ...rollingCareQueue(todayBounds.$gte, true),
+    ...(params.task ? [] : rollingCareQueue(todayBounds.$gte, true, Boolean(scope.dueAt))),
   ];
   const stats = async (condition: Record<string, unknown>) => summarize(
     await col.aggregate<{ count: number; customerId?: string }>([
