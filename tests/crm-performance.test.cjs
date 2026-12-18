@@ -71,9 +71,11 @@ function matches(doc, filter) {
     if (value && typeof value === 'object') return Object.entries(value).every(([op, operand]) => {
       if (op === '$in') return operand.includes(doc[key]);
       if (op === '$ne') return doc[key] !== operand;
+      if (op === '$regex') return new RegExp(operand, value.$options).test(String(doc[key] ?? ''));
+      if (op === '$options') return true;
       throw new Error(`Unknown operator ${op}`);
     });
-    return doc[key] === value;
+    return Array.isArray(doc[key]) ? doc[key].includes(value) : doc[key] === value;
   });
 }
 function fixture() {
@@ -90,6 +92,7 @@ function fixture() {
   const project = (row, projection) => Object.values(projection).some(v => v === 1)
     ? Object.fromEntries(Object.entries(row).filter(([key]) => projection[key] === 1)) : { ...row };
   const db = { collection: name => ({
+    distinct: async (key, filter) => [...new Set(data[name].filter(row => matches(row, filter)).map(row => row[key]))],
     find: (filter = {}, options = {}) => {
       reads.push({ name, filter: plain(filter), projection: options.projection || {} });
       const cursor = { toArray: async () => data[name].filter(row => matches(row, filter)).map(row => project(row, options.projection || {})), sort: () => cursor };
@@ -108,6 +111,14 @@ function fixture() {
     './session': { canSeeAll: user => ['admin', 'super_admin'].includes(user.role) }, './demo-data': { customers: [], orders: [] } });
   return { store, forms, reads, data, mongodb };
 }
+test('report phone search resolves normalized profile and recipient phones within staff scope', async () => {
+  const { store, data } = fixture();
+  data.orders[0].recipientPhoneKeys = ['987654321'];
+  assert.deepEqual([...await store.reportCustomerIdsByPhone('+84 901 234 567', sale)], ['mine']);
+  assert.deepEqual([...await store.reportCustomerIdsByPhone('0987654321', sale)], ['mine']);
+  assert.deepEqual([...await store.reportCustomerIdsByPhone('0907654321', sale)], []);
+  assert.deepEqual([...await store.reportCustomerIdsByPhone('HRV-KH-123', admin)], []);
+});
 test('report summary excludes unused ticket collection and heavy nested fields', async () => {
   const { store, reads } = fixture();
   const data = await store.getReportData(admin, { summary: true, sections: ['customers', 'tasks', 'activities', 'orders'] });

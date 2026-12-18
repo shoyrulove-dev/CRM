@@ -37,6 +37,22 @@ function customerPhoneSearch(value: string) {
   return ["phone", "contactPhone", "haravanShippingPhones"].map(field => ({ [field]: { $regex: pattern, $options: "i" } }));
 }
 
+export async function reportCustomerIdsByPhone(value: string, user: SessionUser | null) {
+  const digits = customerPhoneKey(value) || value.replace(/\D/g, "");
+  if (!/^[+\d\s().-]+$/.test(value) || digits.length < 3) return new Set<string>();
+  const scope = user && !["admin", "super_admin"].includes(user.role) ? { owner: user.name } : {};
+  if (!hasDatabase()) {
+    return new Set(customers.filter(item => (!scope.owner || item.owner === scope.owner) &&
+      item.phone.replace(/\D/g, "").includes(digits)).map(item => item.id));
+  }
+  const db = await getDatabase();
+  const matches = await orderPhoneCustomerMatches(value);
+  const ids = await db.collection(collections.customers).distinct("id", {
+    ...scope, $or: [...customerPhoneSearch(digits), ...matches],
+  });
+  return new Set<string>(ids);
+}
+
 export const collections = {
   customers: "customers",
   careTasks: "care_tasks",

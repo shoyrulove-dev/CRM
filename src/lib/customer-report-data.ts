@@ -3,7 +3,7 @@ import { creditedOrderRevenue, effectiveReportOrders, orderRevenueShares } from 
 import { loadPurchaseHistory } from "./purchase-history";
 import { dayBounds } from "./month-range";
 import type { CareActivity, SalesOrder } from "./types";
-import { collections, getReportData } from "./data-store";
+import { collections, getReportData, reportCustomerIdsByPhone } from "./data-store";
 import { canSeeAll, hasPermission, type SessionUser } from "./session";
 import { reportDay, reportInRange } from "./report-filters";
 import { attributeOrders, ltv12Rows, monthlyRetentionRows, skuCycleRows, skuReminderOutcomes, type SkuCyclePair } from "./advanced-customer-reports";
@@ -93,6 +93,8 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     sections: ["orders", "customers", ...(view === "sales-attribution" || view === "sales-care-summary" ? ["activities" as const] : []),
       ...(showHealthCount ? ["tickets" as const] : []), ...(view === "sku-cycle" ? ["tasks" as const] : [])], purchaseReport: true,
   });
+  const customerIds = customer ? await reportCustomerIdsByPhone(customer, user) : null;
+  const customerMatches = (id?: string) => !customerIds || customerIds.has(id ?? "");
   const orders = effectiveReportOrders(sourceOrders);
   const channels = [...new Set([...orders.map(order => order.channel), channel || ""].filter(Boolean))].sort();
   const channelMatches = (order: { channel: string }) => !channel || order.channel === channel;
@@ -119,8 +121,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     const depletion = await customerDepletionDates([...selected], asOf);
     return {
       headers: ["Mã khách", "Khách hàng", "Mua gần nhất", "Số ngày từ lần mua cuối", "Số đơn lũy kế", "Doanh thu lũy kế", "Ngày hết muộn nhất", "Nhóm đề xuất"],
-      rows: ranked.filter(([id]) => selected.has(id) && (!customer ||
-        `${id} ${names.get(id) || ""}`.toLocaleLowerCase("vi").includes(customer.toLocaleLowerCase("vi"))))
+      rows: ranked.filter(([id]) => selected.has(id) && customerMatches(id))
         .map(([id, row]) => {
           const days = (Date.parse(asOf) - Date.parse(row.last)) / 86400000;
           const lastDepletion = (depletion.get(id) ?? []).map(item => item.endsOn).sort().at(-1);
@@ -161,7 +162,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
       headers: ["Tháng mua đầu", "Số khách", ...Array.from({ length: 12 }, (_, i) => `Tháng +${i + 1} (%)`)],
       rows: monthlyRetentionRows(orders, history, order => inRange(order.orderDate) && channelMatches(order) && sourceMatches(order.customerId) &&
         (!owner || order.owner === owner) && (!needle || order.products?.some(line => `${line.sku} ${line.name}`.toLocaleLowerCase("vi").includes(needle))) &&
-        (!customer || `${order.customerId} ${names.get(order.customerId) || ""}`.toLocaleLowerCase("vi").includes(customer.toLocaleLowerCase("vi"))), asOf,
+        customerMatches(order.customerId), asOf,
         (month, first, months) => addGroupDetail(month, first, months.length ? months.map(offset => `+${offset}`).join(", ") : "—")),
       groupDetails,
       employees: [...new Set(orders.map(order => order.owner).filter(Boolean))].sort(), channels, sourceOptions,
@@ -238,7 +239,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     const includesText = (values: unknown[], query: string) => !query || values.join(" ").toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi"));
     if (view === "sales-attribution" && filters.includeUnattributed) {
       const eligible = orders.filter(order => order.status === "Mua hàng" && matches(order) &&
-        includesText([order.customerId, names.get(order.customerId)], customer) &&
+        customerMatches(order.customerId) &&
         includesText((order.products ?? []).flatMap(line => [line.sku, line.name]), product));
       const linked = new Map(attributeOrders(eligible, activities, attributionDays)
         .filter(({ activity }) => !user || canSeeAll(user) || activity.employee === user.name)
@@ -284,7 +285,7 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     if (view === "sales-attribution") {
       const attributed = attributeOrders(orders.filter(order => inRange(order.orderDate) && channelMatches(order)), activities, attributionDays)
         .filter(({ order, activity }) => (!owner || activity.employee === owner) &&
-          includesText([order.customerId, names.get(order.customerId)], customer) &&
+          customerMatches(order.customerId) &&
           includesText((order.products ?? []).flatMap(line => [line.sku, line.name]), product))
         .filter(({ order, activity }) => {
           if (!filters.careGap) return true;
@@ -319,19 +320,19 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
     const rows = view === "sku-cycle" ? await (async () => {
       const configs = hasDatabase() ? await (await getDatabase()).collection<SkuCycleConfig>(skuCycleCollection).find().toArray() : [];
       return skuCycleRows(orders, new Map(configs.map(row => [row._id, row.daysPerBox])),
-        order => matches(order) && includesText([order.customerId, names.get(order.customerId)], customer), asOf,
+        order => matches(order) && customerMatches(order.customerId), asOf,
         filters.detailGroup ? (sku, pair) => { if (sku === filters.detailGroup) cyclePairs.push(pair); } : undefined);
     })() : ltv12Rows(orders, await loadPurchaseHistory(orders.map(order => order.customerId)),
-      order => matches(order) && sourceMatches(order.customerId) && includesText([order.customerId, names.get(order.customerId)], customer), asOf,
+      order => matches(order) && sourceMatches(order.customerId) && customerMatches(order.customerId), asOf,
       (sku, first, mature, revenue) => addGroupDetail(sku, first, revenue, mature));
     const healthCounts = new Map<string, number>();
-    const reminderOutcomes = view === "sku-cycle" ? skuReminderOutcomes(orders,
-      tasks.filter(task => (!owner || task.owner === owner) && includesText([task.customerId, names.get(task.customerId ?? "")], customer)),
+    const reminderOutcomes = view === "sku-cycle" ? skuReminderOutcomes(orders.filter(order => customerMatches(order.customerId)),
+      tasks.filter(task => (!owner || task.owner === owner) && customerMatches(task.customerId)),
       from, to, reportDay(new Date().toISOString())) : null;
     if (showHealthCount) for (const ticket of tickets) {
       const sku = ticket.health?.sku?.trim().toUpperCase();
       if (!sku || !inRange(ticket.createdAt) || (owner && ticket.owner !== owner) ||
-          !includesText([ticket.customerId, names.get(ticket.customerId)], customer)) continue;
+          !customerMatches(ticket.customerId)) continue;
       healthCounts.set(sku, (healthCounts.get(sku) ?? 0) + 1);
     }
     return {
@@ -381,11 +382,10 @@ export async function getCustomerReport(view: CustomerReportView, filters: Custo
   }
 
   const needle = product.toLocaleLowerCase("vi");
-  const customerNeedle = customer.toLocaleLowerCase("vi");
   const employees = [...new Set(orders.map(item => item.owner).filter(Boolean))].sort();
   const pairs = countProductPurchases(orders.filter(item => inRange(item.orderDate) && (!owner || item.owner === owner) && channelMatches(item)))
     .filter(row => (!filters.purchaseCount || (filters.purchaseCount === "4+" ? row.times > 3 : row.times === Number(filters.purchaseCount))) && (!needle || `${row.sku} ${row.product || ""}`.toLocaleLowerCase("vi").includes(needle)) &&
-      (!customerNeedle || `${row.customerId} ${names.get(row.customerId) || ""}`.toLocaleLowerCase("vi").includes(customerNeedle)));
+      customerMatches(row.customerId));
   if (view === "product-history") return {
     headers: ["Mã khách", "Khách hàng", "SKU", "Sản phẩm", "Số lần mua"],
     rows: pairs.sort((a, b) => (names.get(a.customerId) || a.customerId).localeCompare(names.get(b.customerId) || b.customerId, "vi") || a.sku.localeCompare(b.sku))

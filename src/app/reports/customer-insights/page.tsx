@@ -173,7 +173,7 @@ export default async function CustomerInsightsPage({ searchParams }: {
         {ltvRevenueBands.map(band => <option key={band.key} value={band.key}>{band.label}</option>)}
       </select></label>}
       {!legacySales && view !== "care-days" && view !== "sales-care-summary" && <>
-        <label>Khách hàng<input name="customer" placeholder="Tên hoặc mã khách" defaultValue={filters.customer} maxLength={100} /></label>
+        <label>Số điện thoại khách hàng<input name="customer" type="tel" placeholder="Nhập số điện thoại" defaultValue={filters.customer} maxLength={100} /></label>
         {view !== "sales-rfm" && <label>Sản phẩm<input name="product" placeholder="Tên hoặc SKU" defaultValue={filters.product} maxLength={100} /></label>}
       </>}
       {(view === "product-buyers" || view === "product-history") && <label>Số lần mua<select name="purchaseCount" defaultValue={filters.purchaseCount}>
