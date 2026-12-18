@@ -4,7 +4,7 @@ import { getDatabase, hasDatabase } from "@/lib/mongodb";
 import { getCurrentUser } from "@/lib/current-user";
 import { canSeeAll, hasPermission } from "@/lib/session";
 import { hasBrokenText } from "@/lib/validation";
-import { validateCareOutcome } from "@/lib/care-outcome";
+import { noPurchaseReasons, validateCareOutcome } from "@/lib/care-outcome";
 const allowed = [
   "channel",
   "purpose",
@@ -47,7 +47,9 @@ export async function PATCH(
     const existing = await collection.findOne(filter);
     if (!existing) return NextResponse.json({ error: "Không tìm thấy nhật ký." }, { status: 404 });
     const next = { ...existing, ...update };
-    const error = validateCareOutcome(next.result, next.noPurchaseReason, next.note);
+    const settings = await (await getDatabase()).collection(collections.settings).findOne({ id: "care_options" });
+    const historical = String(existing.noPurchaseReason ?? "").split("; ");
+    const error = validateCareOutcome(next.result, next.noPurchaseReason, next.note, [...noPurchaseReasons, ...historical, ...(settings?.options?.noPurchaseReason ?? [])]);
     if (error) return NextResponse.json({ error }, { status: 400 });
   }
   const existing = await collection.findOne(filter);

@@ -19,6 +19,7 @@ import { monthStart, monthEnd } from "@/lib/month-range";
 import { reportDay } from "@/lib/report-filters";
 import type { SalesOrder } from "@/lib/types";
 import { MonthShortcuts } from "@/components/month-shortcuts";
+import { CareOptionsButton } from "@/components/care-options-button";
 import { CareProgramManager } from "@/components/care-program-manager";
 import { recurrenceOptions } from "@/lib/care-recurrence";
 import { listCareReactivation, listSpecialCare, previewCareCleanup } from "@/lib/care-cleanup-preview";
@@ -248,7 +249,7 @@ export default async function CarePage({
         </div>
         <div className="page-actions">
           {user && ["admin", "super_admin"].includes(user.role) && <Link className="secondary-button" href="/customers">Nhập dữ liệu tại trang Khách hàng</Link>}
-          {user && ["admin", "super_admin"].includes(user.role) && <CareProgramManager />}
+          {user && ["admin", "super_admin"].includes(user.role) && <><CareProgramManager /><CareOptionsButton /></>}
           {user && ["admin", "super_admin"].includes(user.role) && (
             <BulkCareButton products={products} employees={employees} />
           )}

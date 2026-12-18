@@ -3,9 +3,9 @@ export const noPurchaseReasons = [
   "Mua qua đại lý / nơi khác", "Người dùng tạm ngưng", "Phản ứng không mong muốn", "Khác",
 ] as const;
 
-export function validateCareOutcome(result: unknown, reason: unknown, note: unknown) {
+export function validateCareOutcome(result: unknown, reason: unknown, note: unknown, allowed: readonly string[] = noPurchaseReasons) {
   const reasons = typeof reason === "string" ? reason.split("; ").filter(Boolean) : [];
-  if (reasons.some(value => !noPurchaseReasons.some(item => item === value)))
+  if (reasons.some(value => !allowed.includes(value)))
     return "Chọn lý do trong danh sách.";
   if (result === "Chưa mua" && !reasons.length)
     return "Chọn lý do khách chưa mua.";

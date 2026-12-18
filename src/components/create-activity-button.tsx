@@ -7,6 +7,7 @@ import { Modal } from "./modal";
 import type { Customer, ProductOption, SalesOrder } from "@/lib/types";
 import { healthGoals } from "@/lib/customer-options";
 import { useCustomerOrders, type FormOrder } from "./use-customer-orders";
+import type { CareOptions } from "@/lib/care-options";
 import { noPurchaseReasons, validateCareOutcome } from "@/lib/care-outcome";
 
 export function CreateActivityButton({
@@ -49,6 +50,10 @@ export function CreateActivityButton({
   const [otherReason, setOtherReason] = useState(false);
   const requestId = useRef("");
   const [taskOptions, setTaskOptions] = useState<{ id: string; purpose: string; dueAt: string }[]>([]);
+  const [careOptions, setCareOptions] = useState<CareOptions>({});
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const availableReasons = [...new Set([...noPurchaseReasons, ...(careOptions.noPurchaseReason ?? [])])];
+  const extraOptions = (key: keyof CareOptions) => careOptions[key]?.map(value => <option key={value}>{value}</option>);
   const [taskLookup, setTaskLookup] = useState(false);
   const pendingCompletion = useRef("");
   const orderData = useCustomerOrders(orders, customerId, "care", Boolean(task && open));
@@ -73,6 +78,12 @@ export function CreateActivityButton({
     setOtherReason(false);
     setError("");
     setOpen(true);
+    setOptionsLoading(true);
+    try {
+      const response = await fetch("/api/care/options", { cache: "no-store" });
+      setCareOptions(response.ok ? (await response.json()).options : {});
+    } catch { setCareOptions({}); }
+    finally { setOptionsLoading(false); }
     if (task) return;
     setTaskLookup(true);
     try {
@@ -85,13 +96,13 @@ export function CreateActivityButton({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading || (!saved && (orderData.loading || orderData.error || taskLookup))) return;
+    if (loading || (!saved && (orderData.loading || orderData.error || taskLookup || optionsLoading))) return;
     const form = new FormData(event.currentTarget);
     const adverse = feedback === "adverse";
     const reasons = [...new Set([
       ...form.getAll("noPurchaseReason"), ...(adverse && result === "Chưa mua" ? ["Phản ứng không mong muốn"] : []),
     ])].join("; ");
-    const outcomeError = saved ? "" : validateCareOutcome(form.get("result"), reasons, form.get("note"));
+    const outcomeError = saved ? "" : validateCareOutcome(form.get("result"), reasons, form.get("note"), availableReasons);
     if (outcomeError) { setError(outcomeError); return; }
     const order = availableOrders.find(item => item.id === form.get("orderId"));
     if (!saved && (adverse || interactionTab === "complaint" || result === "Yêu cầu đổi trả") && !healthTicket.current) {
@@ -195,20 +206,23 @@ export function CreateActivityButton({
               <label className="full">
                 Mục đích
                 <select name="purpose" defaultValue={task?.purpose}>
+                  {task?.purpose && <option value={task.purpose}>Theo lịch · {task.purpose}</option>}
                   <option>Hỏi thăm cảm nhận khách hàng mới</option>
                   <option>Duy trì tương tác / Lấy feedback</option>
                   <option>Khách chăm đặc biệt</option>
                   <option>Khách hết liệu trình</option>
                   <option>Gửi ưu đãi / hoạt động công ty trong tháng</option>
+                  {extraOptions("purpose")}
                 </select>
               </label>
               <label>
                 Liên lạc
-                <select name="contactStatus" value={contact} onChange={event => { setContact(event.target.value); setFollowUp(""); setInteractionTab("feedback"); setFeedback(""); setResult(event.target.value === "Liên lạc được" ? "Chưa mua" : "Không liên lạc được"); }}>
+                <select name="contactStatus" value={contact} onChange={event => { setContact(event.target.value); setFollowUp(""); setInteractionTab("feedback"); setFeedback(""); setResult(event.target.value === "Liên lạc được" ? "Chưa mua" : ["Không nghe máy", "Không phản hồi tin nhắn", "Thuê bao / Sai số"].includes(event.target.value) ? "Không liên lạc được" : "Chưa ghi nhận"); }}>
                   <option>Liên lạc được</option>
                   <option>Không nghe máy</option>
                   <option>Không phản hồi tin nhắn</option>
                   <option>Thuê bao / Sai số</option>
+                  {extraOptions("contactStatus")}
                 </select>
               </label>
               {contact === "Liên lạc được" && <div className="full filter-chips">
@@ -218,12 +232,14 @@ export function CreateActivityButton({
               {contact === "Liên lạc được" && interactionTab === "feedback" && <>
                 <label>Tình trạng dùng<select name="usageStatus" value={usageStatus} onChange={event => setUsageStatus(event.target.value)}>
                   <option value="">Mua giùm chưa rõ</option><option>Đã dùng hết</option><option>Đang sử dụng</option><option>Tạm ngưng</option><option>Sử dụng chậm</option>
+                  {extraOptions("usageStatus")}
                 </select></label>
                 {usageStatus === "Sử dụng chậm" && <a className="secondary-button" target="_blank" rel="noopener"
                   href={`/customers/${encodeURIComponent(customerId)}?tab=orders&cycles=1#sku-preview`}>Đổi ngày dự kiến hết</a>}
                 <label>Khách chia sẻ<select value={feedback} onChange={event => setFeedback(event.target.value)}>
                   <option value="">Chưa ghi nhận</option><option>Hài lòng - cho feedback</option><option value="Hài lòng - chưa feedback">Hài lòng</option><option>Bình thường - dùng duy trì sức khỏe</option><option>Chưa thấy hiệu quả</option>
                   <option value="adverse">Dị ứng / Phản ứng phụ</option>
+                  {extraOptions("customerFeedback")}
                 </select></label>
               </>}
               {feedback === "adverse" && <label className="full">Sản phẩm khách phản ánh
@@ -241,7 +257,10 @@ export function CreateActivityButton({
                     <option>Cân nhắc</option><option>Đã mua đại lý</option><option>Từ chối</option>
                     <option>Yêu cầu đổi trả</option><option>Hẹn mua</option><option>Chưa mua</option>
                     <option>Chưa ghi nhận</option>
-                  </> : <option>Không liên lạc được</option>}
+                  </> : <>
+                    <option>Không liên lạc được</option><option>Chưa ghi nhận</option>
+                  </>}
+                  {extraOptions("result")}
                   <option>Hẹn gọi lại</option>
                 </select>
               </label>}
@@ -260,7 +279,7 @@ export function CreateActivityButton({
                 <button type="button" className="secondary-button" onClick={() => setFollowUp(new Date(Date.now() + 31 * 3600000).toISOString().slice(0, 10) + "T09:00")}>Sáng mai 09:00</button>
               </fieldset> : null}
               {result === "Chưa mua" || result === "Từ chối" ? <fieldset className="full"><legend>Lý do chưa mua {result === "Chưa mua" ? "(chọn ít nhất một)" : ""}</legend>
-                {noPurchaseReasons.map(item => <label key={item} className="check-label">
+                {availableReasons.map(item => <label key={item} className="check-label">
                   <input type="checkbox" name="noPurchaseReason" value={item}
                     onChange={item === "Khác" ? event => setOtherReason(event.target.checked) : undefined} /> {item}
                 </label>)}
@@ -327,7 +346,7 @@ export function CreateActivityButton({
               >
                 Hủy
               </button>
-              {!saved && <button className="primary-button" disabled={loading || taskLookup || orderData.loading || !!orderData.error}>
+              {!saved && <button className="primary-button" disabled={loading || taskLookup || optionsLoading || orderData.loading || !!orderData.error}>
                 {loading ? "Đang lưu..." : (interactionTab === "complaint" || feedback === "adverse" || result === "Yêu cầu đổi trả") && !healthTicket.current ? "Tiếp tục tạo phiếu" : followUp ? "Lưu và tạo lịch hẹn" : "Lưu nhật ký"}
               </button>}
               {saved && <button className="primary-button" disabled={loading}>Thử hoàn thành lại</button>}

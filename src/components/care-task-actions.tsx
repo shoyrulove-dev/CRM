@@ -112,6 +112,7 @@ export function CareTaskActions({
       </Modal>}
       {open && (
         <Modal
+          drawer
           title="Sửa lịch chăm sóc"
           description="Thay đổi nội dung, thời gian hoặc người phụ trách."
           onClose={() => setOpen(false)}
@@ -178,12 +179,12 @@ export function CareTaskActions({
               </button>
             </footer>
           </form>
-          {task.customerId && activityEmployees && <div className="entity-form">
-            <h3>Nhật ký chăm sóc</h3>
-            <CreateActivityButton customerId={task.customerId} orders={[]} task={task} customer={{ id: task.customerId, name: task.customer, phone: task.phone, owner: task.owner }} employees={activityEmployees} products={products} inline />
-          </div>}
         </Modal>
       )}
+      {task.status !== "missed" && task.customerId && activityEmployees &&
+        <CreateActivityButton customerId={task.customerId} orders={[]} task={task}
+          customer={{ id: task.customerId, name: task.customer, phone: task.phone, owner: task.owner }}
+          employees={activityEmployees} products={products} />}
     </div>
   );
 }

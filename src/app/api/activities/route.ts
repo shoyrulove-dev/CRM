@@ -8,7 +8,7 @@ import { cleanText, hasBrokenText } from "@/lib/validation";
 import { createEntityId } from "@/lib/entity-id";
 import { createHash } from "node:crypto";
 import { ObjectId } from "mongodb";
-import { validateCareOutcome } from "@/lib/care-outcome";
+import { noPurchaseReasons, validateCareOutcome } from "@/lib/care-outcome";
 import { orderCareLimit } from "@/lib/customer-sku-preview";
 import { rollingCareQueue } from "@/lib/care-queue";
 import { dayBounds } from "@/lib/month-range";
@@ -57,8 +57,6 @@ export async function POST(request: NextRequest) {
       { error: "Vui lòng nhập đủ thông tin bắt buộc." },
       { status: 400 },
     );
-  const outcomeError = validateCareOutcome(body.result, body.noPurchaseReason, body.note);
-  if (outcomeError) return NextResponse.json({ error: outcomeError }, { status: 400 });
   const db = await getDatabase();
   const user = await getCurrentUser();
   if (!hasPermission(user, "care"))
@@ -75,6 +73,9 @@ export async function POST(request: NextRequest) {
       { error: "Khách hàng không thuộc phạm vi phụ trách của bạn." },
       { status: 403 },
     );
+  const careOptions = await db.collection(collections.settings).findOne({ id: "care_options" });
+  const outcomeError = validateCareOutcome(body.result, body.noPurchaseReason, body.note, [...noPurchaseReasons, ...(careOptions?.options?.noPurchaseReason ?? [])]);
+  if (outcomeError) return NextResponse.json({ error: outcomeError }, { status: 400 });
   const stopUsing = body.stopUsing === "on";
   const stopReason = "Khách từ chối do chưa thấy hiệu quả";
   if (stopUsing && (body.result !== "Từ chối" || body.followUpAt || body.adverseReaction))
