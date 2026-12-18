@@ -2451,6 +2451,13 @@ details.panel > summary.panel-head {
   max-width: 100%;
 }
 .customer-contact-settings button { justify-self: start; }
+.customer-contact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
 .report-sales-grid .report-channel-share { gap: .75rem; }
 .report-sales-grid .report-donut { width: 6rem; }
 @media (max-width: 1150px) {

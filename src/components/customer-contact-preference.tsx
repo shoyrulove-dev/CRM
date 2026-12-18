@@ -9,10 +9,15 @@ export function CustomerContactPreference({ reason }: { reason?: "zalo-only" | "
   const { pending } = useFormStatus();
 
   return <>
+    <div className="customer-contact-actions">
     <label className="check-label">
       <input type="checkbox" role="switch" checked={enabled} disabled={pending}
         onChange={event => setEnabled(event.currentTarget.checked)} /> Không muốn được liên hệ
     </label>
+    <button type="submit" className="secondary-button" disabled={pending}>
+      {pending ? "Đang lưu…" : "Lưu tùy chọn liên hệ"}
+    </button>
+    </div>
     {enabled ? <label>
       Lý do từ chối
       <select name="contactReason" value={choice} required disabled={pending}
@@ -22,9 +27,6 @@ export function CustomerContactPreference({ reason }: { reason?: "zalo-only" | "
         <option value="all">Không làm phiền dưới mọi hình thức</option>
       </select>
     </label> : <input type="hidden" name="contactReason" value="normal" />}
-    <button type="submit" className="secondary-button" disabled={pending}>
-      {pending ? "Đang lưu…" : "Lưu tùy chọn liên hệ"}
-    </button>
   </>;
 }
 
