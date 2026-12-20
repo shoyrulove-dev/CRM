@@ -3,7 +3,7 @@ import { getDatabase, hasDatabase } from "./mongodb";
 import { reportDay } from "./report-filters";
 import { previewSkuCare, skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import { isHealthHeld, openHealthHolds } from "./health-care-hold";
-import { recentSkuRepurchase, rescheduleTreatment, treatmentAlert, treatmentPlan, treatmentPlanStart, treatmentScheduleLimit, treatmentStart } from "./sku-treatment-plan";
+import { recentSkuRepurchase, rescheduleTreatment, treatmentAlert, treatmentPlan, skuTreatmentStart, treatmentScheduleLimit, treatmentStart, usesTreatmentPlan } from "./sku-treatment-plan";
 import type { SalesOrder } from "./types";
 import type { Filter } from "mongodb";
 
@@ -44,7 +44,7 @@ export async function customerSkuPreview(customerId: string) {
   const [orders, configs, reports, holds, settings] = await Promise.all([
     db.collection<SalesOrder>("orders").find({
       customerId, ...purchaseFilter,
-    }, { projection: { id: 1, orderDate: 1, products: 1, deliveredOn: 1, channel: 1, shippingCarrier: 1 } }).sort({ orderDate: 1, haravanCreatedAt: 1, code: 1 }).toArray(),
+    }, { projection: { id: 1, orderDate: 1, products: 1, deliveredOn: 1, code: 1, channel: 1, shippingCarrier: 1 } }).sort({ orderDate: 1, haravanCreatedAt: 1, code: 1 }).toArray(),
     db.collection<SkuCycleConfig>(skuCycleCollection).find().toArray(),
     db.collection<StockReport>(stockReportsCollection).find({ customerId }).sort({ recordedAt: 1, _id: 1 }).toArray(),
     openHealthHolds([customerId]),
@@ -56,15 +56,15 @@ export async function customerSkuPreview(customerId: string) {
   const currentOrder = orders.at(-1);
   return summarizeSkuPurchases(orders, configured).map(([sku, row]) => {
     const hasUsageCycle = row.purchases.some(purchase => purchase.daysPerBox > 0);
-    const newCycle = Boolean(currentOrder && currentOrder.orderDate >= treatmentPlanStart);
+    const newCycle = Boolean(currentOrder && usesTreatmentPlan(currentOrder));
     const correction = latest.get(sku);
     const activeCorrection = correction && (!currentOrder || correction.reportedOn >= reportDay(currentOrder.orderDate)) ? correction : undefined;
     const currentPurchases = newCycle ? row.purchases.filter(purchase => purchase.orderId === currentOrder?.id) : row.purchases;
     const cycle = hasUsageCycle ? skuUsageCycle(currentPurchases, activeCorrection) : null;
     const original = activeCorrection && !activeCorrection.mode ? skuUsageCycle(currentPurchases) : null;
     const usesTreatment = cycle && (newCycle || activeCorrection?.mode === "switch");
-    const plan = usesTreatment ? treatmentPlan(sku, activeCorrection?.mode === "switch" ? activeCorrection.reportedOn : row.deliveredOn || row.last,
-      original?.endsOn ?? cycle.endsOn, row.lastQuantity, recentSkuRepurchase(row.purchases, row.lastOrderId, row.last), Boolean(activeCorrection && !original)) : [];
+    const plan = usesTreatment ? treatmentPlan(sku, activeCorrection?.mode === "switch" ? activeCorrection.reportedOn : skuTreatmentStart(sku, row.last, row.deliveredOn || row.last),
+      original?.endsOn ?? cycle.endsOn, row.lastQuantity, recentSkuRepurchase(row.purchases, row.lastOrderId, row.last), Boolean(activeCorrection && !original), configured.get(sku)) : [];
     const held = isHealthHeld({ customerId, productSku: sku, purpose: "Nhắc tái mua" }, holds);
     return {
       sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held, hasUsageCycle,
@@ -82,7 +82,7 @@ export function summarizeSkuPurchases(orders: (SalesOrder & { _id?: unknown })[]
   for (const order of orders) {
     const day = reportDay(order.orderDate);
     if (!day) continue;
-    const deliveredOn = day >= treatmentPlanStart ? treatmentStart({ ...order, orderDate: day }) : order.deliveredOn;
+    const deliveredOn = usesTreatmentPlan({ ...order, orderDate: day }) ? treatmentStart({ ...order, orderDate: day }) : order.deliveredOn;
     for (const line of order.products ?? []) {
       const sku = line.sku?.trim().toUpperCase();
       if (!sku || !(line.quantity > 0)) continue;
@@ -136,7 +136,7 @@ export async function customerDepletionDates(ids?: string[], asOf?: string) {
     if (dates.length) result.set(id, dates);
   };
   for await (const order of db.collection<SalesOrder>("orders").find({ ...purchaseFilter, ...scope, ...(asOf ? { orderDate: { $lte: asOf } } : {}) },
-    { projection: { customerId: 1, orderDate: 1, products: 1, deliveredOn: 1, channel: 1, shippingCarrier: 1 } }).sort({ customerId: 1, orderDate: 1, haravanCreatedAt: 1, code: 1 })) {
+    { projection: { customerId: 1, orderDate: 1, products: 1, deliveredOn: 1, code: 1, channel: 1, shippingCarrier: 1 } }).sort({ customerId: 1, orderDate: 1, haravanCreatedAt: 1, code: 1 })) {
     if (group.length && group[0].customerId !== order.customerId) { evaluate(); group = []; }
     group.push(order);
   }

@@ -8,7 +8,7 @@ import { reconcileSkuCare } from "./sku-care-scheduler";
 import { groupDailyOrderCare } from "./care-daily-group";
 import { isShopeeOrder } from "./order-report-adjustment";
 import { skuAfterDeliveryDay, skuCareDefaults, skuCareSettingsId, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
-import { treatmentPlanStart, treatmentScheduleLimit } from "./sku-treatment-plan";
+import { treatmentScheduleLimit, usesTreatmentPlan } from "./sku-treatment-plan";
 import { summarizeSkuPurchases } from "./customer-sku-preview";
 import { reportDay } from "./report-filters";
 import { occasionExpirationCutoff, occasionSources } from "./care-occasion";
@@ -180,7 +180,7 @@ export async function runScheduler() {
     const timedSkus = new Set(skuConfigs.filter(row => row.daysPerBox > 0).map(row => row._id));
     for (const row of skuConfigs) if (row.components?.some(part => timedSkus.has(part.sku))) timedSkus.add(row._id);
     const anonymousCustomerIds = new Set(customers.filter(customer => customer.name?.trim() === "Khách Haravan" && !customer.phone?.trim()).map(customer => customer.id));
-    const sheetOrders = new Set(salesOrders.filter(order => order.orderDate >= treatmentPlanStart && !anonymousCustomerIds.has(order.customerId) &&
+    const sheetOrders = new Set(salesOrders.filter(order => usesTreatmentPlan(order) && !anonymousCustomerIds.has(order.customerId) &&
       order.products?.some(line => timedSkus.has(line.sku?.trim().toUpperCase()))).map(order => order.id));
     const previouslyBought = new Map<string, Map<string, string>>();
     const orderLimits = new Map<string, string>();
@@ -195,7 +195,7 @@ export async function runScheduler() {
       for (const sku of skus) if (sku) seen.set(sku, order.orderDate);
       previouslyBought.set(order.customerId, seen);
       const current = currentOrders.get(order.customerId)!;
-      if (current.orderDate >= treatmentPlanStart && current.id !== order.id) continue;
+      if (usesTreatmentPlan(current) && current.id !== order.id) continue;
       if (order.orderDate < recentOrderDate) continue;
       if (sheetOrders.has(order.id)) continue;
       const endsOn = summarizeSkuPurchases([order], configsBySku)
@@ -348,7 +348,7 @@ export async function runScheduler() {
     }
     const supersededOrderIds = salesOrders.filter(order => {
       const current = currentOrders.get(order.customerId)!;
-      return current.orderDate >= treatmentPlanStart && current.id !== order.id;
+      return usesTreatmentPlan(current) && current.id !== order.id;
     }).map(order => order.id);
     if (automation.orders && supersededOrderIds.length) await db.collection(collections.careTasks).updateMany(
       { source: { $in: ["order-rule", "manual"] }, occasion: { $exists: false },

@@ -1,6 +1,13 @@
 import type { SalesOrder } from "./types";
 
 export const treatmentPlanStart = "2026-12-07";
+export function usesTreatmentPlan(order: Pick<SalesOrder, "orderDate" | "code">) {
+  return order.orderDate >= treatmentPlanStart || order.code?.replace(/^#/, "") === "16152.26";
+}
+
+export function skuTreatmentStart(sku: string, orderDay: string, defaultStart: string) {
+  return sku === "HH026" ? orderDay : defaultStart;
+}
 const dayMs = 86400000;
 const shift = (day: string, days: number) => new Date(Date.parse(day) + days * dayMs).toISOString().slice(0, 10);
 export const treatmentScheduleLimit = (endsOn: string) => shift(endsOn, 180);
@@ -31,16 +38,20 @@ export function recentSkuRepurchase(purchases: { orderId?: string; orderedOn: st
   });
 }
 
-export function treatmentPlan(sku: string, start: string, endsOn: string, quantity: number, repeat: boolean, corrected: boolean) {
+export function treatmentPlan(sku: string, start: string, endsOn: string, quantity: number, repeat: boolean, corrected: boolean, config?: { treatmentFollowUps?: number[] | null; treatmentEndDay?: number | null }) {
   const duration = Math.round((Date.parse(endsOn) - Date.parse(start)) / dayMs);
   const reminders = [...oneBoxReminder].find(([, codes]) => codes.includes(sku));
-  const endOffset = !corrected && reminders ? reminders[0] * Math.max(1, quantity) : duration;
+  const configuredEnd = config?.treatmentEndDay ?? reminders?.[0];
+  const endOffset = !corrected && configuredEnd ? configuredEnd * Math.max(1, quantity) : duration;
   const beforeEnd = shift(start, Math.max(0, endOffset));
   const rows = new Map<number, string>();
   for (const [offset, codes, purpose] of followUps) {
-    if (codes.split(" ").includes(sku) && !(repeat && (offset === 7 || offset === 14))) rows.set(offset, purpose);
+    if (!config?.treatmentFollowUps && codes.split(" ").includes(sku) && !(repeat && (offset === 7 || offset === 14))) rows.set(offset, purpose);
   }
-  if (!repeat && !rows.size) rows.set(7, "Hỏi thăm tình trạng sử dụng và phản ứng ban đầu");
+  for (const offset of config?.treatmentFollowUps ?? []) {
+    if (!repeat || (offset !== 7 && offset !== 14)) rows.set(offset, followUps.find(([day]) => day === offset)?.[2] ?? "Hỏi thăm trong liệu trình");
+  }
+  if (!config?.treatmentFollowUps && !repeat && !rows.size) rows.set(7, "Hỏi thăm tình trạng sử dụng và phản ứng ban đầu");
   if (endOffset >= 60) for (let offset = 30; offset < endOffset && offset <= 3650; offset += 30) {
     if (!rows.has(offset)) rows.set(offset, "Hỏi thăm giữa liệu trình");
   }

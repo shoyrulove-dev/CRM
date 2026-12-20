@@ -20,6 +20,8 @@ export type SkuCycleConfig = {
   daysPerBox: number;
   category: string;
   followUpDays?: number;
+  treatmentFollowUps?: number[] | null;
+  treatmentEndDay?: number | null;
   gift: boolean;
   components: { sku: string; quantity: number }[];
 };

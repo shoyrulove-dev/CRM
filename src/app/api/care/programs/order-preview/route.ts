@@ -5,7 +5,7 @@ import { collections } from "@/lib/data-store";
 import { getDatabase } from "@/lib/mongodb";
 import { summarizeSkuPurchases } from "@/lib/customer-sku-preview";
 import { skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "@/lib/sku-usage-cycle";
-import { treatmentPlan, treatmentPlanStart, treatmentStart } from "@/lib/sku-treatment-plan";
+import { treatmentPlan, skuTreatmentStart, treatmentStart, usesTreatmentPlan } from "@/lib/sku-treatment-plan";
 import { reportDay } from "@/lib/report-filters";
 import type { SalesOrder } from "@/lib/types";
 
@@ -34,10 +34,11 @@ export async function GET(request: NextRequest) {
   const start = treatmentStart({ ...order, orderDate: day });
   const holidays = new Set<string>(settings?.holidays ?? []);
   const proposed = summarizeSkuPurchases([order], configured).map(([sku, row]) => {
-    const cycle = skuUsageCycle(row.purchases.map(purchase => ({ ...purchase, deliveredOn: start })));
+    const skuStart = skuTreatmentStart(sku, day, start);
+    const cycle = skuUsageCycle(row.purchases.map(purchase => ({ ...purchase, deliveredOn: skuStart })));
     return { sku, quantity: row.lastQuantity, endsOn: cycle?.endsOn,
-      steps: cycle ? treatmentPlan(sku, start, cycle.endsOn, row.lastQuantity, earlierSkus.has(sku), false)
+      steps: cycle ? treatmentPlan(sku, skuStart, cycle.endsOn, row.lastQuantity, earlierSkus.has(sku), false, configured.get(sku))
         .map(step => ({ ...step, day: skuCareWorkday(step.day, holidays) })) : [] };
   });
-  return NextResponse.json({ code: order.code, day, deliveredOn: order.deliveredOn, start, legacy: day < treatmentPlanStart, current, proposed });
+  return NextResponse.json({ code: order.code, day, deliveredOn: order.deliveredOn, start, legacy: !usesTreatmentPlan({ ...order, orderDate: day }), current, proposed });
 }
