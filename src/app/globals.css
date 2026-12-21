@@ -2465,3 +2465,34 @@ details.panel > summary.panel-head {
 }
 .report-paired > .report-grid { padding: 0 1rem 1rem; }
 .report-grid > .report-paired > .report-grid { grid-template-columns: minmax(0, 1fr); }
+
+.sku-cycle-form {
+  scroll-margin-top: 100px;
+}
+.sku-cycle-form .form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.sku-cycle-form label,
+.sku-cycle-form :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+.sku-cycle-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+.sku-cycle-table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.sku-cycle-table tbody a {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 .4rem .25rem 0;
+}
+.sku-cycle-table th:first-child { width: 18%; }
+@media (max-width: 600px) {
+  .sku-cycle-table :is(th, td) { padding: .5rem .35rem; }
+}

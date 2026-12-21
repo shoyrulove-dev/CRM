@@ -103,9 +103,9 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
     <div className="page-heading"><h1>Chu kỳ sử dụng sản phẩm</h1><Link href="/settings">Về cài đặt</Link></div>
     <section className="panel list-panel">
       <div className="panel-head"><div><h2>Thời gian nhắc hẹn cho 1 hộp</h2>
-        <p>Áp dụng cho đơn từ {treatmentPlanStart}. Mốc tính từ ngày bắt đầu liệu trình. POS, Ahamove và nhà vận chuyển Khác tính từ ngày mua. Các đơn giao khác cộng 3 ngày.</p>
+        <p>Áp dụng cho đơn từ {treatmentPlanStart}. Mốc tính từ ngày bắt đầu liệu trình. POS, Ahamove và nhà vận chuyển Khác tính từ ngày mua. HH026 tính từ ngày mua. Các đơn giao khác cộng 3 ngày.</p>
         <p>Bảng dùng trường hợp mua lần đầu, chưa dời lịch hoặc điều chỉnh ngày dùng thực tế.</p></div></div>
-      <div className="table-wrap"><table>
+      <div className="table-wrap"><table className="sku-cycle-table">
         <thead><tr><th>Mốc</th><th>Đang dùng tiếp / Cần theo dõi</th><th>Hết liệu trình</th><th>Mục tiêu chăm sóc</th></tr></thead>
         <tbody>{offsets.map(offset => {
           const entries = [...milestones].flatMap(([code, plan]) => plan.filter(step => step.offset === offset).map(step => ({ code, ...step })));
@@ -137,30 +137,32 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
     </details>
     <section className="panel list-panel">
       <div className="panel-head"><p>{missing}/{catalog.size} SKU trong danh mục chưa cấu hình chu kỳ.</p></div>
-      {sku && <form className="entity-form panel-head" action={save} key={sku}>
+      {sku && <form id="sku-config" className="entity-form sku-cycle-form" action={save} key={sku}>
         <h2>{catalog.get(sku)} · {sku}</h2><input type="hidden" name="sku" value={sku} />
+        <div className="form-grid">
         <label>Quy cách mỗi hộp<input name="packUnits" type="number" min="0.01" step="any" defaultValue={current?.packUnits ?? ""} /></label>
         <label>Số đơn vị dùng mỗi ngày<input name="unitsPerDay" type="number" min="0.01" step="any" defaultValue={current?.unitsPerDay ?? ""} /></label>
         <label>Số ngày dùng mỗi hộp<input name="daysPerBox" type="number" min="0.01" max="3650" step="any" defaultValue={current?.daysPerBox} placeholder="Tự tính nếu để trống" /></label>
         <label>Loại sản phẩm<select name="category" defaultValue={current?.category ?? ""}><option value="">Chưa xác nhận</option>
           {categories.map(category => <option key={category}>{category}</option>)}</select></label>
         <label><input name="gift" type="checkbox" defaultChecked={current?.gift} /> SKU quà tặng</label>
-        <label id="sku-config">Mốc theo dõi theo liệu trình (ngày)<input name="treatmentFollowUps" defaultValue={current?.treatmentFollowUps?.join(", ")}
+        <label>Mốc theo dõi theo liệu trình (ngày)<input name="treatmentFollowUps" defaultValue={current?.treatmentFollowUps?.join(", ")}
           placeholder="Ví dụ 14, 28. Để trống dùng mốc mặc định" /></label>
         <label>Mốc nhắc hết liệu trình 1 hộp (ngày)<input name="treatmentEndDay" type="number" min="1" max="3650"
           defaultValue={current?.treatmentEndDay ?? undefined} placeholder="Để trống dùng mốc mặc định" /></label>
         <label>Hỏi thăm B2 sau giao (lịch cũ)<input name="followUpDays" type="number" min="0" max="365" defaultValue={current?.followUpDays} placeholder="Dùng số ngày chung nếu để trống" /></label>
-        <label>Thành phần combo, mỗi dòng một mã và số lượng theo dạng SKU=3<textarea name="components" maxLength={3000}
-          defaultValue={current?.components.map(item => `${item.sku}=${item.quantity}`).join("\n")} /></label>
-        <button className="primary-button">Lưu cấu hình</button>
+        <label className="full">Thành phần combo, mỗi dòng một mã và số lượng theo dạng SKU=3<textarea name="components" maxLength={3000}
+          defaultValue={current?.components?.map(item => `${item.sku}=${item.quantity}`).join("\n")} /></label>
+        </div>
+        <footer><button className="primary-button">Lưu cấu hình</button></footer>
       </form>}
       {params.saved && <p role="status">Đã lưu cấu hình SKU.</p>}
       {params.error && <p role="alert">Kiểm tra số ngày dùng, loại sản phẩm và mã SKU trong combo. Combo chỉ gồm các SKU sản phẩm riêng lẻ.</p>}
-      <div className="table-wrap"><table>
+      <div className="table-wrap"><table className="sku-cycle-table">
         <thead><tr><th>SKU</th><th>Sản phẩm</th><th>Số ngày mỗi hộp</th><th>Thao tác</th></tr></thead>
         <tbody>{[...catalog].sort(([a], [b]) => a.localeCompare(b)).map(([code, name]) => <tr key={code}>
           <td>{code}</td><td>{name}</td><td>{rows.get(code)?.daysPerBox || (rows.get(code)?.gift ? "Quà tặng · không có chu kỳ" : "Chưa cấu hình")}</td>
-          <td><Link href={`/settings/sku-cycles?sku=${encodeURIComponent(code)}`}>Cấu hình</Link></td>
+          <td><Link href={`/settings/sku-cycles?sku=${encodeURIComponent(code)}#sku-config`}>Cấu hình</Link></td>
         </tr>)}</tbody>
       </table></div>
     </section>
