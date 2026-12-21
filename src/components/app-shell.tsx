@@ -118,7 +118,7 @@ export function AppShell({
               <span>Tài khoản</span>
             </Link>
           )}
-          {user?.role === "super_admin" && (
+          {(user?.role === "super_admin" || user?.role === "admin") && !user.mustChangePassword && (
             <Link href="/settings" onClick={() => setOpen(false)} title="Cài đặt" aria-label="Cài đặt" className={`nav-item ${pathname.startsWith("/settings") ? "active" : ""}`}>
               <Settings size={19} />
               <span>Cài đặt</span>

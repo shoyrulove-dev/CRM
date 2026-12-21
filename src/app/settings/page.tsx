@@ -10,7 +10,16 @@ import { EmailSettings } from "@/components/email-settings";
 import { getHaravanLoyaltyStatus } from "@/lib/haravan-loyalty-sync";
 export const dynamic = "force-dynamic";
 export default async function SettingsPage() {
-  if ((await getCurrentUser())?.role !== "super_admin") redirect("/");
+  const user = await getCurrentUser();
+  if (!user || user.mustChangePassword || !["admin", "super_admin"].includes(user.role)) redirect("/");
+  if (user.role === "admin") return (
+    <section className="panel list-panel">
+      <div className="panel-head">
+        <div><h1>Cài đặt</h1><p>Quản lý mốc theo dõi và nhắc hết liệu trình theo mã sản phẩm.</p></div>
+        <Link className="secondary-button" href="/settings/sku-cycles">Chu kỳ sử dụng sản phẩm</Link>
+      </div>
+    </section>
+  );
   const requestHeaders = await headers();
   const host = requestHeaders.get("x-forwarded-host") || requestHeaders.get("host") || "localhost:3000";
   const protocol = requestHeaders.get("x-forwarded-proto") || (host.startsWith("localhost") ? "http" : "https");
