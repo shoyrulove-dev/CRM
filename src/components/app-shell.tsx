@@ -58,7 +58,8 @@ export function AppShell({
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   if (["/login", "/reset-password", "/change-password"].includes(pathname)) return <>{children}</>;
-  const pageLabel = [...nav, { href: "/accounts", label: "Tài khoản" }, { href: "/settings", label: "Cài đặt" }, { href: "/help", label: "Trợ giúp" }].find((item) => item.href === "/" ? pathname === "/" : pathname.startsWith(item.href))?.label || "CRM";
+  const skuCyclesPath = "/settings/sku-cycles";
+  const pageLabel = [...nav, { href: "/accounts", label: "Tài khoản" }, { href: skuCyclesPath, label: "Chu kỳ sử dụng sản phẩm" }, { href: "/settings", label: "Cài đặt" }, { href: "/help", label: "Trợ giúp" }].find((item) => item.href === "/" ? pathname === "/" : pathname.startsWith(item.href))?.label || "CRM";
   return (
     <div className={`app-frame ${collapsed ? "nav-collapsed" : ""}`}>
       <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
@@ -121,6 +122,12 @@ export function AppShell({
             <Link href="/settings" onClick={() => setOpen(false)} title="Cài đặt" aria-label="Cài đặt" className={`nav-item ${pathname.startsWith("/settings") ? "active" : ""}`}>
               <Settings size={19} />
               <span>Cài đặt</span>
+            </Link>
+          )}
+          {user?.role === "admin" && !user.mustChangePassword && (
+            <Link href={skuCyclesPath} onClick={() => setOpen(false)} title="Chu kỳ sử dụng sản phẩm" aria-label="Chu kỳ sử dụng sản phẩm" className={`nav-item ${pathname === skuCyclesPath ? "active" : ""}`}>
+              <CalendarClock size={19} />
+              <span>Chu kỳ sử dụng sản phẩm</span>
             </Link>
           )}
           <Link href="/help" onClick={() => setOpen(false)} title="Trợ giúp" aria-label="Trợ giúp" className={`nav-item ${pathname.startsWith("/help") ? "active" : ""}`}>
