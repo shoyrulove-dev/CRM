@@ -19,24 +19,34 @@ async function requireAdmin() {
   return user;
 }
 
+async function saveHolidays(form: FormData) {
+  "use server";
+  const user = await requireAdmin();
+  const holidays = expandHolidayRanges(form.getAll("holidayStart").map(String), form.getAll("holidayEnd").map(String));
+  if (!hasDatabase() || !holidays) redirect("/settings/sku-cycles?holidays=error#care-holidays");
+  const collection = (await getDatabase()).collection(collections.settings);
+  const previous = await collection.findOneAndUpdate({ id: skuCareSettingsId }, { $set: { holidays } }, { upsert: true, returnDocument: "before" });
+  await writeAudit(user, "update", skuCareSettingsId, skuCareSettingsId, { holidays: previous?.holidays }, { holidays });
+  redirect("/settings/sku-cycles?holidays=saved#care-holidays");
+}
+
 async function saveSteps(form: FormData) {
   "use server";
   const user = await requireAdmin();
   if (!hasDatabase()) redirect("/settings/sku-cycles?steps=error#care-steps");
-  const holidays = expandHolidayRanges(form.getAll("holidayStart").map(String), form.getAll("holidayEnd").map(String));
   const steps = skuCareDefaults.map(({ step }) => ({
     step,
     offset: Number(String(form.get(`${step}.offset`) ?? "").trim() || NaN),
     channel: String(form.get(`${step}.channel`) ?? ""),
     purpose: String(form.get(`${step}.purpose`) ?? "").trim(),
   }));
-  if (!holidays || steps.some(row => !Number.isInteger(row.offset) || Math.abs(row.offset) > 365 ||
+  if (steps.some(row => !Number.isInteger(row.offset) || Math.abs(row.offset) > 365 ||
       (row.step === "B3" ? row.offset > 0 : row.offset < 0) ||
       !channels.includes(row.channel) || !row.purpose || row.purpose.length > 200))
     redirect("/settings/sku-cycles?steps=error#care-steps");
   const collection = (await getDatabase()).collection(collections.settings);
-  const previous = await collection.findOneAndUpdate({ id: skuCareSettingsId }, { $set: { steps, holidays } }, { upsert: true, returnDocument: "before" });
-  await writeAudit(user, "update", skuCareSettingsId, skuCareSettingsId, { steps: previous?.steps, holidays: previous?.holidays }, { steps, holidays });
+  const previous = await collection.findOneAndUpdate({ id: skuCareSettingsId }, { $set: { steps } }, { upsert: true, returnDocument: "before" });
+  await writeAudit(user, "update", skuCareSettingsId, skuCareSettingsId, { steps: previous?.steps }, { steps });
   redirect("/settings/sku-cycles?steps=saved#care-steps");
 }
 
@@ -81,7 +91,7 @@ async function save(form: FormData) {
   redirect(`/settings/sku-cycles?${new URLSearchParams({ sku, saved: "1" })}`);
 }
 
-export default async function SkuCycles({ searchParams }: { searchParams: Promise<{ sku?: string; saved?: string; error?: string; steps?: string }> }) {
+export default async function SkuCycles({ searchParams }: { searchParams: Promise<{ sku?: string; saved?: string; error?: string; steps?: string; holidays?: string }> }) {
   await requireAdmin();
   const [products, params] = await Promise.all([listProductCatalog(), searchParams]);
   const configured = hasDatabase() ? await (await getDatabase()).collection<SkuCycle>(skuCycleCollection).find().toArray() : [];
@@ -104,7 +114,7 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
     <div className="page-heading"><h1>Chu kỳ sử dụng sản phẩm</h1><Link href="/settings">Về cài đặt</Link></div>
     <section className="panel list-panel">
       <div className="panel-head"><div><h2>Thời gian nhắc hẹn cho 1 hộp</h2>
-        <p>Áp dụng cho đơn từ {treatmentPlanStart}. Mốc tính từ ngày bắt đầu liệu trình. POS, Ahamove và nhà vận chuyển Khác tính từ ngày mua. HH026 tính từ ngày mua. Các đơn giao khác cộng 3 ngày.</p>
+        <p>Áp dụng cho đơn từ {treatmentPlanStart}. Mốc tính từ ngày bắt đầu liệu trình. POS, Ahamove và nhà vận chuyển Khác tính từ ngày mua. Các đơn giao khác cộng 3 ngày.</p>
         <p>Bảng dùng trường hợp mua lần đầu, chưa dời lịch hoặc điều chỉnh ngày dùng thực tế.</p></div></div>
       <div className="table-wrap"><table className="sku-cycle-table">
         <thead><tr><th>Mốc</th><th>Đang dùng tiếp / Cần theo dõi</th><th>Hết liệu trình</th><th>Mục tiêu chăm sóc</th></tr></thead>
@@ -112,25 +122,31 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
           const entries = [...milestones].flatMap(([code, plan]) => plan.filter(step => step.offset === offset).map(step => ({ code, ...step })));
           const links = (end: boolean) => entries.filter(item => (item.step === "B3") === end).map(item =>
             <Link key={item.code} href={`/settings/sku-cycles?sku=${encodeURIComponent(item.code)}#sku-config`}>{item.code} </Link>);
-          return <tr key={offset}><th scope="row">Sau {offset} ngày</th><td>{links(false)}</td><td>{links(true)}</td>
-            <td>{[...new Set(entries.map(item => item.purpose))].join(" · ")}</td></tr>;
+          return <tr key={offset}><th scope="row">Sau {offset} ngày</th><td data-label="Đang dùng tiếp / Cần theo dõi">{links(false)}</td><td data-label="Hết liệu trình">{links(true)}</td>
+            <td data-label="Mục tiêu chăm sóc">{[...new Set(entries.map(item => item.purpose))].join(" · ")}</td></tr>;
         })}</tbody>
       </table></div>
     </section>
-    <details className="panel list-panel" id="care-steps" open={params.steps ? true : undefined}>
+    <details className="panel list-panel" id="care-steps" open={params.steps || params.holidays ? true : undefined}>
       <summary className="panel-head">Kịch bản chăm sóc B1–B5</summary>
-      <form action={saveSteps} className="entity-form sku-cycle-form">
+      <form id="care-holidays" action={saveHolidays} className="entity-form sku-cycle-form">
         <CareHolidayRanges days={settings?.holidays ?? []} />
-        <p>B1–B2 tính từ ngày giao dự kiến. B3–B5 tính từ ngày dự kiến dùng hết. Số âm là số ngày nhắc trước.</p>
+        {params.holidays === "saved" && <p role="status">Đã lưu ngày nghỉ.</p>}
+        {params.holidays === "error" && <p role="alert">Kiểm tra thứ tự các ngày và giới hạn 120 ngày nghỉ.</p>}
+        <footer><button className="primary-button">Lưu ngày nghỉ</button></footer>
+      </form>
+      <form action={saveSteps} className="entity-form sku-cycle-form care-step-form">
+        <h3>Mốc liên hệ B1–B5</h3>
+        <p>Nhập 0 để liên hệ đúng ngày mốc. Với B3, nhập số âm để nhắc trước ngày dự kiến dùng hết.</p>
         {steps.map(row => <fieldset className="form-grid" key={row.step}><legend>{row.step}</legend>
-          <label>Số ngày<input name={`${row.step}.offset`} type="number" min={row.step === "B3" ? -365 : 0}
+          <label>{row.step === "B1" || row.step === "B2" ? "Số ngày sau giao dự kiến" : row.step === "B3" ? "Số ngày so với ngày dự kiến dùng hết" : "Số ngày sau ngày dự kiến dùng hết"}<input name={`${row.step}.offset`} type="number" min={row.step === "B3" ? -365 : 0}
             max={row.step === "B3" ? 0 : 365} defaultValue={row.offset} required /></label>
           <label>Kênh<select name={`${row.step}.channel`} defaultValue={row.channel}>{channels.map(channel => <option key={channel}>{channel}</option>)}</select></label>
-          <label className="full">Nội dung<textarea name={`${row.step}.purpose`} defaultValue={row.purpose} rows={3} maxLength={200} required /></label>
+          <label>Nội dung<textarea name={`${row.step}.purpose`} defaultValue={row.purpose} rows={3} maxLength={200} required /></label>
         </fieldset>)}
         {params.steps === "saved" && <p role="status">Đã lưu kịch bản xem trước.</p>}
-        {params.steps === "error" && <p role="alert">Kiểm tra ngày nghỉ, số ngày, kênh và nội dung từng bước.</p>}
-        <div><button className="primary-button">Lưu kịch bản</button></div>
+        {params.steps === "error" && <p role="alert">Kiểm tra số ngày, kênh và nội dung từng bước.</p>}
+        <div><button className="primary-button">Lưu mốc liên hệ</button></div>
       </form>
     </details>
     <section className="panel list-panel">
@@ -159,7 +175,7 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
       <div className="table-wrap"><table className="sku-cycle-table">
         <thead><tr><th>SKU</th><th>Sản phẩm</th><th>Số ngày mỗi hộp</th><th>Thao tác</th></tr></thead>
         <tbody>{[...catalog].sort(([a], [b]) => a.localeCompare(b)).map(([code, name]) => <tr key={code}>
-          <td>{code}</td><td>{name}</td><td>{rows.get(code)?.daysPerBox || (rows.get(code)?.gift ? "Quà tặng · không có chu kỳ" : "Chưa cấu hình")}</td>
+          <td data-label="SKU">{code}</td><td data-label="Sản phẩm">{name}</td><td data-label="Số ngày mỗi hộp">{rows.get(code)?.daysPerBox || (rows.get(code)?.gift ? "Quà tặng · không có chu kỳ" : "Chưa cấu hình")}</td>
           <td><Link href={`/settings/sku-cycles?sku=${encodeURIComponent(code)}#sku-config`}>Cấu hình</Link></td>
         </tr>)}</tbody>
       </table></div>

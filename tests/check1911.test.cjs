@@ -136,6 +136,9 @@ test('treatment sheet uses shipping rules, HH007 repeat milestones, and exact al
   for (const order of [{ channel: 'POS' }, { shippingCarrier: 'Ahamove' }, { shippingCarrier: 'Khác' }])
     assert.equal(treatmentStart({ ...order, orderDate: '2026-12-01' }), '2026-12-01');
   assert.equal(treatmentStart({ shippingCarrier: 'J&T', orderDate: '2026-12-01' }), '2026-12-04');
+  const shippedStart = treatmentStart({ shippingCarrier: 'J&T', orderDate: '2026-12-14' });
+  assert.equal(treatmentPlan('HH026', shippedStart, '2027-01-16', 1, false, false).map(x => x.day).join(','),
+    '2026-12-31,2027-01-14');
   const start = '2026-12-14';
   assert.equal(treatmentPlan('HH026', start, '2027-01-13', 1, false, false).map(x => x.step).join(','), 'LT-14,B3');
   assert.equal(treatmentPlan('HH026', start, '2027-01-13', 1, false, false, {

@@ -5,9 +5,6 @@ export function usesTreatmentPlan(order: Pick<SalesOrder, "orderDate" | "code">)
   return order.orderDate >= treatmentPlanStart || order.code?.replace(/^#/, "") === "16152.26";
 }
 
-export function skuTreatmentStart(sku: string, orderDay: string, defaultStart: string) {
-  return sku === "HH026" ? orderDay : defaultStart;
-}
 const dayMs = 86400000;
 const shift = (day: string, days: number) => new Date(Date.parse(day) + days * dayMs).toISOString().slice(0, 10);
 export const treatmentScheduleLimit = (endsOn: string) => shift(endsOn, 180);

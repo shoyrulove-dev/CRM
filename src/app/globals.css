@@ -2493,6 +2493,83 @@ details.panel > summary.panel-head {
   margin: 0 .4rem .25rem 0;
 }
 .sku-cycle-table th:first-child { width: 18%; }
-@media (max-width: 600px) {
-  .sku-cycle-table :is(th, td) { padding: .5rem .35rem; }
+
+.sku-cycle-table :is(th, td, a) {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.sku-cycle-table th { color: #51493e; }
+.sku-cycle-form {
+  container-type: inline-size;
+  min-width: 0;
+}
+.sku-cycle-form fieldset {
+  min-inline-size: 0;
+  margin-inline: 0;
+}
+.sku-cycle-form :is(legend, h2, label),
+.care-info :is(h3, p, summary),
+.report-filter label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sku-cycle-form .form-grid label { font-size: 13px; }
+.sku-cycle-form textarea { resize: vertical; }
+#care-holidays .form-grid {
+  align-items: end;
+  margin-block: .75rem;
+}
+.care-step-form fieldset.form-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 42rem) {
+  .care-step-form fieldset.form-grid {
+    grid-template-columns: minmax(12rem, 1fr) minmax(8rem, .65fr) minmax(14rem, 2fr);
+  }
+  #care-holidays .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+}
+@media (max-width: 760px) {
+  .sku-cycle-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .sku-cycle-table,
+  .sku-cycle-table :is(tbody, tr, th, td) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .sku-cycle-table tbody tr { padding: .5rem; }
+  .sku-cycle-table tbody :is(th, td) { padding: .45rem; }
+  .sku-cycle-table tbody th:first-child { width: 100%; }
+  .sku-cycle-table td:empty { display: none; }
+  .sku-cycle-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-weight: 700;
+    color: #51493e;
+    margin-bottom: .25rem;
+  }
+  .sku-cycle-table tbody a { padding-block: .35rem; }
+  .list-toolbar :is(input:not([type=checkbox]), select),
+  .report-filter :is(input, select),
+  .sku-cycle-form .form-grid :is(input, select, textarea) {
+    font-size: 16px;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+@media (max-width: 760px) {
+  .panel-head > a,
+  .page-actions :is(.primary-button, .secondary-button),
+  .entity-form footer button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

@@ -6,7 +6,7 @@ import { openHealthHolds } from "./health-care-hold";
 import { getDatabase } from "./mongodb";
 import { isShopeeOrder } from "./order-report-adjustment";
 import { reportDay } from "./report-filters";
-import { recentSkuRepurchase, rescheduleTreatment, treatmentPlan, skuTreatmentStart, treatmentScheduleLimit, usesTreatmentPlan } from "./sku-treatment-plan";
+import { recentSkuRepurchase, rescheduleTreatment, treatmentPlan, treatmentScheduleLimit, usesTreatmentPlan } from "./sku-treatment-plan";
 import { groupSkuReminderPreview, previewSkuCare, skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import type { Customer, SalesOrder } from "./types";
 
@@ -78,7 +78,7 @@ export async function reconcileSkuCare(orders: SalesOrder[], customers: Map<stri
         continue;
       }
       const newPlan = usesTreatmentPlan(purchasesById.get(row.lastOrderId) ?? latestOrder) || correction?.mode === "switch";
-      const start = correction?.mode === "switch" ? correction.reportedOn : skuTreatmentStart(sku, row.last, row.deliveredOn || row.last);
+      const start = correction?.mode === "switch" ? correction.reportedOn : (row.deliveredOn || row.last);
       const originalCycle = correction && !correction.mode ? skuUsageCycle(cyclePurchases) : null;
       const treatmentSteps = newPlan ? treatmentPlan(sku, start, originalCycle?.endsOn ?? cycle.endsOn, row.lastQuantity,
         recentSkuRepurchase(row.purchases, row.lastOrderId, row.last), Boolean(correction && !originalCycle), config) : [];
