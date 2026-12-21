@@ -2573,3 +2573,16 @@ details.panel > summary.panel-head {
     overflow-wrap: anywhere;
   }
 }
+@media (max-width: 600px) {
+  .report-bars { grid-template-columns: minmax(0, 1fr); }
+  .report-bars li,
+  .report-sales-grid .report-bars li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .35rem;
+  }
+  .report-sales-grid .report-bars li > strong {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .report-bars li > strong { overflow-wrap: anywhere; }
+}
