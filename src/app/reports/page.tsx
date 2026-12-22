@@ -181,10 +181,10 @@ export default async function ReportsPage({
         (item) => item.purchaseType === "Mua lại" && item.status === "Mua hàng",
       )
       .reduce((sum, item) => sum + item.total, 0);
-  const contactRate = activities.length
-    ? activities.filter((item) => item.contactStatus === "Liên lạc được")
-        .length / activities.length
-    : 0;
+  const contactedActivities = activities.filter(item => item.contactStatus === "Liên lạc được");
+  const caredCustomerCount = new Set(activities.map(item => item.customerId).filter(Boolean)).size;
+  const contactedCustomerCount = new Set(contactedActivities.map(item => item.customerId).filter(Boolean)).size;
+  const contactRate = activities.length ? contactedActivities.length / activities.length : 0;
   const purchasedOrders = orders.filter((item) => item.status === "Mua hàng");
   const salesByChannel = new Map<string, { count: number; revenue: number }>();
   for (const order of data.orders) {
@@ -403,17 +403,17 @@ export default async function ReportsPage({
         <article>
           <ContactRound />
           <div>
-            <span>Khách đã chăm sóc</span>
-            <strong>
-              {new Set(activities.map((item) => item.customerId)).size}
-            </strong>
+            <span>Khách có nhật ký chăm sóc</span>
+            <strong>{caredCustomerCount}</strong>
+            <small>{activities.length} lượt chăm sóc</small>
           </div>
         </article>
         <article>
           <PhoneCall />
           <div>
-            <span>Tỷ lệ liên lạc</span>
-            <strong>{(contactRate * 100).toFixed(1)}%</strong>
+            <span>Khách liên lạc được</span>
+            <strong>{contactedCustomerCount}</strong>
+            <small>{(contactRate * 100).toFixed(1)}% lượt chăm liên lạc được</small>
           </div>
         </article>
         <article>
