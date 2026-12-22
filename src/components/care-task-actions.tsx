@@ -72,6 +72,10 @@ export function CareTaskActions({
   return (
     <div className="care-actions">
       {task.status === "missed" ? null : <>
+      {task.customerId && task.status !== "done" && !isCareOccasion(task) ?
+        <CreateActivityButton complete customerId={task.customerId} orders={[]} task={task}
+          customer={{ id: task.customerId, name: task.customer, phone: task.phone, owner: task.owner }}
+          employees={activityEmployees || employees.map(employee => employee.name)} products={products} /> :
       <button
         className={task.status === "done" ? "secondary-button" : "secondary-button care-complete-button"}
         disabled={loading || task.status === "done"}
@@ -79,7 +83,7 @@ export function CareTaskActions({
       >
         <CheckCircle2 size={15} />
         {task.status === "done" ? "Đã hoàn thành" : "Hoàn thành"}
-      </button>
+      </button>}
       <button
         className="icon-action"
         title="Sửa lịch"

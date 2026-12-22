@@ -17,6 +17,7 @@ export function CreateActivityButton({
   employees,
   products,
   inline = false,
+  complete = false,
   customer,
   archivedTemplates,
   zaloOnly = false,
@@ -27,6 +28,7 @@ export function CreateActivityButton({
   employees?: string[];
   products?: ProductOption[];
   inline?: boolean;
+  complete?: boolean;
   customer?: Pick<Customer, "id" | "name" | "phone" | "owner">;
   archivedTemplates?: string[];
   zaloOnly?: boolean;
@@ -118,7 +120,7 @@ export function CreateActivityButton({
       return;
     }
     const completionId = saved ? pendingCompletion.current : form.get("stopUsing") === "on" ? "" : task
-      ? (!adverse && !followUp && task.status !== "done" && (inline || result === "Mua lại" || form.get("completeTask") === "on") ? task.id : "") : String(form.get("selectedTask") || "");
+      ? (!adverse && !followUp && task.status !== "done" && (inline || complete || result === "Mua lại" || form.get("completeTask") === "on") ? task.id : "") : String(form.get("selectedTask") || "");
     const linkedTaskId = task?.id || completionId;
     setLoading(true);
     setError("");
@@ -323,7 +325,7 @@ export function CreateActivityButton({
               </label> : null}
               {interactionTab !== "complaint" && <label className="check-label full"><input type="checkbox" name="pinNote" /> Ghim ghi chú</label>}
 
-              {!inline && task && task.status !== "done" && <label className="check-label full">
+              {!inline && !complete && task && task.status !== "done" && <label className="check-label full">
                 <input type="checkbox" name="completeTask" defaultChecked /> Hoàn thành nhiệm vụ {task.purpose}
               </label>}
               {!task && taskOptions.length > 0 && <label className="full">
@@ -364,8 +366,28 @@ export function CreateActivityButton({
       }} />;
   const content = <><div hidden={Boolean(reactionDraft)}>{form}</div>{reactionDraft && !reactionDraft.health && ticket}</>;
   return <>
-    {(!inline || !open) && <button type="button" className={task ? "secondary-button" : "primary-button"} onClick={openForm}>
-      <MessageSquarePlus size={16} />Ghi nhận chăm sóc
+    {(!inline || !open) && <button type="button" className={complete ? "secondary-button care-complete-button" : task ? "secondary-button" : "primary-button"} disabled={loading} onClick={async () => {
+      if (!complete || !task) return openForm();
+      setLoading(true);
+      try {
+        const response = await fetch(`/api/care/${encodeURIComponent(task.id)}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status: "done" }),
+        });
+        if (response.ok) router.refresh();
+        else {
+          const failure = await response.json();
+          if (failure.code === "CARE_LOG_REQUIRED") await openForm();
+          else alert(failure.error || "Không thể cập nhật lịch.");
+        }
+      } catch {
+        alert("Không thể kết nối để cập nhật lịch.");
+      } finally {
+        setLoading(false);
+      }
+    }}>
+      <MessageSquarePlus size={16} />{complete ? "Hoàn thành" : "Ghi nhận chăm sóc"}
     </button>}
     {reactionDraft?.health && ticket}
     {inline ? content : open && <Modal drawer suspended={Boolean(reactionDraft?.health)} title={reactionDraft && !reactionDraft.health ? "Tạo phiếu yêu cầu" : "Nhật ký chăm sóc"}
