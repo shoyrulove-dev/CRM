@@ -77,8 +77,11 @@ export async function PATCH(
     if (task?.customerId && isHealthHeld(task, await openHealthHolds([task.customerId])))
       return NextResponse.json({ error: healthHoldMessage }, { status: 409 });
     if (task.customerId && task.status !== "done" && !isCareOccasion(task) &&
-      !await db.collection(collections.careActivities).findOne({ customerId: task.customerId, taskId: task.id }, { projection: { _id: 1 } }))
+      !await db.collection(collections.careActivities).findOne({ customerId: task.customerId, taskId: task.id }, { projection: { _id: 1 } })) {
+      await writeAudit(user, "blocked", "care_task_completion", id, null, { code: "CARE_LOG_REQUIRED" })
+        .catch(error => console.error("Could not audit blocked care completion", id, error));
       return NextResponse.json({ code: "CARE_LOG_REQUIRED", error: "Lưu nhật ký chăm sóc trước khi hoàn thành lịch." }, { status: 409 });
+    }
     if (task && isCareOccasion(task)) {
       if (isOccasionExpired(task.dueAt, Date.parse(now)))
         return NextResponse.json({ error: "Đã hết thời gian hoàn thành lịch dịp lễ." }, { status: 409 });
@@ -114,6 +117,10 @@ export async function PATCH(
       { error: "Không tìm thấy nhiệm vụ." },
       { status: 404 },
     );
+  if (update.status === "done" && task.status !== "done") {
+    await writeAudit(user, "complete", "care_task_completion", id, { status: task.status }, { status: result.status })
+      .catch(error => console.error("Could not audit care completion", id, error));
+  }
   if (
     update.status === "done" &&
     result.recurrence &&

@@ -219,7 +219,20 @@ export default async function CarePage({
   ]));
   const orderLabels = new Map(linkedOrders.map(order => [JSON.stringify([order.customerId, order.id]), order.code]));
   const holds = await openHealthHolds([...new Set(displayedTasks.flatMap(task => task.customerId && repurchaseSku(task) ? [task.customerId] : []))]);
-  const taskActivities = await getCareTaskActivities(displayedTasks.map(task => task.id), user);
+  const taskIds = displayedTasks.map(task => task.id);
+  const [taskActivities, completionHistory] = await Promise.all([
+    getCareTaskActivities(taskIds, user),
+    db && taskIds.length ? db.collection(collections.auditLogs).aggregate<{
+      _id: string; entries: { action: string; userName: string; createdAt: string }[];
+    }>([
+      { $match: { entity: "care_task_completion", entityId: { $in: taskIds } } },
+      { $group: { _id: "$entityId", entries: { $topN: {
+        sortBy: { createdAt: -1 }, n: 5, output: { action: "$action", userName: "$userName", createdAt: "$createdAt" },
+      } } } },
+    ]).toArray() : [],
+  ]);
+  const completionByTask = new Map(completionHistory.map(row => [row._id, row.entries]));
+  const historyTime = (value: string) => new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
   const employees = allUsers
     .filter((item) => item.active)
     .map((item) => ({ id: item.id, name: item.name }));
@@ -341,7 +354,7 @@ export default async function CarePage({
                 careData.today.count
               }
             </strong>
-            <span>Lịch đến hạn hôm nay · {careData.today.customers} khách</span>
+            <span>Lịch còn mở đến hạn hôm nay · {careData.today.customers} khách</span>
           </div>
         </article>
         <article>
@@ -350,7 +363,7 @@ export default async function CarePage({
             <strong>
               {careData.done.count}
             </strong>
-            <span>Lịch đã hoàn thành · {careData.done.customers} khách</span>
+            <span>Lịch đã hoàn thành theo bộ lọc ngày hẹn · {careData.done.customers} khách</span>
           </div>
         </article>
       </section>
@@ -432,6 +445,16 @@ export default async function CarePage({
                     </div>
                   </details> : <h3>{item.title || item.purpose}</h3>}
                   {item.title && <small>{item.purpose}</small>}
+                  {(item.status === "done" || completionByTask.has(item.id)) && <details>
+                    <summary>Lịch sử đối soát</summary>
+                    {item.completedAt && <p>Thời điểm hoàn thành {historyTime(item.completedAt)}</p>}
+                    <p>{taskActivities.some(activity => activity.taskId === item.id)
+                      ? "Có nhật ký gắn với lịch" : "Chưa tìm thấy nhật ký gắn với lịch"}</p>
+                    {completionByTask.get(item.id)?.map((event, index) => <p key={index}>
+                      {historyTime(event.createdAt)} · {event.userName} · {event.action === "blocked"
+                        ? "Chưa thể hoàn thành vì thiếu nhật ký" : "Đã hoàn thành lịch"}
+                    </p>)}
+                  </details>}
                   <p>
                     {item.customer} · {item.phone}
                     {item.orderCode || orderLabels.get(JSON.stringify([item.customerId, item.orderId]))

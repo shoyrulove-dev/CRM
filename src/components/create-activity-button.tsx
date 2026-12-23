@@ -120,7 +120,7 @@ export function CreateActivityButton({
       return;
     }
     const completionId = saved ? pendingCompletion.current : form.get("stopUsing") === "on" ? "" : task
-      ? (!adverse && !followUp && task.status !== "done" && (inline || complete || result === "Mua lại" || form.get("completeTask") === "on") ? task.id : "") : String(form.get("selectedTask") || "");
+      ? (!adverse && !followUp && task.status !== "done" ? task.id : "") : String(form.get("selectedTask") || "");
     const linkedTaskId = task?.id || completionId;
     setLoading(true);
     setError("");
@@ -164,7 +164,10 @@ export function CreateActivityButton({
         body: JSON.stringify({ status: "done" }),
       }).catch(() => null);
       if (!response?.ok) {
-        setError("Nhật ký đã lưu. Chưa xác nhận được lịch đã hoàn thành. Bạn có thể thử lại bước hoàn thành.");
+        const failure = await response?.json().catch(() => null);
+        setError(failure?.error
+          ? `Nhật ký đã lưu. ${failure.error}`
+          : "Nhật ký đã lưu. Chưa xác nhận được lịch đã hoàn thành. Bạn có thể thử lại bước hoàn thành.");
         router.refresh();
         return;
       }
@@ -325,9 +328,9 @@ export function CreateActivityButton({
               </label> : null}
               {interactionTab !== "complaint" && <label className="check-label full"><input type="checkbox" name="pinNote" /> Ghim ghi chú</label>}
 
-              {!inline && !complete && task && task.status !== "done" && <label className="check-label full">
-                <input type="checkbox" name="completeTask" defaultChecked /> Hoàn thành nhiệm vụ {task.purpose}
-              </label>}
+              {task && task.status !== "done" && !followUp && <p className="full">
+                Lưu nhật ký sẽ hoàn thành lịch này khi đủ điều kiện.
+              </p>}
               {!task && taskOptions.length > 0 && <label className="full">
                 Hoàn thành nhiệm vụ
                 <select name="selectedTask" defaultValue={taskOptions[0].id}>
