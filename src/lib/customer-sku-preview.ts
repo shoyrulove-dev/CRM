@@ -3,7 +3,7 @@ import { getDatabase, hasDatabase } from "./mongodb";
 import { reportDay } from "./report-filters";
 import { previewSkuCare, skuCareSettingsId, skuCareWorkday, skuCycleCollection, skuUsageCycle, type SkuCycleConfig } from "./sku-usage-cycle";
 import { isHealthHeld, openHealthHolds } from "./health-care-hold";
-import { recentSkuRepurchase, rescheduleTreatment, treatmentAlert, treatmentPlan, treatmentScheduleLimit, treatmentStart, usesTreatmentPlan } from "./sku-treatment-plan";
+import { hasPriorSkuPurchase, rescheduleTreatment, treatmentAlert, treatmentPlan, treatmentScheduleLimit, treatmentStart, usesTreatmentPlan } from "./sku-treatment-plan";
 import type { SalesOrder } from "./types";
 import type { Filter } from "mongodb";
 
@@ -59,12 +59,12 @@ export async function customerSkuPreview(customerId: string) {
     const newCycle = Boolean(currentOrder && usesTreatmentPlan(currentOrder));
     const correction = latest.get(sku);
     const activeCorrection = correction && (!currentOrder || correction.reportedOn >= reportDay(currentOrder.orderDate)) ? correction : undefined;
-    const currentPurchases = newCycle ? row.purchases.filter(purchase => purchase.orderId === currentOrder?.id) : row.purchases;
+    const currentPurchases = newCycle ? row.purchases.filter(purchase => purchase.orderId === row.lastOrderId) : row.purchases;
     const cycle = hasUsageCycle ? skuUsageCycle(currentPurchases, activeCorrection) : null;
     const original = activeCorrection && !activeCorrection.mode ? skuUsageCycle(currentPurchases) : null;
     const usesTreatment = cycle && (newCycle || activeCorrection?.mode === "switch");
     const plan = usesTreatment ? treatmentPlan(sku, activeCorrection?.mode === "switch" ? activeCorrection.reportedOn : (row.deliveredOn || row.last),
-      original?.endsOn ?? cycle.endsOn, row.lastQuantity, recentSkuRepurchase(row.purchases, row.lastOrderId, row.last), Boolean(activeCorrection && !original), configured.get(sku)) : [];
+      original?.endsOn ?? cycle.endsOn, hasPriorSkuPurchase(row.purchases, row.lastOrderId, row.last), configured.get(sku)) : [];
     const held = isHealthHeld({ customerId, productSku: sku, purpose: "Nhắc tái mua" }, holds);
     return {
       sku, name: row.name, count: row.orders.size, last: row.last, stockReport: latest.get(sku), cycle, held, hasUsageCycle,

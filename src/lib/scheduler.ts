@@ -352,11 +352,11 @@ export async function runScheduler() {
       return usesTreatmentPlan(current) && current.id !== order.id;
     }).map(order => order.id);
     if (automation.orders && supersededOrderIds.length) await db.collection(collections.careTasks).updateMany(
-      { source: { $in: ["order-rule", "manual"] }, occasion: { $exists: false },
+      { source: "order-rule", occasion: { $exists: false },
         orderId: { $in: supersededOrderIds }, status: { $in: ["due", "overdue"] } },
       { $set: { status: "paused", pauseReason: "Đã có đơn mới", skuCareClosedByPurchase: true }, $unset: { groupedInto: "", groupedPurposes: "" } });
     if (automation.orders && sheetOrders.size) await db.collection(collections.careTasks).updateMany({ source: "order-rule", orderId: { $in: [...sheetOrders] },
-      scheduleCustomized: { $ne: true }, $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } }] },
+      $or: [{ status: { $in: ["due", "overdue"] } }, { status: "paused", groupedInto: { $type: "string" } }] },
       { $set: { status: "paused", pauseReason: "Đã dùng lịch theo liệu trình" }, $unset: { groupedInto: "", groupedPurposes: "" } });
     await db.collection(collections.careTasks).updateMany({ skuCareStep: "B1", source: "order-rule", scheduleCustomized: { $ne: true },
       orderId: { $nin: salesOrders.map(order => order.id) }, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },

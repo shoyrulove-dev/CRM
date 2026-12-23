@@ -1,3 +1,4 @@
+import { careMilestoneLabel } from "@/lib/care-milestone-label";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
@@ -466,6 +467,7 @@ export default async function CustomerProfilePage({
                     <div>
                       <StatusPill status={task.status} />
                       <h3>{task.title || task.purpose}</h3>
+                      {careMilestoneLabel(task) && <p>{careMilestoneLabel(task)}</p>}
                       {task.title && <p>{task.purpose}</p>}
                       <p>
                         {new Date(task.dueAt).toLocaleString("vi-VN", {

@@ -1,3 +1,4 @@
+import { careMilestoneLabel } from "@/lib/care-milestone-label";
 import { CalendarDays, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { CreateActivityButton } from "@/components/create-activity-button";
@@ -445,6 +446,7 @@ export default async function CarePage({
                     </div>
                   </details> : <h3>{item.title || item.purpose}</h3>}
                   {item.title && <small>{item.purpose}</small>}
+                  {careMilestoneLabel(item) && <p>{careMilestoneLabel(item)}</p>}
                   {(item.status === "done" || completionByTask.has(item.id)) && <details>
                     <summary>Lịch sử đối soát</summary>
                     {item.completedAt && <p>Thời điểm hoàn thành {historyTime(item.completedAt)}</p>}

@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
   const proposed = summarizeSkuPurchases([order], configured).map(([sku, row]) => {
     const cycle = skuUsageCycle(row.purchases.map(purchase => ({ ...purchase, deliveredOn: start })));
     return { sku, quantity: row.lastQuantity, endsOn: cycle?.endsOn,
-      steps: cycle ? treatmentPlan(sku, start, cycle.endsOn, row.lastQuantity, earlierSkus.has(sku), false, configured.get(sku))
+      steps: cycle ? treatmentPlan(sku, start, cycle.endsOn, earlierSkus.has(sku), configured.get(sku))
         .map(step => ({ ...step, day: skuCareWorkday(step.day, holidays) })) : [] };
   });
   return NextResponse.json({ code: order.code, day, deliveredOn: order.deliveredOn, start, legacy: !usesTreatmentPlan({ ...order, orderDate: day }), current, proposed });

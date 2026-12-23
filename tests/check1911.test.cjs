@@ -131,29 +131,21 @@ test('daily grouping keeps one purpose and preserves distinct anonymous orders',
   assert.equal(writes[1].updateOne.update.$set.groupedInto, 'order');
 });
 
-test('treatment sheet uses shipping rules, HH007 repeat milestones, and exact alert thresholds', () => {
-  const { recentSkuRepurchase, treatmentStart, treatmentPlan, treatmentAlert, rescheduleTreatment } = load('sku-treatment-plan');
+test('treatment sheet uses shipping rules, repurchase milestones, and exact alert thresholds', () => {
+  const { hasPriorSkuPurchase, treatmentStart, treatmentPlan, treatmentAlert, rescheduleTreatment } = load('sku-treatment-plan');
   for (const order of [{ channel: 'POS' }, { shippingCarrier: 'Ahamove' }, { shippingCarrier: 'Khác' }])
     assert.equal(treatmentStart({ ...order, orderDate: '2026-12-01' }), '2026-12-01');
   assert.equal(treatmentStart({ shippingCarrier: 'J&T', orderDate: '2026-12-01' }), '2026-12-04');
-  const shippedStart = treatmentStart({ shippingCarrier: 'J&T', orderDate: '2026-12-14' });
-  assert.equal(treatmentPlan('HH026', shippedStart, '2027-01-16', 1, false, false).map(x => x.day).join(','),
-    '2026-12-31,2027-01-14');
-  const start = '2026-12-14';
-  assert.equal(treatmentPlan('HH026', start, '2027-01-13', 1, false, false).map(x => x.step).join(','), 'LT-14,B3');
-  assert.equal(treatmentPlan('HH026', start, '2027-01-13', 1, false, false, {
-    treatmentFollowUps: [10, 20], treatmentEndDay: 25,
-  }).map(x => x.day).join(','), '2026-12-24,2027-01-03,2027-01-08');
-  assert.equal(treatmentPlan('HH007', start, '2026-12-29', 1, true, false).map(x => x.day).join(','), '2026-12-28');
-  assert.equal(treatmentPlan('HH007', start, '2027-01-13', 2, true, false).map(x => x.day).join(','), '2027-01-11');
-  assert.equal(treatmentPlan('HH007', start, '2027-02-12', 4, true, false).map(x => x.day).join(','), '2027-02-08');
-  assert.equal(treatmentPlan('HH007', start, '2027-03-12', 6, true, false).map(x => x.step).join(','), 'LT-30,LT-60,B3');
-  assert.equal(treatmentPlan('HH010', start, '2027-03-12', 3, true, true).map(x => x.day).join(','), '2027-01-13,2027-02-12,2027-03-12');
-  assert.equal(recentSkuRepurchase([{ orderId: 'prior', orderedOn: '2026-11-14' }], 'current', start), true);
-  assert.equal(recentSkuRepurchase([{ orderId: 'prior', orderedOn: '2026-11-13' }], 'current', start), false);
-  assert.equal(recentSkuRepurchase([{ orderId: 'current', orderedOn: start }], 'current', start), false);
-  const original = treatmentPlan('HH010', start, '2027-03-08', 3, true, false);
-  assert.equal(rescheduleTreatment(original, '2027-01-01', '2027-03-18').map(x => x.day).join(','), '2027-01-23,2027-02-22,2027-03-18');
+  const start = '2026-12-01';
+  const planA = treatmentPlan('HH003', start, '2026-12-31', false, { treatmentFollowUps: [] });
+  const planB = treatmentPlan('HH014', start, '2027-03-01', true);
+  assert.equal([...planA, ...planB].map(row => row.day).join(','), '2026-12-24,2026-12-31,2027-01-30,2027-02-22');
+  assert.equal(treatmentPlan('HH026', start, '2026-12-31', false).map(row => row.step).join(','), 'LT-14,B3');
+  assert.equal(treatmentPlan('HH026', start, '2026-12-31', true).map(row => row.step).join(','), 'B3');
+  assert.equal(hasPriorSkuPurchase([{ orderId: 'prior', orderedOn: '2026-08-01' }], 'current', start), true);
+  assert.equal(hasPriorSkuPurchase([{ orderId: 'later', orderedOn: '2026-12-02' }], 'current', start), false);
+  assert.equal(hasPriorSkuPurchase([{ orderId: 'current', orderedOn: start }], 'current', start), false);
+  assert.equal(rescheduleTreatment(planB, '2027-01-01', '2027-03-11').at(-1).day, '2027-03-04');
   assert.equal(treatmentAlert('2026-01-01', '2026-01-30'), undefined);
   assert.equal(treatmentAlert('2026-01-01', '2026-01-31'), 30);
   assert.equal(treatmentAlert('2026-01-01', '2026-06-30'), 180);
@@ -243,7 +235,8 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   await reconcileSkuCare([], customers, now);
   assert.equal(writes.find(row => row.filter.id === b3[0].id).update.$set.skuCareClosedByPurchase, false);
   writes.length = 0;
-  configs[1].daysPerBox = 14;
+  configs[1].daysPerBox = 21;
+  configs[1].treatmentFollowUps = [7];
   const newOrder = { ...order, id: 'current', channel: 'POS', orderDate: '2026-12-08', deliveredOn: '2026-12-08',
     products: [{ sku: 'A', name: 'A', quantity: 1 }, { sku: 'B', name: 'B', quantity: 1 }] };
   await reconcileSkuCare([{ ...order, products: order.products.slice(0, 1) }, newOrder], customers, new Date('2026-12-15T03:00:00Z'));
@@ -278,9 +271,9 @@ test('SKU scheduler groups B3 and retires old reminders after a later purchase o
   const bundle = { ...order, id: 'bundle-order', products: [{ sku: 'KIT', name: 'Test bundle', quantity: 1 }] };
   configs.push({ _id: 'KIT', components: [{ sku: 'A', quantity: 3 }] });
   existing.length = writes.length = 0;
-  await reconcileSkuCare([bundle], customers, now);
+  await reconcileSkuCare([bundle], customers, new Date("2027-02-15T00:00:00Z"));
   const original = writes.map(row => row.update.$setOnInsert).find(task => task?.skuCareStep === 'B3');
-  assert.equal(original.skuCareItems[0].endsOn, '2027-03-03');
+  assert.equal(original.skuCareItems[0].endsOn, '2027-03-04');
   existing.push(original);
   reports.push({ customerId: 'c', sku: 'A', reportedOn: '2026-12-07', remainingDays: 10 });
   writes.length = 0;

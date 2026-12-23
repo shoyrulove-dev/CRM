@@ -7,7 +7,7 @@ import { canSeeAll, hasPermission } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
 import { expandHolidayRanges } from "@/lib/care-holidays";
 import { CareHolidayRanges } from "./care-holiday-ranges";
-import { treatmentPlan, treatmentPlanStart } from "@/lib/sku-treatment-plan";
+import { treatmentPlan } from "@/lib/sku-treatment-plan";
 
 import { skuCareDefaults, skuCareSettingsId, skuCycleCollection, type SkuCycleConfig as SkuCycle } from "@/lib/sku-usage-cycle";
 const categories = ["Liệu trình dài hạn", "Dùng theo đợt", "Mỹ phẩm"];
@@ -79,12 +79,11 @@ async function save(form: FormData) {
       (components.length && item.components?.some(line => line.sku === sku)))) fail();
   const rawTreatment = String(form.get("treatmentFollowUps") ?? "").trim();
   const treatmentFollowUps = rawTreatment ? rawTreatment.split(",").map(value => Number(value.trim())) : undefined;
-  const treatmentEndDay = Number(form.get("treatmentEndDay")) || undefined;
   const validOffset = (value: number) => Number.isInteger(value) && value >= 1 && value <= 3650;
-  if ((treatmentFollowUps && (treatmentFollowUps.length > 30 || treatmentFollowUps.some(day => !validOffset(day) || (treatmentEndDay !== undefined && day >= treatmentEndDay)))) ||
-      (treatmentEndDay !== undefined && !validOffset(treatmentEndDay))) redirect(`/settings/sku-cycles?sku=${encodeURIComponent(sku)}&error=1`);
+  if (treatmentFollowUps && (treatmentFollowUps.length > 30 || treatmentFollowUps.some(day => !validOffset(day))))
+    redirect(`/settings/sku-cycles?sku=${encodeURIComponent(sku)}&error=1`);
   const next = { treatmentFollowUps: treatmentFollowUps ? [...new Set(treatmentFollowUps)].sort((a, b) => a - b) : null,
-    treatmentEndDay: treatmentEndDay ?? null, packUnits, unitsPerDay, daysPerBox, category, gift, components };
+    packUnits, unitsPerDay, daysPerBox, category, gift, components };
   const previous = await collection.findOneAndUpdate({ _id: sku }, followUpDays === undefined
     ? { $set: next, $unset: { followUpDays: "" } } : { $set: { ...next, followUpDays } }, { upsert: true, returnDocument: "before" });
   await writeAudit(user, "update", "sku_usage_cycle", sku, previous, { ...next, followUpDays });
@@ -106,7 +105,7 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
   const dayMs = 86_400_000;
   const milestones = new Map([...rows].filter(([, config]) => config.daysPerBox > 0).map(([code, config]) => {
     const endsOn = new Date(Date.parse(referenceDay) + Math.ceil(config.daysPerBox) * dayMs).toISOString().slice(0, 10);
-    const plan = treatmentPlan(code, referenceDay, endsOn, 1, false, false, config);
+    const plan = treatmentPlan(code, referenceDay, endsOn, false, config);
     return [code, plan.map(step => ({ ...step, offset: (Date.parse(step.day) - Date.parse(referenceDay)) / dayMs }))] as const;
   }));
   const offsets = [...new Set([...milestones.values()].flatMap(plan => plan.map(step => step.offset)))].sort((a, b) => a - b);
@@ -114,8 +113,8 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
     <div className="page-heading"><h1>Chu kỳ sử dụng sản phẩm</h1><Link href="/settings">Về cài đặt</Link></div>
     <section className="panel list-panel">
       <div className="panel-head"><div><h2>Thời gian nhắc hẹn cho 1 hộp</h2>
-        <p>Áp dụng cho đơn từ {treatmentPlanStart}. Mốc tính từ ngày bắt đầu liệu trình. POS, Ahamove và nhà vận chuyển Khác tính từ ngày mua. Các đơn giao khác cộng 3 ngày.</p>
-        <p>Bảng dùng trường hợp mua lần đầu, chưa dời lịch hoặc điều chỉnh ngày dùng thực tế.</p></div></div>
+        <p>Áp dụng cho cả các đơn đã đồng bộ. Mốc tính từ ngày bắt đầu liệu trình. POS, Ahamove và nhà vận chuyển Khác tính từ ngày mua. Các đơn giao khác cộng 3 ngày.</p>
+        <p>Bảng minh họa cho lần mua đầu. Với SKU đã mua, CRM chăm định kỳ mỗi 30 ngày và nhắc tái mua trước khi dùng hết 7 ngày.</p></div></div>
       <div className="table-wrap"><table className="sku-cycle-table">
         <thead><tr><th>Mốc</th><th>Đang dùng tiếp / Cần theo dõi</th><th>Hết liệu trình</th><th>Mục tiêu chăm sóc</th></tr></thead>
         <tbody>{offsets.map(offset => {
@@ -162,8 +161,7 @@ export default async function SkuCycles({ searchParams }: { searchParams: Promis
         <label><input name="gift" type="checkbox" defaultChecked={current?.gift} /> SKU quà tặng</label>
         <label>Mốc theo dõi theo liệu trình (ngày)<input name="treatmentFollowUps" defaultValue={current?.treatmentFollowUps?.join(", ")}
           placeholder="Ví dụ 14, 28. Để trống dùng mốc mặc định" /></label>
-        <label>Mốc nhắc hết liệu trình 1 hộp (ngày)<input name="treatmentEndDay" type="number" min="1" max="3650"
-          defaultValue={current?.treatmentEndDay ?? undefined} placeholder="Để trống dùng mốc mặc định" /></label>
+        <p>Nhắc tái mua trước ngày dự kiến dùng hết 7 ngày.</p>
         <label>Hỏi thăm B2 sau giao (lịch cũ)<input name="followUpDays" type="number" min="0" max="365" defaultValue={current?.followUpDays} placeholder="Dùng số ngày chung nếu để trống" /></label>
         <label className="full">Thành phần combo, mỗi dòng một mã và số lượng theo dạng SKU=3<textarea name="components" maxLength={3000}
           defaultValue={current?.components?.map(item => `${item.sku}=${item.quantity}`).join("\n")} /></label>
