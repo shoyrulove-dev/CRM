@@ -1,3 +1,4 @@
+import { pauseInvalidOrderCare } from "./returned-order-care";
 import { collections, ensureIndexes, reconcileCustomers } from "./data-store";
 import { getDatabase, hasDatabase } from "./mongodb";
 import type { Customer, SalesOrder } from "./types";
@@ -360,6 +361,7 @@ export async function runScheduler() {
     await db.collection(collections.careTasks).updateMany({ skuCareStep: "B1", source: "order-rule", scheduleCustomized: { $ne: true },
       orderId: { $nin: salesOrders.map(order => order.id) }, $or: [{ status: { $in: ["due", "overdue"] } }, { groupedInto: { $type: "string" } }] },
       { $set: { status: "paused", pauseReason: "Đơn không còn đủ điều kiện chăm sóc" }, $unset: { groupedInto: "", groupedPurposes: "" } });
+    await pauseInvalidOrderCare(db);
     await groupDailyOrderCare(db, new Set(salesOrders.filter(order => isShopeeOrder(order.channel)).map(order => order.id)), anonymousCustomerIds);
     created += birthdayCreated + holidayCreated + skuCareCreated;
     await db.collection(collections.careTasks).updateMany(

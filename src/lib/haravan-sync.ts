@@ -1,3 +1,4 @@
+import { pauseInvalidOrderCare } from "./returned-order-care";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { collections, customerPhoneKey, ensureIndexes, reconcileCustomers } from "./data-store";
@@ -417,6 +418,8 @@ async function syncHaravanDataUnlocked() {
         { $set: document },
         { upsert: true },
       );
+      if (document.status === "Hủy" || document.status === "Trả hàng" || document.deliveryState === "returned")
+        await pauseInvalidOrderCare(db, [document.id]);
       if (document.status === "Mua hàng" && document.deliveryState !== "returned" &&
           document.haravanCreatedAt && Number.isFinite(Date.parse(document.haravanCreatedAt))) {
         const purchasedAt = new Date(document.haravanCreatedAt).toISOString();
